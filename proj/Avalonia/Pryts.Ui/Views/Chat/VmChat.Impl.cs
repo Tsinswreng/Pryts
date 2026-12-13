@@ -550,6 +550,7 @@ public partial class VmChat {
 					ToolCallId = Id,
 					Name = Ev.ToolName ?? "",
 					ArgsJson = Ev.ArgsJson ?? "{}",
+					StartedTs = Ev.Ts,
 				};
 				_ToolCards[Id] = Card;
 				AddItem(Card);
@@ -560,6 +561,10 @@ public partial class VmChat {
 				var Id = Ev.ToolCallId ?? "";
 				if (_ToolCards.TryGetValue(Id, out var Card)) {
 					Card.SetResult(Ev.Result, Ev.IsError ?? false);
+					// 耗時用事件時間算：卡片的生命週期就是這兩個事件的間隔。
+					if (Card.StartedTs > 0 && Ev.Ts >= Card.StartedTs) {
+						Card.ElapsedMs = Ev.Ts - Card.StartedTs;
+					}
 				}
 				else {
 					// 找不到對應的調用（日誌被截斷或來自舊格式）：仍然顯示結果，

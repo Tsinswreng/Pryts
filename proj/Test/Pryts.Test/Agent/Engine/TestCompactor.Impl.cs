@@ -1,6 +1,7 @@
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
+using Pryts.Core.Tools;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test.Agent.Engine;
@@ -13,6 +14,8 @@ public partial class TestAgentEngine {
 		this.AddTestCase(nameof(Compact_AboveThreshold_ReplacesHistory), Compact_AboveThreshold_ReplacesHistory!);
 		this.AddTestCase(nameof(Compact_EmptySummary_Skipped), Compact_EmptySummary_Skipped!);
 		this.AddTestCase(nameof(Compact_UsesConfiguredPrompt), Compact_UsesConfiguredPrompt!);
+		this.AddTestCase(nameof(Compact_ClipKeepsPriorSummaryAndTail), Compact_ClipKeepsPriorSummaryAndTail!);
+		this.AddTestCase(nameof(Compact_SlimsToolContent), Compact_SlimsToolContent!);
 	}
 
 	public partial async Task<nil> Compact_BelowThreshold_DoesNothing(obj? O) {
@@ -119,6 +122,75 @@ public partial class TestAgentEngine {
 			SysMsg.Text == "自訂摘要提示：只保留檔案與待辦。",
 			$"應使用配置的提示詞，實際 '{SysMsg.Text}'"
 		);
+		return NIL;
+	}
+	public partial async Task<nil> Compact_ClipKeepsPriorSummaryAndTail(obj? O) {
+		var T = Assert.IsTrue;
+		// 閾值很小讓它一定觸發；真正的重點是輸入遠超過 16000 字的截斷預算。
+		using var Env = EngineTestKit.MkEnv(CompactThreshold: 10);
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		// 先前摘要放在最前面：它是更早歷史的唯一記錄，截斷時必須保住。
+		await Env.Store.Append(Meta.Id, SessEvMk.CompactEv("PRIOR-SUMMARY-MARKER"), CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("HEAD-MARKER"), CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.AssistantMsg("開頭回覆。", null, "m"), CT.None);
+
+		// 中段塞一個標記，再鋪大量內容把總長推到截斷線以上。
+		for (var i = 0; i < 20; i++) {
+			var Body = new str('甲', 1200);
+			if (i == 9) {
+				Body = "MID-MARKER " + Body;
+			}
+			await Env.Store.Append(Meta.Id, SessEvMk.UserMsg(Body), CT.None);
+			await Env.Store.Append(Meta.Id, SessEvMk.AssistantMsg("收到。", null, "m"), CT.None);
+		}
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("TAIL-MARKER"), CT.None);
+
+		Env.Llm.Scripts.Enqueue([
+			EngineTestKit.ChunkText("摘要"),
+			EngineTestKit.ChunkDone("stop"),
+		]);
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == true, "超過閾值應壓縮");
+
+		T(Env.Llm.Reqs.Count == 1, $"應只有一次摘要請求，實際 {Env.Llm.Reqs.Count}");
+		var Transcript = Env.Llm.Reqs[0].Msgs[1].Text ?? "";
+		T(Transcript.Contains("PRIOR-SUMMARY-MARKER", StringComparison.Ordinal), "開頭的先前摘要必須保留");
+		T(Transcript.Contains("TAIL-MARKER", StringComparison.Ordinal), "結尾必須保留");
+		T(Transcript.Contains("（中段因長度限制省略）", StringComparison.Ordinal), "應標明中段被截斷");
+		T(!Transcript.Contains("MID-MARKER", StringComparison.Ordinal), "中段標記應被截掉（取捨）");
+		return NIL;
+	}
+
+	public partial async Task<nil> Compact_SlimsToolContent(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv(CompactThreshold: 10);
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("讀一個很大的檔。"), CT.None);
+		var Call = new ToolCall { Id = "c1", Name = "read", ArgsJson = "{}" };
+		await Env.Store.Append(
+			Meta.Id
+			,SessEvMk.AssistantMsg("", null, "m")
+			,CT.None
+		);
+		await Env.Store.Append(Meta.Id, SessEvMk.ToolCallEv(Call), CT.None);
+		// 工具結果中間放一個標記，頭尾各放一個；壓縮後應只剩頭尾。
+		var Big = "TOOL-HEAD-MARKER " + new str('乙', 3000) + " TOOL-MID-MARKER " + new str('乙', 3000) + " TOOL-TAIL-MARKER";
+		await Env.Store.Append(
+			Meta.Id
+			,SessEvMk.ToolResultEv(Call, new ToolOut { Content = Big })
+			,CT.None
+		);
+
+		Env.Llm.Scripts.Enqueue([
+			EngineTestKit.ChunkText("摘要"),
+			EngineTestKit.ChunkDone("stop"),
+		]);
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == true, "超過閾值應壓縮");
+
+		var Transcript = Env.Llm.Reqs[0].Msgs[1].Text ?? "";
+		T(Transcript.Contains("TOOL-HEAD-MARKER", StringComparison.Ordinal), "工具結果開頭應保留");
+		T(Transcript.Contains("TOOL-TAIL-MARKER", StringComparison.Ordinal), "工具結果結尾應保留");
+		T(Transcript.Contains("（工具輸出中段省略）", StringComparison.Ordinal), "應標明工具輸出被壓縮");
+		T(!Transcript.Contains("TOOL-MID-MARKER", StringComparison.Ordinal), "工具結果中段應被砍掉");
 		return NIL;
 	}
 }

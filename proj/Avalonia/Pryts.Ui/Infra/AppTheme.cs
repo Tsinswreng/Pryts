@@ -46,7 +46,7 @@ public static partial class AppTheme {
 	public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3B82F6"));
 
 	[Doc("會話清單選中項的底色；比面板亮一階，選中要一眼看出來。")]
-	public static readonly IBrush SelectedBg = new SolidColorBrush(Color.Parse("#243447"));
+	public static readonly IBrush SelectedBg = new SolidColorBrush(Color.Parse("#2B3B52"));
 
 	[Doc("會話清單 hover 的底色；比選中弱，但要有回饋。")]
 	public static readonly IBrush HoverBg = new SolidColorBrush(Color.Parse("#1A2028"));

@@ -1,9 +1,14 @@
 namespace Pryts.Biz.Agent.Tools;
 
+using System.Collections.Concurrent;
 using System.Text;
+using Pryts.Core;
 
 // 實現文件：只放 SkillCatalog 的函數實現，聲明見 SkillCatalog.cs。
 public static partial class SkillCatalog {
+	[Doc("已經警告過「只有 SKILL.typ」的目錄; 避免每次掃描都刷同一條日誌。")]
+	static readonly ConcurrentDictionary<str, byte> _TypOnlyWarned = new(StringComparer.OrdinalIgnoreCase);
+
 	public static partial IList<SkillEntry> Scan(IList<str> Dirs) {
 		var R = new List<SkillEntry>();
 		var Seen = new HashSet<str>(StringComparer.OrdinalIgnoreCase);
@@ -87,6 +92,11 @@ public static partial class SkillCatalog {
 	static void TryAdd(str Dir, IList<SkillEntry> R, HashSet<str> Seen) {
 		var FilePath = System.IO.Path.Combine(Dir, "SKILL.md");
 		if (!File.Exists(FilePath)) {
+			// 只有 .typ 的技能目錄: 不是本載入器能吃的形態, 但也不該讓人以為它「不存在」。
+			var TypPath = System.IO.Path.Combine(Dir, "SKILL.typ");
+			if (File.Exists(TypPath) && _TypOnlyWarned.TryAdd(Dir, 0)) {
+				AppLog.Warn($"技能目錄 '{Dir}' 只有 SKILL.typ 而沒有 SKILL.md, 已跳過; 請補一份 SKILL.md。");
+			}
 			return;
 		}
 

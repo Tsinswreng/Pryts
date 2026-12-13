@@ -131,6 +131,16 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	[Doc("最近一次標題生成工作的欄位；對外只透過 LastTitleTask 讀取。")]
 	Task? _LastTitleTask;
 
+	[Doc("""
+	每個會話上一次寫進日誌的系統提示「穩定鍵」(見 {{nameof(MkSysPromptKey)}})。
+
+	*用途*: 系統提示每步都會重組，但內容多半不變; 每步都寫一條會讓日誌暴增，
+	故只在穩定鍵改變時追加一條 SystemPrompt 事件。
+	*為何不做清理*: 會話刪除或 fork 後留著舊字串只是幾 KB 記憶體;
+	清理需要掛到刪除／fork 路徑上，換來的收益不值得。
+	""")]
+	readonly ConcurrentDictionary<str, str> _LastSysPromptKey = new();
+
 	[Doc("建構子；七個依賴都不可為 null，缺一個都會讓某一類事件無處落地。")]
 	public SvcAgent(
 		ISessionStore Store,
@@ -579,6 +589,9 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	[Doc("組裝送給模型的一次請求：系統提示在最前，歷史在後，工具聲明在頂層。")]
 	async Task<LlmReq> MkLlmReq(str SessId, str Cwd, str Model, CT Ct) {
 		var Sys = await PromptBuilder.BuildSystem(SessId, Cwd, Ct);
+		// 系統提示是模型可見的輸入, 必須能從日誌回答「當時看到什麼」;
+		// 內容沒變就不重寫, 否則每步一條會把會話日誌撐大。
+		await TryRecordSystemPrompt(SessId, Sys);
 		var Hist = await PromptBuilder.BuildHistory(SessId, Ct);
 		var Msgs = new List<LlmMsg>(Hist.Count + 1) {
 			new LlmMsg { Role = EMsgRole.System, Text = Sys },
@@ -589,6 +602,42 @@ public class SvcAgent : IAgentSvc, IDisposable {
 			Msgs = Msgs,
 			Tools = Tools.All.Select(x => x.Def).ToList(),
 		};
+	}
+
+	[Doc("""
+	必要時把本步的系統提示寫進日誌。
+
+	*比較的是字串*: 系統提示裡含時間（環境事實段），故嚴格說每步都可能不同;
+	但時間只到秒，同一輪的多步常常同秒，且「差幾秒」對事後追查沒有價值。
+	先用整串相等判斷，夠用且實作最簡單。
+	""")]
+	async Task TryRecordSystemPrompt(str SessId, str Sys) {
+		var Key = MkSysPromptKey(Sys);
+		if (_LastSysPromptKey.TryGetValue(SessId, out var Last) && str.Equals(Last, Key, StringComparison.Ordinal)) {
+			return;
+		}
+		await TryAppend(Store, Hub, SessId, SessEvMk.SystemPromptEv(Sys), null);
+		_LastSysPromptKey[SessId] = Key;
+	}
+
+	[Doc("""
+	把系統提示化成「穩定鍵」：去掉每步都會變的時鐘行。
+
+	*為何不能直接比整串*: 環境事實段含當前時間(到毫秒)，每步都不同;
+	直接比會讓 SystemPrompt 事件變成每步一條，正是這個去重要避免的。
+	*去掉哪些*: `當前時間：` 與 `Unix 毫秒：` 兩行; 其餘(工作目錄、說明檔、工具、技能)照比，
+	故真正會影響模型行為的變更仍會留下新的一條。
+	""")]
+	static str MkSysPromptKey(str Sys) {
+		var Lines = Sys.Split('\n');
+		for (var i = 0; i < Lines.Length; i++) {
+			var Line = Lines[i];
+			if (Line.StartsWith("當前時間：", StringComparison.Ordinal)
+				|| Line.StartsWith("Unix 毫秒：", StringComparison.Ordinal)) {
+				Lines[i] = "";
+			}
+		}
+		return string.Join('\n', Lines);
 	}
 
 	[Doc("""

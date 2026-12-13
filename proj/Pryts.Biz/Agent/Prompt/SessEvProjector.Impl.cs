@@ -95,6 +95,11 @@ public static partial class SessEvProjector {
 					// 它們的 ToolResult 之間還可能夾著別的 ToolCall。
 					break;
 
+				case ESessEvType.SystemPrompt:
+					// 系統提示每輪由 BuildSystem 重新組出來, 不是歷史的一部分;
+					// 若把它投影成訊息, 模型會看到兩份系統提示(而且可能互相矛盾)。
+					break;
+
 				default:
 					// TurnStart／TurnEnd／Usage／Err／CfgChange／SessMeta／Subagent
 					// 都不是模型可見內容；Err 裡的中斷正文因此不會被送回模型。
@@ -114,10 +119,16 @@ public static partial class SessEvProjector {
 			return Text;
 		}
 
-		// 超出上限時保留最近的內容：摘要的主要價值在「剛剛發生了什麼」，
-		// 更早的部分要嘛已經被上一次摘要吸收，要嘛價值低於成本。
-		var Kept = Text[^MaxChars..];
-		return "（較早的內容因長度限制未帶入）\n" + Kept;
+		// 超出上限時保留開頭與結尾，只砍中段。
+		// *為何不能只留結尾*: 投影後的第一條訊息是上一次的摘要，那是更早歷史的唯一記錄，
+		// 只留結尾會把它砍掉，於是每次壓縮都丟掉先前摘要裡的事實。
+		var Head = MaxChars / 3;
+		var Tail = MaxChars - Head;
+		return string.Concat(
+			Text.AsSpan(0, Head)
+			,"\n…（中段因長度限制省略）…\n"
+			,Text.AsSpan(Text.Length - Tail)
+		);
 	}
 
 	[Doc("把一條訊息按角色渲染成文字段落。")]

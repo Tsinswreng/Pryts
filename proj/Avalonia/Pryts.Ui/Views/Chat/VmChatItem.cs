@@ -53,6 +53,8 @@ public partial class VmChatUserItem : VmChatItem {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(DisplayText));
+				// WrappedText 是衍生值；歷史回放時先建空氣泡再填字，少了這一行文字永遠不會出現。
+				OnPropertyChanged(nameof(WrappedText));
 			}
 		}
 	} = "";
@@ -76,6 +78,9 @@ public partial class VmChatUserItem : VmChatItem {
 
 	[Doc("顯示用文字：沒有文字只有圖片時給一句佔位，避免氣泡是空的。")]
 	public partial str DisplayText { get; }
+
+	[Doc("顯示用文字加上斷行機會；氣泡綁這一個，長 token 才不會溢出色塊。")]
+	public partial str WrappedText { get; }
 }
 
 [Doc("助手訊息氣泡；串流期間由增量不斷追加。")]
@@ -89,6 +94,7 @@ public partial class VmChatAssistantItem : VmChatItem {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(DisplayText));
+				OnPropertyChanged(nameof(WrappedText));
 			}
 		}
 	} = "";
@@ -110,6 +116,7 @@ public partial class VmChatAssistantItem : VmChatItem {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(StreamingMark));
 				OnPropertyChanged(nameof(DisplayText));
+				OnPropertyChanged(nameof(ThinkingHeader));
 			}
 		}
 	}
@@ -122,6 +129,29 @@ public partial class VmChatAssistantItem : VmChatItem {
 
 	[Doc("顯示用正文；空且串流中時顯示一個省略號，讓空白氣泡看起來不是壞掉。")]
 	public partial str DisplayText { get; }
+
+	[Doc("顯示用正文加上斷行機會；氣泡綁這一個。")]
+	public partial str WrappedText { get; }
+
+	[Doc("思考區塊是否展開；默認收起，避免整段 reasoning 鋪滿畫面。")]
+	public bool ThinkingExpanded {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(ThinkingHeader));
+				OnPropertyChanged(nameof(ShowThinkingBody));
+			}
+		}
+	}
+
+	[Doc("思考列的標題：收起時是「思考過程（展開）」，串流中是「思考中…」。")]
+	public partial str ThinkingHeader { get; }
+
+	[Doc("是否顯示思考正文；只有展開且有內容時才顯示。")]
+	public partial bool ShowThinkingBody { get; }
+
+	[Doc("切換思考區塊的展開狀態。")]
+	public partial void ToggleThinking();
 
 	[Doc($$"""
 	追加一段正文增量。
@@ -185,6 +215,7 @@ public partial class VmChatToolItem : VmChatItem {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(ResultDisplay));
 				OnPropertyChanged(nameof(ResultHeader));
+				OnPropertyChanged(nameof(ShowResult));
 			}
 		}
 	}
@@ -196,6 +227,7 @@ public partial class VmChatToolItem : VmChatItem {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(ResultDisplay));
 				OnPropertyChanged(nameof(ResultHeader));
+				OnPropertyChanged(nameof(ShowResult));
 			}
 		}
 	} = "";
@@ -206,6 +238,33 @@ public partial class VmChatToolItem : VmChatItem {
 	[Doc("結果區塊的標題；失敗時明講，不讓人以為是成功輸出。")]
 	public partial str ResultHeader { get; }
 
+	[Doc("""
+	結果區是否要顯示：已展開且確有結果。
+	*為何要這個屬性*: Avalonia 的編譯期綁定不支援 `&&` 這類複合運算式，
+	把它壓成單一布林屬性再綁 `IsVisible` 才不會在執行期丟 ViewBuildingException。
+	""")]
+	public partial bool ShowResult { get; }
+
+	[Doc("工具開始執行的時刻（Unix 毫秒）；來自調用事件。")]
+	public i64 StartedTs { get; set; }
+
+	[Doc("耗時（毫秒）；-1 表示還沒有結果。")]
+	public i64 ElapsedMs {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(ElapsedText));
+				OnPropertyChanged(nameof(HasElapsed));
+			}
+		}
+	} = -1;
+
+	[Doc("是否有耗時可顯示。")]
+	public partial bool HasElapsed { get; }
+
+	[Doc("耗時的顯示文字，例如「1.2 s」或「320 ms」。")]
+	public partial str ElapsedText { get; }
+
 	[Doc("參數區塊是否展開；預設收起，清單才不會一進來就被參數淹沒。")]
 	public bool ArgsExpanded {
 		get;
@@ -215,7 +274,11 @@ public partial class VmChatToolItem : VmChatItem {
 	[Doc("結果區塊是否展開；預設展開，因為成敗通常是最想看的。")]
 	public bool ResultExpanded {
 		get;
-		set { SetProperty(ref field, value); }
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(ShowResult));
+			}
+		}
 	} = true;
 
 	[Doc($$"""

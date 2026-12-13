@@ -30,6 +30,9 @@ public class SkillEntry {
 
 *為何自己解析 YAML*：只需要兩個標量鍵，引入 YAML 套件會多一個依賴；
 技能頭由本專案作者維護，格式穩定，兩鍵解析足夠且 AOT 安全。
+
+*只收 SKILL.md*：目錄裡只有 `SKILL.typ` 時記一條警告(每個目錄一次)；
+靜默跳過會讓「技能存在卻列不出來」變成無從追查的怪事。
 """)]
 public static partial class SkillCatalog {
 	[Doc($$"""

@@ -31,7 +31,7 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	public partial ViewMain();
 
 	[Doc("根容器：頂欄／內容／狀態列。")]
-	public StackGrid Root = new(IsRow: true);
+	public DockPanel Root = new() { LastChildFill = true };
 
 	[Doc("左側會話清單子視圖。")]
 	public ViewSessionList? _ViewSessions;

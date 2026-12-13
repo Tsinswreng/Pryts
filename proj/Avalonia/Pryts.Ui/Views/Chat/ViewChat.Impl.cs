@@ -6,12 +6,16 @@ using Avalonia.Controls;
 using Pryts.Ui.Infra;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
+using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
 using Avalonia.Platform.Storage;
 using Pryts.Core.Llm;
 using Tsinswreng.Avln.Grid;
@@ -37,13 +41,13 @@ public partial class ViewChat {
 	}
 
 	protected override partial obj Build(Vm Vm) {
-		Root.Rows("Auto,*,Auto")
-			.Background(AppTheme.WindowBg)
-			.Children(
-				MkTodoPanel(Vm),
-				MkTranscript(Vm),
-				MkInputArea(Vm)
-			);
+		Root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
+		Root.Background = AppTheme.WindowBg;
+		Root.Children(
+			MkTodoPanel(Vm),
+			MkTranscript(Vm),
+			MkInputArea(Vm)
+		);
 		return Root;
 	}
 
@@ -141,6 +145,17 @@ public partial class ViewChat {
 		List.Classes.Add(Cls.Transcript);
 		_ListTranscript = List;
 
+		// 讓每一列的容器撐滿寬度：氣泡才能靠左右對齊，文字也才有正確的換行寬度。
+		List.Styles.Add(new Style(x => x.OfType<ListBoxItem>()) {
+			Setters = {
+				new Setter(TemplatedControl.PaddingProperty, new Thickness(0)),
+				new Setter(Layoutable.MarginProperty, new Thickness(0)),
+				new Setter(ContentControl.HorizontalContentAlignmentProperty, HAlign.Stretch),
+				new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
+				new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+			},
+		});
+
 		List.ItemsSource(Vm, x => x.Items);
 		List.ItemTemplate(new FuncDataTemplate<VmChatItem>((Item, _) => {
 			// 虛擬化回收容器時模板會被以 null 呼叫；判空後回 null 是約定。
@@ -158,11 +173,28 @@ public partial class ViewChat {
 		// 清單自己就是滾動容器；水平方向不需要滾動條，文字會換行。
 		ScrollViewer.SetHorizontalScrollBarVisibility(List, ScrollBarVisibility.Disabled);
 		ScrollViewer.SetVerticalScrollBarVisibility(List, ScrollBarVisibility.Auto);
+		List.ClipToBounds = true;
+
+		// 追蹤「是否停在底部」。只有本來就在底部時，新增訊息才跟著滾；
+		// 使用者往上翻閱歷史時不會被硬拽回來。
+		List.AttachedToVisualTree += (_, _) => {
+			var Sv = List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+			if (Sv is null) {
+				return;
+			}
+			_TranscriptScroll = Sv;
+			Sv.ScrollChanged += (_, _) => {
+				_AtBottom = Sv.Offset.Y + Sv.Viewport.Height >= Sv.Extent.Height - 8;
+			};
+		};
 		return List;
 	}
 
 	public partial Control MkInputArea(Vm Vm) {
 		var Area = new StackGrid(IsRow: true);
+		// 四列都要有定義：StackGrid 只負責「第幾個孩子放第幾列」，
+		// 沒有 RowDefinitions 時四個孩子會全疊在同一個隱含列上。
+		Area.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto");
 		Area.Classes.Add(Cls.InputArea);
 		Area.Children(
 			MkImageRow(Vm),
@@ -323,9 +355,51 @@ public partial class ViewChat {
 			VmChatInfoItem Info => MkInfoLine(Info),
 			_ => new TextBlock { Text = "" },
 		};
+
+		// 用戶靠右、助手與工具靠左；用「85%／15%」兩欄限制氣泡寬度，
+		// 不寫死像素，窄視窗也不會溢出。
+		var Row = new Grid();
+		if (Item is VmChatUserItem) {
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Grid.SetColumn(Inner, 1);
+			Inner.HorizontalAlignment = HAlign.Right;
+		}
+		else if (Item is VmChatAssistantItem) {
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Grid.SetColumn(Inner, 0);
+			Inner.HorizontalAlignment = HAlign.Left;
+		}
+		else if (Item is VmChatInfoItem) {
+			// 系統提示橫跨整列並置中，不當成對話氣泡。
+		}
+		else {
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
+			Grid.SetColumn(Inner, 0);
+			Inner.HorizontalAlignment = HAlign.Left;
+		}
+		Row.Children.Add(Inner);
+
+		// 清單項在虛擬化面板裡可能被以無限寬度量測；不把寬度釘住，
+		// 85% 欄位就等於「內容有多寬就多寬」，長字串會直接頂出視窗。
+		// 這裡把列寬綁到清單視窗寬（扣掉左右間距），氣泡才有真正的上限。
+		if (_ListTranscript is not null) {
+			Row.Bind(
+				Layoutable.WidthProperty,
+				new Binding(nameof(_ListTranscript.Bounds.Width)) {
+					Source = _ListTranscript,
+					Converter = new FuncValueConverter<double, double>(
+						W => Math.Max(160, W - ChatStyles.ItemMargin.Left - ChatStyles.ItemMargin.Right)
+					),
+				}
+			);
+		}
+
 		return new Border {
 			Margin = ChatStyles.ItemMargin,
-			Child = Inner,
+			Child = Row,
 		};
 	}
 
@@ -337,7 +411,7 @@ public partial class ViewChat {
 			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextPrimary,
 		};
-		Text.Text(Item, x => x.DisplayText);
+		Text.Text(Item, x => x.WrappedText);
 
 		var Note = new TextBlock {
 			FontSize = AppTheme.FontSmall,
@@ -350,32 +424,23 @@ public partial class ViewChat {
 		Stack.Children.Add(Note);
 		return new Border {
 			Background = ChatStyles.BubbleUserBg,
+			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = ChatStyles.BubblePadding,
-			MaxWidth = ChatStyles.MaxBubbleWidth,
-			HorizontalAlignment = HAlign.Right,
+			HorizontalAlignment = HAlign.Stretch,
 			Child = Stack,
 		};
 	}
 
 	public partial Control MkAssistantBubble(VmChatAssistantItem Item) {
-		var Stack = new StackPanel { Spacing = 4 };
-
-		// 思考內容：較小、較淡、斜體，與正文分得開但仍在同一顆氣泡裡。
-		var Thinking = new TextBlock {
-			TextWrapping = TextWrapping.Wrap,
-			FontSize = AppTheme.FontSmall,
-			Foreground = ChatStyles.ThinkingFg,
-			FontStyle = FontStyle.Italic,
-		};
-		Thinking.Text(Item, x => x.Thinking);
-		Thinking.IsVisible(Item, x => x.HasThinking);
+		var Stack = new StackPanel { Spacing = 6 };
+		Stack.Children.Add(MkThinking(Item));
 
 		var Text = new TextBlock {
 			TextWrapping = TextWrapping.Wrap,
 			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextPrimary,
 		};
-		Text.Text(Item, x => x.DisplayText);
+		Text.Text(Item, x => x.WrappedText);
 
 		// 串流游標：只有串流中才出現，提示「還在長」。
 		var Mark = new TextBlock {
@@ -385,26 +450,78 @@ public partial class ViewChat {
 		};
 		Mark.IsVisible(Item, x => x.IsStreaming);
 
-		Stack.Children.Add(Thinking);
 		Stack.Children.Add(Text);
 		Stack.Children.Add(Mark);
 		return new Border {
 			Background = ChatStyles.BubbleAssistantBg,
+			BorderBrush = ChatStyles.BubbleAssistantBorder,
+			BorderThickness = new Thickness(1),
+			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = ChatStyles.BubblePadding,
-			MaxWidth = ChatStyles.MaxBubbleWidth,
-			HorizontalAlignment = HAlign.Left,
+			HorizontalAlignment = HAlign.Stretch,
 			Child = Stack,
 		};
+	}
+
+	public partial Control MkThinking(VmChatAssistantItem Item) {
+		// 1: 標題列：一行小字，點一下就展開／收起。默認收起，
+		//    否則整段 reasoning 會把對話淹掉。
+		var HeaderText = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = ChatStyles.ThinkingHeaderFg,
+			TextWrapping = TextWrapping.Wrap,
+		};
+		HeaderText.Text(Item, x => x.ThinkingHeader);
+
+		var Header = new Button {
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			Padding = new Thickness(0),
+			// 撐滿氣泡寬：標題只是一行字，但整列都可點，視覺上也不會縮成一個小方塊。
+			HorizontalAlignment = HAlign.Stretch,
+			HorizontalContentAlignment = HAlign.Left,
+			Cursor = new Cursor(StandardCursorType.Hand),
+			Content = HeaderText,
+		};
+		Header.OnClick(_ => Item.ToggleThinking());
+		Header.IsVisible(Item, x => x.HasThinking);
+
+		// 2: 正文：小一號、次要色、斜體；只有展開時才在樹上佔位。
+		var Body = new TextBlock {
+			TextWrapping = TextWrapping.Wrap,
+			FontSize = AppTheme.FontSmall,
+			Foreground = ChatStyles.ThinkingFg,
+			FontStyle = FontStyle.Italic,
+			Margin = new Thickness(0, 2, 0, 2),
+		};
+		Body.Text(Item, x => x.Thinking);
+		Body.IsVisible(Item, x => x.ShowThinkingBody);
+
+		var Stack = new StackPanel { Spacing = 2 };
+		Stack.Children.Add(Header);
+		Stack.Children.Add(Body);
+		return Stack;
 	}
 
 	public partial Control MkToolCard(VmChatToolItem Item) {
 		var Stack = new StackPanel { Spacing = 6 };
 
-		// 1: 標頭：名稱置左，狀態與「參數」切換鈕置右。
+		// 1: 標頭：狀態色塊＋工具名置左，狀態文字／耗時／「參數」切換鈕置右。
 		var Head = new Grid();
+		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+		var Dot = new Border {
+			Width = 8,
+			Height = 8,
+			CornerRadius = ChatStyles.ZeroRadius,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(0, 0, 6, 0),
+		};
+		Dot.Background(Item, x => x.StateBrush);
 
 		var Name = new TextBlock {
 			Text = Item.Name,
@@ -417,10 +534,19 @@ public partial class ViewChat {
 		var State = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(8, 0, 8, 0),
+			Margin = new Thickness(8, 0, 0, 0),
 		};
 		State.Text(Item, x => x.StateText);
 		State.Foreground(Item, x => x.StateBrush);
+
+		var Elapsed = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(8, 0, 8, 0),
+		};
+		Elapsed.Text(Item, x => x.ElapsedText);
+		Elapsed.IsVisible(Item, x => x.HasElapsed);
 
 		var ArgsBtn = new Button()
 			.With(B => {
@@ -428,11 +554,15 @@ public partial class ViewChat {
 			})
 			.Content(Todo.I18n("參數"));
 
-		Grid.SetColumn(Name, 0);
-		Grid.SetColumn(State, 1);
-		Grid.SetColumn(ArgsBtn, 2);
+		Grid.SetColumn(Dot, 0);
+		Grid.SetColumn(Name, 1);
+		Grid.SetColumn(State, 2);
+		Grid.SetColumn(Elapsed, 3);
+		Grid.SetColumn(ArgsBtn, 4);
+		Head.Children.Add(Dot);
 		Head.Children.Add(Name);
 		Head.Children.Add(State);
+		Head.Children.Add(Elapsed);
 		Head.Children.Add(ArgsBtn);
 
 		// 2: 參數區塊。等寬字、可折疊、超高時由內層 ScrollViewer 滾動。
@@ -492,7 +622,7 @@ public partial class ViewChat {
 			Padding = new Thickness(6),
 			Content = ResultText,
 		};
-		ResultScroll.IsVisible(Item, x => x.ResultExpanded && x.HasResult);
+		ResultScroll.IsVisible(Item, x => x.ShowResult);
 
 		Stack.Children.Add(Head);
 		Stack.Children.Add(ArgsScroll);
@@ -503,9 +633,9 @@ public partial class ViewChat {
 			Background = ChatStyles.ToolCardBg,
 			BorderBrush = ChatStyles.ToolCardBorder,
 			BorderThickness = new Thickness(1),
+			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = ChatStyles.CardPadding,
-			MaxWidth = ChatStyles.MaxBubbleWidth,
-			HorizontalAlignment = HAlign.Left,
+			HorizontalAlignment = HAlign.Stretch,
 			Child = Stack,
 		};
 	}
@@ -521,9 +651,9 @@ public partial class ViewChat {
 			Background = ChatStyles.ErrBg,
 			BorderBrush = ChatStyles.ErrBorder,
 			BorderThickness = new Thickness(1),
+			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = ChatStyles.BubblePadding,
-			MaxWidth = ChatStyles.MaxBubbleWidth,
-			HorizontalAlignment = HAlign.Left,
+			HorizontalAlignment = HAlign.Stretch,
 			Child = Text,
 		};
 	}
@@ -541,6 +671,10 @@ public partial class ViewChat {
 	public partial void ScrollToEnd() {
 		var List = _ListTranscript;
 		if (List is null || Vm.Items.Count == 0) {
+			return;
+		}
+		// 使用者往上翻閱時不要把他拽回底部；只有原本就在底部才跟隨新訊息。
+		if (!_AtBottom) {
 			return;
 		}
 		// ScrollIntoView 會讓虛擬化面板把目標項實體化並滾到可見位置。

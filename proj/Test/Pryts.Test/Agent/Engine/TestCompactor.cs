@@ -17,4 +17,10 @@ public partial class TestAgentEngine {
 
 	[Doc("配置了 CompactPrompt 時，摘要請求用它當系統提示，而不是內建那份。")]
 	public partial Task<nil> Compact_UsesConfiguredPrompt(obj? O);
+
+	[Doc("輸入超長時保留開頭（先前摘要）與結尾，只砍中段。")]
+	public partial Task<nil> Compact_ClipKeepsPriorSummaryAndTail(obj? O);
+
+	[Doc("每條工具結果都先壓成頭尾短版，避免大量檔案內容吃掉摘要預算。")]
+	public partial Task<nil> Compact_SlimsToolContent(obj? O);
 }

@@ -81,6 +81,12 @@ public static partial class SessEvMk {
 		return R;
 	}
 
+	public static partial SessEv SystemPromptEv(str Text) {
+		var R = Mk(ESessEvType.SystemPrompt);
+		R.Text = Text;
+		return R;
+	}
+
 	public static partial SessEv ErrEv(str ErrMsg, str? PartialText = null) {
 		var R = Mk(ESessEvType.Err);
 		R.ErrMsg = ErrMsg;

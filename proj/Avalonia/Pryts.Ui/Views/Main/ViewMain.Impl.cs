@@ -32,14 +32,17 @@ public partial class ViewMain {
 		Vm.SessionsChanged = SyncSessions;
 		Vm.SessionActivated = SessId => _ViewChat?.Vm.OpenSession(SessId);
 
-		// 2: 三列：頂欄、內容、狀態列。內容用 * 吃掉剩餘高度。
-		Root.Rows("Auto,*,Auto")
-			.Background(AppTheme.WindowBg)
-			.Children(
-				MkTopBar(Vm),
-				MkContent(Vm),
-				MkStatusBar(Vm)
-			);
+		// 2: 頂欄釘上、狀態列釘下、內容填滿剩餘高度。
+		//    用 DockPanel 而不是 Grid：內容的 desired height 再大，也不會把狀態列擠出視窗。
+		var Top = MkTopBar(Vm);
+		var Status = MkStatusBar(Vm);
+		var Content = MkContent(Vm);
+		DockPanel.SetDock(Top, Dock.Top);
+		DockPanel.SetDock(Status, Dock.Bottom);
+		Root.Background = AppTheme.WindowBg;
+		Root.Children.Add(Top);
+		Root.Children.Add(Status);
+		Root.Children.Add(Content);
 		return Root;
 	}
 
@@ -132,7 +135,9 @@ public partial class ViewMain {
 		// 1: 左側固定寬度，右側吃掉剩餘寬度。窄視窗時左側仍可讀。
 		var Content = new Grid {
 			Background = AppTheme.WindowBg,
+			ClipToBounds = true,
 		};
+		Content.RowDefinitions.Add(new RowDefinition(GridLength.Star));
 		Content.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(AppTheme.SidebarWidth, GridUnitType.Pixel)));
 		Content.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 

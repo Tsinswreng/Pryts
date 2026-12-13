@@ -17,8 +17,9 @@ using Tsinswreng.CsCore;
 3. {{nameof(ESessEvType.ToolResult)}} → 一條 Tool 訊息, 以 ToolCallId 對回調用。
 4. {{nameof(ESessEvType.Compact)}} → 清空前文, 以摘要作為新的起點;
 這正是「壓縮後用摘要替代更早的歷史」的落地方式。
-5. 其餘事件(TurnStart／TurnEnd／Usage／Err／CfgChange／SessMeta／Subagent)不是模型可見內容,
-投影時略過; 其中 Err 帶的中斷正文因此不會被送回模型。
+5. 其餘事件(TurnStart／TurnEnd／Usage／Err／CfgChange／SessMeta／Subagent／SystemPrompt)
+不是模型可見內容, 投影時略過; 其中 Err 帶的中斷正文因此不會被送回模型。
+SystemPrompt 特別要略過: 系統提示每輪由 BuildSystem 重新組出, 投影進歷史會變成兩份。
 
 *為何要異步*: 附件內容在磁碟上, 投影時必須讀回; 讀不到就直接拋, 不靜默丟圖。
 """)]
@@ -41,7 +42,8 @@ public static partial class SessEvProjector {
 	*為何不直接把 LlmMsg 丟給模型*: 摘要請求只需要文字與角色標記,
 	工具調用的結構在這裡反而讓提示詞變長; 渲染一次能把所有欄位攤平成模型讀得懂的形狀。
 	#Prm[{{nameof(Msgs)}}][要渲染的訊息。]
-	#Prm[{{nameof(MaxChars)}}][渲染結果的字元上限; 超出時保留最近的內容並在開頭標明截斷。]
+	#Prm[{{nameof(MaxChars)}}][渲染結果的字元上限; 超出時保留開頭三分之一與結尾, 中段以省略標記取代。]
+	#Note[保留開頭是因為投影後的第一條訊息是上一次的摘要; 只留結尾會讓每次壓縮都丟掉更早的事實。]
 	""")]
 	public static partial str RenderForSummary(IList<LlmMsg> Msgs, i32 MaxChars);
 }

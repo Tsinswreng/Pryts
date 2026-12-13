@@ -56,14 +56,16 @@ public sealed class FakeSessionStore : ISessionStore {
 	}
 
 	public Task Append(str SessId, SessEv Ev, CT Ct) {
-		if (!Evs.TryGetValue(SessId, out var List)) {
-			List = [];
-			Evs[SessId] = List;
-		}
-		List.Add(Ev);
-		var Meta = Metas.FirstOrDefault(One => One.Id == SessId);
-		if (Meta is not null) {
-			Meta.UpdatedAt = Ev.Ts;
+		lock (Evs) {
+			if (!Evs.TryGetValue(SessId, out var List)) {
+				List = [];
+				Evs[SessId] = List;
+			}
+			List.Add(Ev);
+			var Meta = Metas.FirstOrDefault(One => One.Id == SessId);
+			if (Meta is not null) {
+				Meta.UpdatedAt = Ev.Ts;
+			}
 		}
 		return Task.CompletedTask;
 	}
@@ -110,6 +112,9 @@ public sealed class FakeAgentSvc : IAgentSvc {
 	[Doc("為真時 `Prompt` 直接拋，用於測失敗路徑。")]
 	public bool ThrowOnPrompt {get;set;}
 
+	[Doc("非 null 時 `Prompt` 會先等這個閘門；用於製造並行派工。")]
+	public TaskCompletionSource<bool>? PromptGate {get;set;}
+
 	[Doc("收到過的提示請求。")]
 	public List<PromptReq> Prompts {get;} = [];
 
@@ -128,19 +133,22 @@ public sealed class FakeAgentSvc : IAgentSvc {
 		}, Ct);
 	}
 
-	public Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
+	public async Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
 		Prompts.Add(Req);
 		if (ThrowOnPrompt) {
 			throw new InvalidOperationException("fake prompt failure");
 		}
+		if (PromptGate is not null) {
+			await PromptGate.Task.WaitAsync(Ct);
+		}
 
 		var Start = SessEvMk.TurnStart();
-		Store.Append(Req.SessId, Start, Ct).GetAwaiter().GetResult();
+		await Store.Append(Req.SessId, Start, Ct);
 		var Msg = SessEvMk.AssistantMsg(Reply, null, Req.Model);
-		Store.Append(Req.SessId, Msg, Ct).GetAwaiter().GetResult();
+		await Store.Append(Req.SessId, Msg, Ct);
 		var End = SessEvMk.TurnEnd("end_turn");
-		Store.Append(Req.SessId, End, Ct).GetAwaiter().GetResult();
-		return Task.FromResult("end_turn");
+		await Store.Append(Req.SessId, End, Ct);
+		return "end_turn";
 	}
 
 	public void Cancel(str SessId) {

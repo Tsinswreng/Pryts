@@ -93,6 +93,8 @@ public static partial class AppTheme {
 			Setters = {
 				new Setter(ListBoxItem.BackgroundProperty, SelectedBg),
 				new Setter(ListBoxItem.ForegroundProperty, TextPrimary),
+				new Setter(ListBoxItem.BorderBrushProperty, Accent),
+				new Setter(ListBoxItem.BorderThicknessProperty, new Thickness(3, 0, 0, 0)),
 				new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(0)),
 			},
 		};

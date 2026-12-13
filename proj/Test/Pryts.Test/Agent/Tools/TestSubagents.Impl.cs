@@ -15,6 +15,7 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Subagent_Limit_Rejected), Subagent_Limit_Rejected!);
 		this.AddTestCase(nameof(Subagent_Limit_Below_Allows), Subagent_Limit_Below_Allows!);
 		this.AddTestCase(nameof(Subagent_Limit_Zero_Unlimited), Subagent_Limit_Zero_Unlimited!);
+		this.AddTestCase(nameof(Subagent_ParallelLimit_RejectsFifth), Subagent_ParallelLimit_RejectsFifth!);
 		this.AddTestCase(nameof(Subagent_Failure_ReturnsError), Subagent_Failure_ReturnsError!);
 		this.AddTestCase(nameof(ListAgents_FiltersChildren), ListAgents_FiltersChildren!);
 		this.AddTestCase(nameof(InterruptAgent_CancelsChild), InterruptAgent_CancelsChild!);
@@ -175,6 +176,46 @@ public partial class TestTools {
 
 		T(!Out.IsError, $"0 表示不限，應放行：{Out.Content}");
 		T(Store.Metas.Count == 3, "應建立新子會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_ParallelLimit_RejectsFifth(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		var Gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var Agent = new FakeAgentSvc(Store) { PromptGate = Gate };
+		var Cfg = new FakeAgentCfgSrc();
+		Cfg.Cur.SubagentMaxPerSess = 4;
+		var Tool = new SubagentTool(Store, Agent) { Cfg = Cfg };
+
+		var Tasks = Enumerable.Range(0, 5)
+			.Select(_ => ToolTestKit.Run(
+				Tool
+				,ToolTestKit.J(("prompt", "parallel"))
+				,Tmp.Path
+				,SessId: "p1"
+			))
+			.ToArray();
+
+		// 等到前 4 個都進 Prompt（即都已預留名額）再放行；第 5 個應該在預留階段被拒。
+		var Deadline = DateTime.UtcNow.AddSeconds(5);
+		while (Agent.Prompts.Count < 4 && DateTime.UtcNow < Deadline) {
+			await Task.Delay(10);
+		}
+		T(Agent.Prompts.Count == 4, $"應只放行 4 個 Prompt，實際 {Agent.Prompts.Count}");
+		Gate.SetResult();
+
+		var Outs = await Task.WhenAll(Tasks);
+		T(Outs.Count(One => !One.IsError) == 4, $"應成功 4 個，實際 {Outs.Count(One => !One.IsError)}");
+		var Rejected = Outs.Where(One => One.IsError).ToList();
+		T(Rejected.Count == 1, $"應拒絕 1 個，實際 {Rejected.Count}");
+		T(
+			Rejected[0].Content.Contains("Subagent limit reached")
+			,$"拒絕訊息應說明上限，實際：{Rejected[0].Content}"
+		);
+		T(Store.Metas.Count == 5, $"應只有父＋4 個子，實際 {Store.Metas.Count}");
 		return NIL;
 	}
 

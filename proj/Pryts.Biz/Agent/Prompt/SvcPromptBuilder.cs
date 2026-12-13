@@ -6,6 +6,8 @@ using Pryts.Core;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
+using Pryts.Biz.Agent.Skills;
+using Pryts.Biz.Agent.Tools;
 using Pryts.Core.Tools;
 using Tsinswreng.CsCore;
 using Tsinswreng.CsTempus;
@@ -41,6 +43,26 @@ public class SvcPromptBuilder : IPromptBuilder {
 	[Doc("說明檔的總量上限（UTF-8 字節）；超出時截斷並明確標示。")]
 	public static i32 MaxAgentDocBytes => 32 * 1024;
 
+	[Doc("""
+	兩段「重掃檔案」的短期快取存活時間。
+
+	*效能取捨*: 同一輪內每一步都會重組系統提示，長會話下每步都重掃 AGENTS.md 與技能目錄
+	是純浪費；但快取太久又會讓「剛改的 AGENTS.md／剛加的技能」遲遲看不到。
+	5 秒是兩者的折衷：最多落後 5 秒，而一輪的通常時長遠大於 TTL。
+	*不做精細失效*: 檔案 mtime、目錄樹雜湊都更準，但成本與出錯面更大；
+	本階段只需要「不要每步都掃」。要立刻生效時呼叫 `ClearCache()`。
+	""")]
+	public TimeSpan CacheTtl { get; set; } = TimeSpan.FromSeconds(5);
+
+	[Doc("說明檔段的快取；鍵是工作目錄。")]
+	readonly Dictionary<str, (DateTimeOffset At, str Text)> _DocCache = new(StringComparer.OrdinalIgnoreCase);
+
+	[Doc("技能清單段的快取；鍵是工作目錄。")]
+	readonly Dictionary<str, (DateTimeOffset At, str Text)> _SkillCache = new(StringComparer.OrdinalIgnoreCase);
+
+	[Doc("保護兩個快取字典；同一行程可能有多個會話同時組提示。")]
+	readonly Lock _CacheLock = new();
+
 	[Doc("建構子；事件來源與工具註冊表不可為 null。")]
 	public SvcPromptBuilder(ISessionStore Store, IToolRegistry Tools) {
 		this.Store = Store;
@@ -61,9 +83,9 @@ public class SvcPromptBuilder : IPromptBuilder {
 		var Secs = new List<str> {
 			BaseSec,
 			SecEnv(Cwd),
-			await SecAgentDocs(Cwd, Ct),
+			await SecAgentDocsCached(Cwd, Ct),
 			SecTools(),
-			SecSkills(Cwd),
+			SecSkillsCached(Cwd),
 		};
 		// 空段(例如沒有 AGENTS.md)不留空白標題，避免提示詞裡出現沒有內容的節。
 		return string.Join("\n\n", Secs.Where(x => !string.IsNullOrWhiteSpace(x)));
@@ -210,13 +232,64 @@ public class SvcPromptBuilder : IPromptBuilder {
 		return Sb.ToString().TrimEnd();
 	}
 
-	[Doc("第五段：技能清單。只列名稱與描述，正文等模型真要用時再載入。")]
+	[Doc("""
+	說明檔段的快取版本：TTL 內直接回上次的字串。
+
+	*為何只按 cwd 快取*: 說明檔的來源就是 cwd 及其上層，與會話無關；
+	同一 cwd 的多個會話共用一份即可。
+	""")]
+	public async Task<str> SecAgentDocsCached(str Cwd, CT Ct) {
+		lock (_CacheLock) {
+			if (_DocCache.TryGetValue(Cwd, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
+				return Hit.Text;
+			}
+		}
+		var Text = await SecAgentDocs(Cwd, Ct);
+		lock (_CacheLock) {
+			_DocCache[Cwd] = (DateTimeOffset.UtcNow, Text);
+		}
+		return Text;
+	}
+
+	[Doc("""
+	技能清單段的快取版本：TTL 內直接回上次的字串。
+
+	*為何值得快取*: 技能目錄可能有二十幾個子目錄，每個都要讀一次 SKILL.md；
+	而同一輪的每一步系統提示都一樣，重掃只是浪費。
+	""")]
+	public str SecSkillsCached(str Cwd) {
+		lock (_CacheLock) {
+			if (_SkillCache.TryGetValue(Cwd, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
+				return Hit.Text;
+			}
+		}
+		var Text = SecSkills(Cwd);
+		lock (_CacheLock) {
+			_SkillCache[Cwd] = (DateTimeOffset.UtcNow, Text);
+		}
+		return Text;
+	}
+
+	[Doc("清空兩段快取；測試或設定變更後要立刻生效時用。")]
+	public void ClearCache() {
+		lock (_CacheLock) {
+			_DocCache.Clear();
+			_SkillCache.Clear();
+		}
+	}
+
+	[Doc("""
+	第五段：技能清單。只列名稱與描述，正文等模型真要用時再載入。
+
+	*根目錄怎麼找*: 交給 `SkillRoots`——顯式／環境變數／由 cwd 向上找 `.agents/skills`。
+	與 `skill` 工具共用同一套規則，才不會出現「清單有、載入卻找不到」。
+	""")]
 	public static str SecSkills(str Cwd) {
 		var Sb = new StringBuilder();
-		var Index = ReadSkillIndex(Cwd);
+		var Index = ReadSkillIndex(SkillRoots.Resolve(Cwd));
 		Sb.AppendLine("【技能清單】");
 		if (Index.Count == 0) {
-			Sb.AppendLine("（工作目錄下沒有技能。）");
+			Sb.AppendLine("（沒有找到技能。）");
 			return Sb.ToString().TrimEnd();
 		}
 		Sb.AppendLine("這裡只給名稱與描述；要用某個技能時，讀取對應的 SKILL.md 取得正文。");
@@ -227,38 +300,22 @@ public class SvcPromptBuilder : IPromptBuilder {
 	}
 
 	[Doc("""
-	掃描工作目錄下的技能索引。
-	#Rtn[依目錄名排序的 (名稱, 描述, SKILL.md 路徑) 清單；沒有技能目錄時為空。]
+	掃描指定工作目錄下的技能索引。
+	#Rtn[依名稱排序的 (名稱, 描述, SKILL.md 路徑) 清單；沒有技能目錄時為空。]
 	""")]
 	public static IList<(str Name, str Desc, str Path)> ReadSkillIndex(str Cwd) {
+		return ReadSkillIndex(SkillRoots.Resolve(Cwd));
+	}
+
+	[Doc("""
+	掃描給定根目錄下的技能索引。
+	#Prm[{{nameof(Roots)}}][技能根目錄；順序即掃描順序。]
+	#Rtn[依名稱排序的 (名稱, 描述, SKILL.md 路徑) 清單；同名只留第一個。]
+	""")]
+	public static IList<(str Name, str Desc, str Path)> ReadSkillIndex(IList<str> Roots) {
 		var R = new List<(str, str, str)>();
-		var DirSkills = Path.Combine(Cwd, ".agents", "skills");
-		if (!Directory.Exists(DirSkills)) {
-			return R;
-		}
-		// 排序是為了讓同一份工作目錄每次組出的提示詞完全一致，便於比對與快取。
-		var Dirs = Directory.EnumerateDirectories(DirSkills)
-			.OrderBy(x => Path.GetFileName(x), StringComparer.Ordinal);
-		foreach (var Dir in Dirs) {
-			var PathSkill = Path.Combine(Dir, "SKILL.md");
-			if (!File.Exists(PathSkill)) {
-				continue;
-			}
-			str Text;
-			try {
-				Text = File.ReadAllText(PathSkill);
-			}
-			catch (Exception Ex) {
-				AppLog.Warn($"技能檔 '{PathSkill}' 讀取失敗，已跳過：{Ex.Message}");
-				continue;
-			}
-			var Head = ParseSkillFront(Text);
-			if (Head is null) {
-				// 沒有 YAML 頭就沒有可列的名稱與描述；跳過而不是把整個正文塞進系統提示。
-				AppLog.Warn($"技能檔 '{PathSkill}' 缺少 YAML 頭，未列入技能清單。");
-				continue;
-			}
-			R.Add((Head.Value.Name, Head.Value.Desc, PathSkill));
+		foreach (var Entry in SkillCatalog.Scan(Roots)) {
+			R.Add((Entry.Name, Entry.Description, Entry.FilePath));
 		}
 		return R;
 	}

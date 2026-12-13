@@ -75,6 +75,15 @@ public static partial class SessEvMk {
 	public static partial SessEv CompactEv(str Summary);
 
 	[Doc($$"""
+	本輪實際送出的系統提示全文。
+	*為何要記*: 系統提示決定模型看得到什麼(工具、說明檔、技能), 但它原本只存在於請求裡;
+	事後要回答「當時模型到底看到什麼」就只能靠這條事件。
+	*去重*: 同會話內容與上一次相同時不重複寫, 見 {{nameof(SvcAgent)}}。
+	#Prm[{{nameof(Text)}}][系統提示全文。]
+	""")]
+	public static partial SessEv SystemPromptEv(str Text);
+
+	[Doc($$"""
 	錯誤。
 	#Prm[{{nameof(ErrMsg)}}][人能讀懂的錯誤訊息。]
 	#Prm[{{nameof(PartialText)}}][中斷前已產生的正文；取消時用來把未提交的內容留在日誌裡。]

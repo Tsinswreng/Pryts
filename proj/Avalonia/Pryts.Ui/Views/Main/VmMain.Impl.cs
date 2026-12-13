@@ -86,6 +86,8 @@ public partial class VmMain {
 		SelectedSession = Meta;
 		Cwd = str.IsNullOrWhiteSpace(Meta.Cwd) ? Cwd : Meta.Cwd;
 		StatusText = Todo.I18n($"當前會話：{TitleOf(Meta)}");
+		// 同步左側清單的選中項；否則程式化選中（載入、新建）只改 Vm、不動 ListBox。
+		SessionsChanged?.Invoke();
 		SessionActivated?.Invoke(Meta.Id);
 	}
 

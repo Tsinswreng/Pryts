@@ -30,4 +30,14 @@
 		<Copy SourceFiles="@(LangPackJson)" DestinationFolder="$(OutDir)Languages" SkipUnchangedFiles="true" />
 	</Target>
 
+	<!-- 發佈時也要帶上語言包。
+		 AfterTargets="Build" 只複製到 $(OutDir)；`dotnet publish` 走的是 $(PublishDir)，
+		 少了這一段，AOT 發佈物在缺 Languages/ 時會以「沒有語言可用」直接崩潰。 -->
+	<Target Name="CopyLangPackOnPublish" AfterTargets="Publish" Condition="'$(SkipLangPack)' != 'true'">
+		<ItemGroup>
+			<LangPackJsonPublish Include="$(LangPackOutDir)*.json" />
+		</ItemGroup>
+		<Copy SourceFiles="@(LangPackJsonPublish)" DestinationFolder="$(PublishDir)Languages" SkipUnchangedFiles="true" />
+	</Target>
+
 </Project>

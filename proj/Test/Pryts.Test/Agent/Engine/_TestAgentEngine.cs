@@ -21,5 +21,7 @@ public partial class TestAgentEngine : Tester {
 		RegisterAgentLoop();
 		RegisterCompactor();
 		RegisterFork();
+		RegisterSystemPromptEv();
+		RegisterSummaryRender();
 	}
 }

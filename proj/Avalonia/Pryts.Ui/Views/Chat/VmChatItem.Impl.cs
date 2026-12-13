@@ -30,6 +30,12 @@ public partial class VmChatUserItem {
 				: Text;
 		}
 	}
+
+	public partial str WrappedText {
+		get {
+			return Display.BreakLongRuns(DisplayText);
+		}
+	}
 }
 
 public partial class VmChatAssistantItem {
@@ -55,6 +61,34 @@ public partial class VmChatAssistantItem {
 				? "…"
 				: Text;
 		}
+	}
+
+	public partial str WrappedText {
+		get {
+			return Display.BreakLongRuns(DisplayText);
+		}
+	}
+
+	public partial str ThinkingHeader {
+		get {
+			if (ThinkingExpanded) {
+				return Todo.I18n("思考過程（收起）");
+			}
+			// 串流中還沒展開時給一個「正在想」的提示，讓等待有回應。
+			return IsStreaming
+				? Todo.I18n("思考中…")
+				: Todo.I18n("思考過程（展開）");
+		}
+	}
+
+	public partial bool ShowThinkingBody {
+		get {
+			return HasThinking && ThinkingExpanded;
+		}
+	}
+
+	public partial void ToggleThinking() {
+		ThinkingExpanded = !ThinkingExpanded;
 	}
 
 	public partial void AppendText(str Delta) {
@@ -141,6 +175,23 @@ public partial class VmChatToolItem {
 		}
 	}
 
+	public partial bool HasElapsed {
+		get {
+			return ElapsedMs >= 0;
+		}
+	}
+
+	public partial str ElapsedText {
+		get {
+			if (ElapsedMs < 0) {
+				return "";
+			}
+			return ElapsedMs < 1000
+				? $"{ElapsedMs} ms"
+				: $"{ElapsedMs / 1000.0:0.0} s";
+		}
+	}
+
 	public partial void SetResult(str? Content, bool IsError) {
 		// 1: 先存正文，ResultDisplay 是由它推出來的。
 		Result = Content ?? "";
@@ -184,6 +235,15 @@ public partial class VmChatTodoItem {
 	public partial IBrush MarkBrush {
 		get {
 			return Done ? ChatStyles.StateOk : AppTheme.TextMuted;
+		}
+	}
+}
+
+public partial class VmChatToolItem {
+	[Doc("結果區的顯示條件；複合運算放在這裡，綁定端只看到一個布林。")]
+	public partial bool ShowResult {
+		get {
+			return ResultExpanded && HasResult;
 		}
 	}
 }

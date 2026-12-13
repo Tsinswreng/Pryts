@@ -1,6 +1,7 @@
 namespace Pryts.Biz.Agent.Tools;
 
 using System.Text;
+using Pryts.Biz.Agent.Skills;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
 
@@ -19,30 +20,9 @@ public partial class SkillTool {
 			return Task.FromResult(ToolOuts.Err(E2!));
 		}
 
-		// 2: 解析技能根目錄。顯式 paths 優先；否則環境變數＋預設目錄。
-		var Dirs = new List<str>();
-		if (RawPaths.Count > 0) {
-			foreach (var Raw in RawPaths) {
-				if (!ToolPath.TryResolveInCwd(Raw, Ctx.Cwd, out var Full, out var PErr)) {
-					return Task.FromResult(ToolOuts.Err(PErr!));
-				}
-				Dirs.Add(Full);
-			}
-		} else {
-			var Env = Environment.GetEnvironmentVariable(EnvSkillDirs);
-			if (!str.IsNullOrWhiteSpace(Env)) {
-				foreach (var Raw in Env.Split(System.IO.Path.PathSeparator)) {
-					if (str.IsNullOrWhiteSpace(Raw)) {
-						continue;
-					}
-					if (!ToolPath.TryResolveInCwd(Raw.Trim().Trim('"'), Ctx.Cwd, out var Full, out var PErr)) {
-						return Task.FromResult(ToolOuts.Err(PErr!));
-					}
-					Dirs.Add(Full);
-				}
-			}
-			Dirs.Add(System.IO.Path.Combine(Ctx.Cwd, DefaultSkillsDir, DefaultSkillsSubDir));
-		}
+		// 2: 解析技能根目錄。順序與系統提示共用同一套規則(見 SkillRoots):
+		//    顯式 paths → 環境變數 → 由 cwd 向上找。不再用工作目錄圍籬擋掉工作區根。
+		var Dirs = SkillRoots.Resolve(Ctx.Cwd, RawPaths);
 
 		// 3: 不帶名稱：列出清單。
 		if (str.IsNullOrWhiteSpace(Name)) {

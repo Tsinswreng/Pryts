@@ -53,6 +53,12 @@ public partial class ViewChat : AppViewBase<Vm> {
 	[Doc("已附加圖片的說明文字。")]
 	public TextBlock? _TxtImages;
 
+	[Doc("消息清單內部的滾動容器；用來判斷使用者是否停在底部。")]
+	ScrollViewer? _TranscriptScroll;
+
+	[Doc("上次量到的「是否在底部」；使用者往上翻時，新增訊息不再把畫面拽回去。")]
+	bool _AtBottom = true;
+
 	[Doc("狀態列文字。")]
 	public TextBlock? _TxtStatus;
 
@@ -95,8 +101,11 @@ public partial class ViewChat : AppViewBase<Vm> {
 	[Doc("用戶氣泡：靠右、藍底。")]
 	public partial Control MkUserBubble(VmChatUserItem Item);
 
-	[Doc("助手氣泡：靠左、含思考內容與串流游標。")]
+	[Doc("助手氣泡：靠左、含可折疊的思考區塊與串流游標。")]
 	public partial Control MkAssistantBubble(VmChatAssistantItem Item);
+
+	[Doc("可折疊的思考區塊：一行標題，展開後才顯示正文。")]
+	public partial Control MkThinking(VmChatAssistantItem Item);
 
 	[Doc("工具卡片：名稱、狀態、可折疊的參數與結果。")]
 	public partial Control MkToolCard(VmChatToolItem Item);

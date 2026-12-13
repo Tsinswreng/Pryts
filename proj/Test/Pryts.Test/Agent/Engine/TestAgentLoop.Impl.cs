@@ -43,7 +43,8 @@ public partial class TestAgentEngine {
 		T(Stop == SvcStopReason.EndTurn, $"應為 end_turn，實際 {Stop}");
 		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
 		T(
-			EngineTestKit.TypeSeq(Evs) == "SessMeta,TurnStart,UserMsg,AssistantMsg,Usage,TurnEnd",
+			// 系統提示在第一步組請求時寫入，故排在 UserMsg 之後、AssistantMsg 之前。
+			EngineTestKit.TypeSeq(Evs) == "SessMeta,TurnStart,UserMsg,SystemPrompt,AssistantMsg,Usage,TurnEnd",
 			$"事件序列不對：{EngineTestKit.TypeSeq(Evs)}"
 		);
 
@@ -69,7 +70,9 @@ public partial class TestAgentEngine {
 		);
 
 		// 5: 接收端收到的事件與日誌一致（SessMeta 是建立時寫的，不經本輪）。
-		T(Env.Sink.Evs.Count == Evs.Count - 1, $"接收端應收到 {Evs.Count - 1} 條事件，實際 {Env.Sink.Evs.Count}");
+		// SessMeta 與 SystemPrompt 不經接收端（前者建立時寫、後者只進日誌），故要扣掉。
+		var ExpectedSink = Evs.Count(x => x.Type is not (ESessEvType.SessMeta or ESessEvType.SystemPrompt));
+		T(Env.Sink.Evs.Count == ExpectedSink, $"接收端應收到 {ExpectedSink} 條事件，實際 {Env.Sink.Evs.Count}");
 
 		// 6: 這一輪結束後，下一輪看到的歷史是用戶訊息＋已提交的助手回覆。
 		var Hist = await Env.PromptBuilder.BuildHistory(Meta.Id, CT.None);
@@ -112,7 +115,9 @@ public partial class TestAgentEngine {
 
 		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
 		T(
-			EngineTestKit.TypeSeq(Evs) == "SessMeta,TurnStart,UserMsg,AssistantMsg,ToolCall,ToolResult,AssistantMsg,TurnEnd",
+			// 兩個步驟的系統提示可能因「環境事實」的秒數相同而只寫一條，故比對時濾掉它。
+			EngineTestKit.TypeSeq(Evs.Where(x => x.Type != ESessEvType.SystemPrompt).ToList())
+				== "SessMeta,TurnStart,UserMsg,AssistantMsg,ToolCall,ToolResult,AssistantMsg,TurnEnd",
 			$"事件序列不對：{EngineTestKit.TypeSeq(Evs)}"
 		);
 
@@ -211,7 +216,7 @@ public partial class TestAgentEngine {
 
 		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
 		T(
-			EngineTestKit.TypeSeq(Evs) == "SessMeta,TurnStart,UserMsg,Err,TurnEnd",
+			EngineTestKit.TypeSeq(Evs) == "SessMeta,TurnStart,UserMsg,SystemPrompt,Err,TurnEnd",
 			$"取消後的事件序列不對：{EngineTestKit.TypeSeq(Evs)}"
 		);
 		T(Evs.First(x => x.Type == ESessEvType.TurnEnd).StopReason == SvcStopReason.Cancelled, "TurnEnd 應記 cancelled");

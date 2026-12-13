@@ -21,8 +21,11 @@ public static partial class ChatStyles {
 	[Doc("用戶氣泡底色：偏藍，與助手氣泡分得開。")]
 	public static readonly IBrush BubbleUserBg = new SolidColorBrush(Color.Parse("#23405E"));
 
-	[Doc("助手氣泡底色：與面板同色，靠左對齊。")]
-	public static readonly IBrush BubbleAssistantBg = AppTheme.PanelBg;
+	[Doc("助手氣泡底色：比視窗底色亮一階，靠左對齊，與頁面分得開。")]
+	public static readonly IBrush BubbleAssistantBg = new SolidColorBrush(Color.Parse("#1B2026"));
+
+	[Doc("助手氣泡的細邊框；深色底上只靠明度差有時不夠。")]
+	public static readonly IBrush BubbleAssistantBorder = new SolidColorBrush(Color.Parse("#262C34"));
 
 	[Doc("工具卡片底色：比面板再深一階，讓卡片邊界看得出來。")]
 	public static readonly IBrush ToolCardBg = new SolidColorBrush(Color.Parse("#15191E"));
@@ -53,6 +56,15 @@ public static partial class ChatStyles {
 
 	[Doc("氣泡內距。")]
 	public static readonly Thickness BubblePadding = new(12, 8, 12, 8);
+
+	[Doc("一律直角：整個對話區不用圓角。")]
+	public static readonly CornerRadius ZeroRadius = new(0);
+
+	[Doc("氣泡最多佔對話區寬度的比例；留白讓左右陣營看得出來。")]
+	public const f64 BubbleWidthRatio = 0.85;
+
+	[Doc("思考列（可折疊標題）的文字色。")]
+	public static readonly IBrush ThinkingHeaderFg = new SolidColorBrush(Color.Parse("#8FA0B5"));
 
 	[Doc("氣泡之間的垂直間距。")]
 	public static readonly Thickness ItemMargin = new(12, 4, 12, 4);

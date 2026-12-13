@@ -128,7 +128,12 @@ public class SvcCompactor : ICompactor {
 	async Task<str> Summarize(IList<LlmMsg> Msgs, CT Ct) {
 		// 1: 把訊息渲染成文字。摘要只需要內容，不需要工具調用的結構。
 		//    上限取閾值的字元等價值：寧可摘要只看最近的部分，也不要摘要請求先超長。
-		var MaxChars = Math.Max(4096, Cfg.Cur.CompactThreshold * 4);
+		var MaxChars = Math.Max(16000, Cfg.Cur.CompactThreshold * 8);
+		// 1.1: 先把每條工具結果壓成短版。讀檔的工具結果動輒數 KB，是預算的主要消耗者；
+		//      不壓的話整體截斷會把中段（也就是較早的輪次）整段砍掉。
+		SlimToolContent(Msgs);
+		// 1.2: 渲染並截斷。截斷規則收在投影端（頭尾保留、砍中段），
+		//      這裡只決定預算，避免兩處各寫一套而漂移。
 		var Transcript = SessEvProjector.RenderForSummary(Msgs, MaxChars);
 
 		// 摘要提示詞可由配置覆寫；空串表示用引擎內建的那一份。
@@ -168,21 +173,57 @@ public class SvcCompactor : ICompactor {
 		return Sb.ToString().Trim();
 	}
 
-	[Doc("摘要器的系統提示。要求保留可執行的事實，而不是寫成一篇泛泛的概述。")]
+	[Doc("摘要輸入裡每條工具結果的最大字元數；超過時留頭尾、砍中段。")]
+	const i32 ToolContentChars = 1200;
+
+	[Doc("""
+	把每條工具結果壓成「頭＋尾」的短版，供摘要使用。
+
+	*為何要壓*: 讀檔的工具結果動輒數 KB，佔滿摘要輸入的預算；整體截斷會把中段
+	（也就是較早的輪次）整段砍掉。實測八輪讀檔時，中間那一輪的檔案事實就是這樣丟的。
+	*只動摘要輸入*: 這裡改的是本次投影出來的新清單，不影響會話日誌或其他呼叫方。
+	""")]
+	static void SlimToolContent(IList<LlmMsg> Msgs) {
+		foreach (var M in Msgs) {
+			var S = M.ToolContent;
+			if (S is null || S.Length <= ToolContentChars) {
+				continue;
+			}
+			var Head = ToolContentChars / 2;
+			var Tail = ToolContentChars - Head;
+			M.ToolContent = string.Concat(
+				S.AsSpan(0, Head)
+				,"\n…（工具輸出中段省略）…\n"
+				,S.AsSpan(S.Length - Tail)
+			);
+		}
+	}
+
+	[Doc("""
+	摘要器的系統提示。要求保留可執行的事實，而不是寫成一篇泛泛的概述。
+
+	*為何要強調「承接先前摘要」*: 輸入的開頭常常就是上一次的摘要;
+	若模型把它當成「舊內容」重寫一次，每次壓縮都會丟掉更早的事實。
+	""")]
 	public static str SummarySystemPrompt => """
 你是對話摘要器。把提供的對話歷史壓縮成一份可供後續工作直接使用的摘要。
 
-要保留：
+輸入的開頭可能已經是一份「先前摘要」；那是更早歷史的唯一記錄，必須完整承接、不得省略。
+
+必須保留（逐條列出，不要合併成概述）：
+- 先前摘要裡已有的每一條檔案事實：檔案路徑、用途、關鍵數字，一項都不能少。
+- 本段新增的檔案：建立／修改／刪除的路徑。
 - 用戶的目標、約束與偏好。
 - 已經做出的決定，以及被否決的方案與原因。
-- 已建立、修改、刪除的檔案與路徑；已執行過的關鍵命令與結果。
+- 已執行過的關鍵命令與結果（成功與失敗都要）。
 - 尚未完成的待辦、已知的風險與未解的問題。
 - 影響後續判斷的事實、數字、名稱。
 
-不要：
-- 編造歷史中沒有出現的內容。
-- 寫成客套的概述或評論。
-- 保留逐步的思考過程與寒暄。
+寫法：
+- 檔案事實用清單逐檔列出：`路徑` — 用途；關鍵數字（有就寫）。
+- 寧可精簡措辭，不可刪條目；較早的檔案與較近的同樣重要。
+- 不要編造歷史中沒有出現的內容；不要寫客套的概述或評論。
+- 不要保留逐步的思考過程與寒暄。
 
 直接輸出摘要正文，不要前言、不要標題以外的裝飾。
 """;

@@ -1,5 +1,6 @@
 namespace Pryts.Biz.Agent.Tools;
 
+using System.Collections.Concurrent;
 using System.Text;
 using Pryts.Core;
 using Pryts.Core.Agent;
@@ -72,54 +73,21 @@ public partial class SubagentTool {
 			);
 		}
 
-		// 4: 會話級子智能體數量上限。只數直接子會話，且只數 running 的；
-		//    0 表示不限。到頂時把目前的子智能體列給模型，讓它知道要等誰。
+		// 4: 會話級子智能體數量上限。先預留名額，再建立子會話；
+		//    `await Prompt` 之前就佔住配額，否則並行調用會全部看到 running=0。
+		//    0 表示不限。
 		var Limit = Cfg?.Cur.SubagentMaxPerSess ?? 4;
+		var ChildId = SessEvMk.NewId();
+		var Reserved = false;
 		if (Limit > 0) {
-			IList<SessMeta> All;
-			try {
-				All = await Store.List(Ct);
-			} catch (Exception ex) when (ex is not OperationCanceledException) {
-				return ToolOuts.Err($"Failed to list sessions for the subagent limit: {ex.Message}");
+			var QuotaErr = await TryReserveSlot(Ctx.SessId, ChildId, Limit, Ct);
+			if (QuotaErr is not null) {
+				return ToolOuts.Err(QuotaErr);
 			}
-
-			var Running = new List<SessMeta>();
-			foreach (var RunningChild in All) {
-				if (RunningChild.ParentId != Ctx.SessId) {
-					continue;
-				}
-				try {
-					var Status = await ListAgentsTool.DeriveStatus(Store, RunningChild.Id, Ct);
-					if (string.Equals(Status, "running", StringComparison.OrdinalIgnoreCase)) {
-						Running.Add(RunningChild);
-					}
-				} catch (OperationCanceledException) {
-					throw;
-				} catch (Exception ex) {
-					// 單一子會話的日誌讀不到不該讓上限判斷整批失效。
-					AppLog.Warn($"Failed to derive status for child session `{RunningChild.Id}`: {ex.Message}");
-				}
-			}
-
-			if (Running.Count >= Limit) {
-				var LimitSb = new StringBuilder();
-				LimitSb.Append("Subagent limit reached: ")
-					.Append(Running.Count)
-					.Append('/')
-					.Append(Limit)
-					.AppendLine(" running child session(s) for this session.");
-				foreach (var RunningChild in Running) {
-					LimitSb.Append("- ")
-						.Append(RunningChild.Id)
-						.Append(": ")
-						.Append(str.IsNullOrWhiteSpace(RunningChild.Title) ? "(untitled)" : RunningChild.Title)
-						.AppendLine();
-				}
-				LimitSb.Append("Wait for one to finish or interrupt one with `interrupt_agent` before spawning another.");
-				return ToolOuts.Err(LimitSb.ToString());
-			}
+			Reserved = true;
 		}
 
+		try {
 		// 5: 決定子會話的工作目錄與模型。顯式參數優先，否則沿用父會話。
 		var ChildCwd = Parent?.Cwd ?? Ctx.Cwd;
 		if (!str.IsNullOrWhiteSpace(RawCwd)) {
@@ -140,6 +108,7 @@ public partial class SubagentTool {
 		SessMeta Child;
 		try {
 			Child = await Store.Create(new SessMeta {
+				Id = ChildId,
 				Cwd = ChildCwd,
 				Model = ChildModel,
 				Title = MkTitle(Prompt),
@@ -207,6 +176,84 @@ public partial class SubagentTool {
 			Sb.Append("(no assistant text)");
 		}
 		return ToolOuts.Ok(Sb.ToString());
+		} finally {
+			if (Reserved) {
+				ReleaseSlot(Ctx.SessId, ChildId);
+			}
+		}
+	}
+
+	[Doc("在建立子會話前預留名額；成功回 null，失敗回可讀錯誤。")]
+	private partial async Task<str?> TryReserveSlot(str SessId, str ChildId, i32 Limit, CT Ct) {
+		await _QuotaGate.WaitAsync(Ct);
+		try {
+			IList<SessMeta> All;
+			try {
+				All = await Store!.List(Ct);
+			} catch (Exception ex) when (ex is not OperationCanceledException) {
+				return $"Failed to list sessions for the subagent limit: {ex.Message}";
+			}
+
+			var Reserved = _Reserved.GetOrAdd(SessId, _ => new ConcurrentDictionary<str, byte>(StringComparer.Ordinal));
+			var Running = new List<SessMeta>();
+			foreach (var Child in All) {
+				if (Child.ParentId != SessId || Reserved.ContainsKey(Child.Id)) {
+					continue;
+				}
+				try {
+					var Status = await ListAgentsTool.DeriveStatus(Store!, Child.Id, Ct);
+					if (string.Equals(Status, "running", StringComparison.OrdinalIgnoreCase)) {
+						Running.Add(Child);
+					}
+				} catch (OperationCanceledException) {
+					throw;
+				} catch (Exception ex) {
+					// 單一子會話的日誌讀不到不該讓上限判斷整批失效。
+					AppLog.Warn($"Failed to derive status for child session `{Child.Id}`: {ex.Message}");
+				}
+			}
+
+			var Count = Reserved.Count + Running.Count;
+			if (Count >= Limit) {
+				var Sb = new StringBuilder();
+				Sb.Append("Subagent limit reached: ")
+					.Append(Count)
+					.Append('/')
+					.Append(Limit)
+					.AppendLine(" child session(s) reserved or running for this session.");
+				foreach (var Child in Running) {
+					Sb.Append("- ")
+						.Append(Child.Id)
+						.Append(": ")
+						.Append(str.IsNullOrWhiteSpace(Child.Title) ? "(untitled)" : Child.Title)
+						.AppendLine();
+				}
+				foreach (var Id in Reserved.Keys) {
+					if (!Running.Any(One => One.Id == Id)) {
+						Sb.Append("- ").Append(Id).AppendLine(": (starting)");
+					}
+				}
+				Sb.Append("Wait for one to finish or interrupt one with `interrupt_agent` before spawning another.");
+				return Sb.ToString();
+			}
+
+			// 3: 佔住名額；這一步必須在 `await Prompt` 之前完成。
+			Reserved[ChildId] = 0;
+			return null;
+		} finally {
+			_QuotaGate.Release();
+		}
+	}
+
+	[Doc("釋放先前預留的名額。")]
+	private partial void ReleaseSlot(str SessId, str ChildId) {
+		if (!_Reserved.TryGetValue(SessId, out var Reserved)) {
+			return;
+		}
+		Reserved.TryRemove(ChildId, out _);
+		if (Reserved.IsEmpty) {
+			_Reserved.TryRemove(SessId, out _);
+		}
 	}
 
 	[Doc("把提示詞截成標題；只取第一行，過長就截斷。")]

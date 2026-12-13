@@ -1,5 +1,7 @@
 namespace Pryts.Biz.Agent.Tools;
 
+using System.Collections.Concurrent;
+using System.Threading;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
@@ -43,6 +45,19 @@ public partial class SubagentTool : ITool {
 	[Doc("引擎配置；子智能體數量上限從這裡取。容器未註冊時為 null，視為 4。")]
 	public IAgentCfgSrc? Cfg {get;set;}
 
+	[Doc("""
+	本會話已預留但尚未完成的名額（父會話 id → 子會話 id 集合）。
+
+	*為何要預留*：`Run` 在 `await Prompt` 之前就建立子會話；
+	若只數 running，五個並行調用會在第一批還沒轉 running 時全部通過。
+	故名額在建立前先寫入這裡，`Prompt` 結束後才移除。
+	""")]
+	readonly ConcurrentDictionary<str, ConcurrentDictionary<str, byte>> _Reserved =
+		new(StringComparer.Ordinal);
+
+	[Doc("配額檢查與預留的互斥鎖；保證「數名額＋預留」是一個原子步驟。")]
+	readonly SemaphoreSlim _QuotaGate = new(1, 1);
+
 	[Doc("構造子；兩個服務都可為 null。")]
 	public partial SubagentTool(ISessionStore? Store, IAgentSvc? Agent);
 
@@ -76,4 +91,10 @@ public partial class SubagentTool : ITool {
 
 	[Doc("執行一次派子。")]
 	public partial Task<ToolOut> Run(ToolCall Call, IToolCtx Ctx, CT Ct);
+
+	[Doc("在建立子會話前預留名額；成功回 null，失敗回可讀錯誤。")]
+	private partial Task<str?> TryReserveSlot(str SessId, str ChildId, i32 Limit, CT Ct);
+
+	[Doc("釋放先前預留的名額。")]
+	private partial void ReleaseSlot(str SessId, str ChildId);
 }

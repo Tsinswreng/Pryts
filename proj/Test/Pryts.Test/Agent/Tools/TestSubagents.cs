@@ -28,6 +28,9 @@ public partial class TestTools {
 	[Doc("上限為 0 時不限制。")]
 	public partial Task<nil> Subagent_Limit_Zero_Unlimited(obj? O);
 
+	[Doc("同一輪並行派 5 個、上限 4：只能放行 4 個，第 5 個要被拒。")]
+	public partial Task<nil> Subagent_ParallelLimit_RejectsFifth(obj? O);
+
 	[Doc("子的提示失敗要回錯，並順手終止子會話。")]
 	public partial Task<nil> Subagent_Failure_ReturnsError(obj? O);
 
