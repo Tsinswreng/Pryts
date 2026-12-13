@@ -1,0 +1,358 @@
+namespace Pryts.Biz.Agent.Prompt;
+
+using System.Runtime.InteropServices;
+using System.Text;
+using Pryts.Core;
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Pryts.Core.Tools;
+using Tsinswreng.CsCore;
+using Tsinswreng.CsTempus;
+
+[Doc($$"""
+{{nameof(IPromptBuilder)}} 的默認實現：系統提示五段＋由日誌投影的歷史。
+
+系統提示的五段（順序固定，界面與測試都可依此斷言）:
+1. 基礎指令（內嵌常量，寫清身份、工作目錄、工具使用原則、先讀後寫、不臆造）
+2. 環境事實（當前時間、作業系統、工作目錄）
+3. 說明檔（從工作目錄向上找 AGENTS.md，最多 8 層，總量上限 32KB，由遠及近原樣帶入）
+4. 工具清單（工具的定義名稱與說明）
+5. 技能清單（`.agents/skills/*/SKILL.md` 的 YAML 頭裡的名稱與描述）
+
+*為何各段分開而不是拼成一段散文*: 每段的來源不同、失效條件也不同（時間會變、說明檔會被改、
+工具會被註冊或移除）。分段之後，將來要快取或局部重建，只需重算受影響的那一段。
+
+*為何說明檔由遠及近*: 越靠上層的說明越像「專案公約」，越靠工作目錄的越像「本次任務的補充」；
+模型閱讀順序上，後面的更具體，故具體的放在後面。
+
+*AOT*: 不碰反射；文件讀取用 System.IO 的異步 API。
+""")]
+public class SvcPromptBuilder : IPromptBuilder {
+	[Doc("會話事件來源；歷史投影只從日誌派生，不另存一份。")]
+	public ISessionStore Store { get; set; }
+
+	[Doc("工具註冊表；工具清單段直接由它列，故新增工具不必改提示詞組裝。")]
+	public IToolRegistry Tools { get; set; }
+
+	[Doc("說明檔的層數上限；到根目錄為止，但最多這麼多層。")]
+	public static i32 MaxAgentDocLevels => 8;
+
+	[Doc("說明檔的總量上限（UTF-8 字節）；超出時截斷並明確標示。")]
+	public static i32 MaxAgentDocBytes => 32 * 1024;
+
+	[Doc("建構子；事件來源與工具註冊表不可為 null。")]
+	public SvcPromptBuilder(ISessionStore Store, IToolRegistry Tools) {
+		this.Store = Store;
+		this.Tools = Tools;
+	}
+
+	public async Task<str> BuildSystem(str SessId, str Cwd, CT Ct) {
+		// 各段獨立求值：哪一段失敗或變慢不必牽連其他段；順序固定，方便測試與人工核對。
+		var Secs = new List<str> {
+			SecBase(),
+			SecEnv(Cwd),
+			await SecAgentDocs(Cwd, Ct),
+			SecTools(),
+			SecSkills(Cwd),
+		};
+		// 空段(例如沒有 AGENTS.md)不留空白標題，避免提示詞裡出現沒有內容的節。
+		return string.Join("\n\n", Secs.Where(x => !string.IsNullOrWhiteSpace(x)));
+	}
+
+	public async Task<IList<LlmMsg>> BuildHistory(str SessId, CT Ct) {
+		// 1: 事件是唯一真相，先把日誌讀全（壓縮與否、投影成什麼，全部由事件決定）。
+		var Evs = new List<SessEv>();
+		await foreach (var Ev in Store.Read(SessId, Ct)) {
+			Evs.Add(Ev);
+		}
+		// 2: 投影規則統一在 SessEvProjector，壓縮器也用同一份，兩處不會漂移。
+		return await SessEvProjector.Project(Evs, Store, SessId, Ct);
+	}
+
+	[Doc("第一段：基礎指令。內容是常量，不隨會話變化。")]
+	public static str SecBase() {
+		return """
+【基礎指令】
+你是 Pryts，一個可調用工具的編碼助手。你的職責是把用戶的目標落到實際的文件與命令上，而不是只給建議。
+
+工作目錄
+- 一切相對路徑以「環境事實」中的工作目錄為基準。
+- 不要在未確認的情況下假設工作目錄以外的路徑可讀或可寫。
+- 需要跨目錄操作時，用絕對路徑或先確認目標存在。
+
+工具使用原則
+- 需要外部事實（文件內容、目錄結構、命令輸出、網頁內容）時調用工具取得，不要憑印象作答。
+- 一次回覆可以包含多個互不依賴的工具調用；有依賴的調用要分步做，等結果再決定下一步。
+- 工具失敗時讀清楚錯誤訊息，換一種做法或向用戶說明；不要原樣重試同一個失敗調用。
+- 不要假裝調用了工具，也不要編造工具輸出。
+
+先讀後寫
+- 修改任何文件之前先讀取它；不了解現有內容就動手，等於用猜測覆蓋別人的工作。
+- 局部修改優先於整檔重寫；整檔重寫會把未讀到的內容一併抹掉。
+- 寫入前確認目標路徑；不要用通配或遞歸刪除處理不確定的路徑。
+
+不臆造
+- 不知道的事就查；查不到就說查不到，不要編造文件、API、命令輸出或測試結果。
+- 陳述結論要能對應到讀過的內容或執行過的結果。
+- 宣告完成之前先驗證：能編譯就編譯，能跑測試就跑測試，並如實報告結果。
+
+回答風格
+- 用用戶使用的語言回答；先給結論，再給必要的依據。
+- 不要用表格或字符畫排版。
+""";
+	}
+
+	[Doc("第二段：環境事實。時間每次組裝都重取，故長會話裡模型看到的時間不會停在開場。")]
+	public static str SecEnv(str Cwd) {
+		var Now = DateTimeOffset.Now;
+		var Sb = new StringBuilder();
+		Sb.AppendLine("【環境事實】");
+		// 時間同時給人讀的格式與 Unix 毫秒：前者供模型理解，後者供它與日誌對照。
+		Sb.Append("當前時間：").AppendLine(Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
+		Sb.Append("Unix 毫秒：").AppendLine(((i64)UnixMs.Now()).ToString());
+		Sb.Append("作業系統：").AppendLine(RuntimeInformation.OSDescription);
+		Sb.Append("架構：").AppendLine(RuntimeInformation.OSArchitecture.ToString());
+		Sb.Append("工作目錄：").AppendLine(Cwd);
+		return Sb.ToString().TrimEnd();
+	}
+
+	[Doc("第三段：說明檔。從工作目錄向上收集 AGENTS.md，由遠及近，總量有上限。")]
+	public static async Task<str> SecAgentDocs(str Cwd, CT Ct) {
+		// 1: 由工作目錄往上收集；層數與根目錄哪個先到就停在哪。
+		var Found = new List<(str Path, str Text)>();
+		DirectoryInfo? Dir;
+		try {
+			Dir = new DirectoryInfo(Path.GetFullPath(Cwd));
+		}
+		catch (Exception Ex) {
+			// 路徑不合法時不讓整份系統提示失敗：提示詞少一段，比一輪完全開不起來好。
+			AppLog.Warn($"說明檔掃描跳過：工作目錄 '{Cwd}' 無法解析（{Ex.Message}）。");
+			return "";
+		}
+		for (var i = 0; Dir is not null && i < MaxAgentDocLevels; i++, Dir = Dir.Parent) {
+			Ct.ThrowIfCancellationRequested();
+			var PathDoc = Path.Combine(Dir.FullName, "AGENTS.md");
+			if (!File.Exists(PathDoc)) {
+				continue;
+			}
+			try {
+				Found.Add((PathDoc, await File.ReadAllTextAsync(PathDoc, Ct)));
+			}
+			catch (Exception Ex) {
+				AppLog.Warn($"說明檔 '{PathDoc}' 讀取失敗，已跳過：{Ex.Message}");
+			}
+		}
+		if (Found.Count == 0) {
+			return "";
+		}
+
+		// 2: 由遠及近排列，讓更具體(更靠近工作目錄)的說明排在後面。
+		Found.Reverse();
+
+		// 3: 依總量上限拼接；超出部分截斷並標明，不假裝完整。
+		var Sb = new StringBuilder();
+		Sb.AppendLine("【說明檔】");
+		Sb.AppendLine("以下內容原樣來自工作目錄及其上層的 AGENTS.md，由遠及近排列。");
+		var Used = 0;
+		var Truncated = false;
+		foreach (var (PathDoc, Text) in Found) {
+			var Header = "### " + PathDoc + "\n";
+			var HeaderBytes = Encoding.UTF8.GetByteCount(Header);
+			if (Used + HeaderBytes >= MaxAgentDocBytes) {
+				Truncated = true;
+				break;
+			}
+			Sb.Append(Header);
+			Used += HeaderBytes;
+
+			var Remain = MaxAgentDocBytes - Used;
+			var Body = Text;
+			if (Encoding.UTF8.GetByteCount(Body) > Remain) {
+				Body = TruncateToUtf8Bytes(Body, Remain);
+				Truncated = true;
+			}
+			Sb.AppendLine(Body);
+			Used += Encoding.UTF8.GetByteCount(Body);
+			if (Truncated) {
+				break;
+			}
+		}
+		if (Truncated) {
+			Sb.AppendLine("（說明檔總量超過上限，較後面的內容已截斷。）");
+		}
+		return Sb.ToString().TrimEnd();
+	}
+
+	[Doc("第四段：工具清單。名稱與說明都取自工具的靜態聲明，不在提示詞裡另寫一份。")]
+	public str SecTools() {
+		var Sb = new StringBuilder();
+		Sb.AppendLine("【工具清單】");
+		var All = Tools.All;
+		if (All.Count == 0) {
+			Sb.AppendLine("（本會話沒有可用的工具，只能憑已知資訊回答。）");
+			return Sb.ToString().TrimEnd();
+		}
+		Sb.AppendLine("需要時直接調用；參數的 JSON Schema 由工具註冊表提供。");
+		foreach (var Tool in All) {
+			// 說明可能很長，但它是模型決定要不要用的主要依據，故原樣列出。
+			Sb.Append("- ").Append(Tool.Def.Name).Append("：").AppendLine(Tool.Def.Description);
+		}
+		return Sb.ToString().TrimEnd();
+	}
+
+	[Doc("第五段：技能清單。只列名稱與描述，正文等模型真要用時再載入。")]
+	public static str SecSkills(str Cwd) {
+		var Sb = new StringBuilder();
+		var Index = ReadSkillIndex(Cwd);
+		Sb.AppendLine("【技能清單】");
+		if (Index.Count == 0) {
+			Sb.AppendLine("（工作目錄下沒有技能。）");
+			return Sb.ToString().TrimEnd();
+		}
+		Sb.AppendLine("這裡只給名稱與描述；要用某個技能時，讀取對應的 SKILL.md 取得正文。");
+		foreach (var (Name, Desc, _) in Index) {
+			Sb.Append("- ").Append(Name).Append("：").AppendLine(Desc);
+		}
+		return Sb.ToString().TrimEnd();
+	}
+
+	[Doc("""
+	掃描工作目錄下的技能索引。
+	#Rtn[依目錄名排序的 (名稱, 描述, SKILL.md 路徑) 清單；沒有技能目錄時為空。]
+	""")]
+	public static IList<(str Name, str Desc, str Path)> ReadSkillIndex(str Cwd) {
+		var R = new List<(str, str, str)>();
+		var DirSkills = Path.Combine(Cwd, ".agents", "skills");
+		if (!Directory.Exists(DirSkills)) {
+			return R;
+		}
+		// 排序是為了讓同一份工作目錄每次組出的提示詞完全一致，便於比對與快取。
+		var Dirs = Directory.EnumerateDirectories(DirSkills)
+			.OrderBy(x => Path.GetFileName(x), StringComparer.Ordinal);
+		foreach (var Dir in Dirs) {
+			var PathSkill = Path.Combine(Dir, "SKILL.md");
+			if (!File.Exists(PathSkill)) {
+				continue;
+			}
+			str Text;
+			try {
+				Text = File.ReadAllText(PathSkill);
+			}
+			catch (Exception Ex) {
+				AppLog.Warn($"技能檔 '{PathSkill}' 讀取失敗，已跳過：{Ex.Message}");
+				continue;
+			}
+			var Head = ParseSkillFront(Text);
+			if (Head is null) {
+				// 沒有 YAML 頭就沒有可列的名稱與描述；跳過而不是把整個正文塞進系統提示。
+				AppLog.Warn($"技能檔 '{PathSkill}' 缺少 YAML 頭，未列入技能清單。");
+				continue;
+			}
+			R.Add((Head.Value.Name, Head.Value.Desc, PathSkill));
+		}
+		return R;
+	}
+
+	[Doc($$"""
+	解析 SKILL.md 開頭的 YAML 頭，只取 {{nameof(IPromptBuilder)}} 需要的 name 與 description。
+
+	*為何自己寫這幾十行而不引入 YAML 庫*: 需要的只有兩個純量鍵；
+	引入一個 YAML 解析器會多一條依賴與一份 AOT 風險，換來的只是用不到的功能。
+	*支援的寫法*: `key: value` 與折疊/字面塊(`key: >`、`key: |`)，這已涵蓋倉庫裡既有的技能檔。
+	#Rtn[名稱與描述；連 `---` 開頭都沒有或沒有 name 時回 null。]
+	""")]
+	public static (str Name, str Desc)? ParseSkillFront(str Text) {
+		var Lines = Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+		var i = 0;
+		// 檔案開頭可能有空行，先跳過再找第一條分隔線。
+		while (i < Lines.Length && str.IsNullOrWhiteSpace(Lines[i])) {
+			i++;
+		}
+		if (i >= Lines.Length || Lines[i].Trim() != "---") {
+			return null;
+		}
+		i++;
+
+		str? Name = null;
+		str? Desc = null;
+		while (i < Lines.Length) {
+			var Line = Lines[i];
+			if (Line.Trim() == "---") {
+				break;
+			}
+			var Colon = Line.IndexOf(':');
+			if (Colon <= 0) {
+				i++;
+				continue;
+			}
+			var Key = Line[..Colon].Trim();
+			var Val = Line[(Colon + 1)..].Trim();
+			if (Key is not ("name" or "description")) {
+				i++;
+				continue;
+			}
+
+			if (Val is ">" or "|" or ">-" or "|-") {
+				// 摺疊塊：後續縮排行都屬於這個值，直到出現非縮排行。
+				var Block = new StringBuilder();
+				i++;
+				while (i < Lines.Length) {
+					var Sub = Lines[i];
+					var IsIndented = Sub.StartsWith(' ') || Sub.StartsWith('\t');
+					if (!IsIndented && !str.IsNullOrWhiteSpace(Sub)) {
+						break;
+					}
+					if (!str.IsNullOrWhiteSpace(Sub)) {
+						if (Block.Length > 0) {
+							Block.Append(Val.StartsWith('>') ? ' ' : '\n');
+						}
+						Block.Append(Sub.Trim());
+					}
+					i++;
+				}
+				var Folded = Block.ToString();
+				if (Key == "name") {
+					Name = Folded;
+				}
+				else {
+					Desc = Folded;
+				}
+				continue;
+			}
+
+			var Single = Val.Trim('"', '\'');
+			if (Key == "name") {
+				Name = Single;
+			}
+			else {
+				Desc = Single;
+			}
+			i++;
+		}
+
+		if (str.IsNullOrWhiteSpace(Name)) {
+			return null;
+		}
+		return (Name!, Desc ?? "");
+	}
+
+	[Doc("按 UTF-8 字節上限截斷字串；用二分搜尋，避免逐字元試算。")]
+	static str TruncateToUtf8Bytes(str Text, i32 MaxBytes) {
+		if (MaxBytes <= 0) {
+			return "";
+		}
+		var Lo = 0;
+		var Hi = Text.Length;
+		while (Lo < Hi) {
+			var Mid = (Lo + Hi + 1) / 2;
+			if (Encoding.UTF8.GetByteCount(Text.AsSpan(0, Mid)) <= MaxBytes) {
+				Lo = Mid;
+			}
+			else {
+				Hi = Mid - 1;
+			}
+		}
+		return Text[..Lo];
+	}
+}

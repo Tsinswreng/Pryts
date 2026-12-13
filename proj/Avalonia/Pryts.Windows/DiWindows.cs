@@ -5,6 +5,7 @@ using Tsinswreng.CsCore;
 using Pryts.Core.Infra;
 using Pryts.Core.Infra.I18n;
 using Pryts.Core.Infra.Log;
+using Pryts.Biz.LocalClient;
 using Pryts.Ui;
 
 [Doc($$"""
@@ -29,7 +30,11 @@ public static class DiWindows {
 		//      必須早於 SetupUi，界面首次組裝就會取文案。
 		AppI18n.Setup(new DirLangPackSrc(AppDirBaseDirMgr.Inst), AppCfg.Inst.Get(KeysAppCfg.Lang));
 
-		// 3: 共用的 UI 層（內部會先接上共享層的 SetupCore）。
+		// 3: 本地客戶端的轡裝配（配置門面、模型接入、引擎與工具）。
+		//    必須早於 SetupUi: 視圖解析 Vm 時就會向容器要 IAgentSvc 之類的服務。
+		z.SetupLocalClient();
+
+		// 4: 共用的 UI 層（內部會先接上共享層的 SetupCore）。
 		z.SetupUi();
 
 		return z;

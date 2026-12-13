@@ -1,0 +1,91 @@
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Tsinswreng.CsTreeTest;
+
+namespace Pryts.Test.Agent.Engine;
+
+// 實現文件：只放 TestCompactor 分片的實現，聲明見 TestCompactor.cs。
+
+public partial class TestAgentEngine {
+	public partial void RegisterCompactor() {
+		this.AddTestCase(nameof(Compact_BelowThreshold_DoesNothing), Compact_BelowThreshold_DoesNothing!);
+		this.AddTestCase(nameof(Compact_AboveThreshold_ReplacesHistory), Compact_AboveThreshold_ReplacesHistory!);
+		this.AddTestCase(nameof(Compact_EmptySummary_Skipped), Compact_EmptySummary_Skipped!);
+	}
+
+	public partial async Task<nil> Compact_BelowThreshold_DoesNothing(obj? O) {
+		var T = Assert.IsTrue;
+		// 閾值故意開很大：任何正常長度的歷史都不該觸發。
+		using var Env = EngineTestKit.MkEnv(CompactThreshold: 100000);
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("很短的一句"), CT.None);
+
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == false, "未超過閾值不該壓縮");
+		// 壓縮器不該為了判斷而呼叫模型。
+		T(Env.Llm.Reqs.Count == 0, $"未壓縮時不該請求模型，實際 {Env.Llm.Reqs.Count} 次");
+
+		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
+		T(!Evs.Any(x => x.Type == ESessEvType.Compact), "不該追加 Compact 事件");
+		return NIL;
+	}
+
+	public partial async Task<nil> Compact_AboveThreshold_ReplacesHistory(obj? O) {
+		var T = Assert.IsTrue;
+		// 閾值故意開很小：一段長訊息就足以超過。
+		using var Env = EngineTestKit.MkEnv(CompactThreshold: 10);
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		var Long = new str('長', 400);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg(Long), CT.None);
+
+		// 1: 摘要由模型生成；腳本只吐正文與正常結束。
+		Env.Llm.Scripts.Enqueue([
+			EngineTestKit.ChunkText("摘要內容：用戶要求一件很長的事。"),
+			EngineTestKit.ChunkDone("stop"),
+		]);
+
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == true, "超過閾值應執行壓縮");
+
+		// 2: 摘要請求本身是一次模型呼叫，且不帶工具。
+		T(Env.Llm.Reqs.Count == 1, $"應呼叫模型 1 次生成摘要，實際 {Env.Llm.Reqs.Count}");
+		T(Env.Llm.Reqs[0].Tools.Count == 0, "摘要請求不該帶工具");
+
+		// 3: 日誌尾部應是 Compact 事件，正文即摘要。
+		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
+		var Last = Evs.Last();
+		T(Last.Type == ESessEvType.Compact, $"最後一條應是 Compact，實際 {Last.Type}");
+		T(
+			(Last.Text ?? "").Contains("摘要內容", StringComparison.Ordinal),
+			"Compact 事件應帶摘要正文"
+		);
+
+		// 4: 壓縮後的歷史由摘要起頭，且不再含被壓掉的長文。
+		var Hist = await Env.PromptBuilder.BuildHistory(Meta.Id, CT.None);
+		T(Hist.Count == 1, $"壓縮後應只剩摘要這 1 條，實際 {Hist.Count}");
+		T(Hist[0].Text!.Contains("摘要內容", StringComparison.Ordinal), "歷史應由摘要構成");
+		T(Hist[0].Text!.Contains("已壓縮", StringComparison.Ordinal), "摘要應標明歷史被壓縮過");
+		T(!Hist[0].Text!.Contains(Long, StringComparison.Ordinal), "被壓掉的原文不該還在歷史裡");
+
+		// 5: 再問一次：摘要很短，已低於閾值，不該重複壓縮。
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == false, "壓縮後應回到閾值以下");
+		return NIL;
+	}
+
+	public partial async Task<nil> Compact_EmptySummary_Skipped(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv(CompactThreshold: 10);
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg(new str('字', 400)), CT.None);
+
+		// 模型只回結束、沒有正文：這種摘要不能採用。
+		Env.Llm.Scripts.Enqueue([EngineTestKit.ChunkDone("stop")]);
+
+		T(await Env.Compactor.MaybeCompact(Meta.Id, CT.None) == false, "空摘要應視為未壓縮");
+
+		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
+		T(!Evs.Any(x => x.Type == ESessEvType.Compact), "空摘要不該追加 Compact 事件");
+		var Hist = await Env.PromptBuilder.BuildHistory(Meta.Id, CT.None);
+		T(Hist.Count == 1, "歷史應保持原樣");
+		return NIL;
+	}
+}

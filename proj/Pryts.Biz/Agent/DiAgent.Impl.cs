@@ -1,0 +1,32 @@
+namespace Pryts.Biz.Agent;
+
+using Microsoft.Extensions.DependencyInjection;
+using Pryts.Biz.Agent.Compact;
+using Pryts.Biz.Agent.Prompt;
+using Pryts.Biz.Agent.Session;
+using Pryts.Biz.Agent.Tools;
+using Pryts.Core.Agent;
+using Pryts.Core.Session;
+
+public static partial class DiAgent{
+
+	public static partial IServiceCollection SetupAgent(this IServiceCollection z, IAgentCfgSrc Cfg){
+		// 1: 工具集與背景任務管理器; 引擎要與 job_* 工具共用同一批單例。
+		z.SetupTools();
+
+		// 2: 會話存儲。檔案落在應用儲存區之下, 由 I_GetBaseDir 決定根目錄。
+		z.AddSingleton<ISessionStore, SvcSessionStore>();
+
+		// 3: 提示詞與壓縮。
+		z.AddSingleton<IPromptBuilder, SvcPromptBuilder>();
+		z.AddSingleton<ICompactor, SvcCompactor>();
+
+		// 4: 權限門面與配置來源。
+		z.AddSingleton(Cfg);
+		z.AddSingleton<ISvcPerm, SvcPerm>();
+
+		// 5: 循環本體。
+		z.AddSingleton<IAgentSvc, SvcAgent>();
+		return z;
+	}
+}

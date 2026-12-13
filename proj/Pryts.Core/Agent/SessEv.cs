@@ -52,4 +52,7 @@ public class SessEv : IAppSerializable{
 	public str? SubagentId {get;set;}
 	[Doc("子智能體狀態。Subagent 用。")]
 	public str? SubagentState {get;set;}
+
+	[Doc("本事件的附件(圖片等)。UserMsg 用; 檔案落在會話目錄, 事件只記引用。")]
+	public IList<AttachmentRef>? Attachments {get;set;}
 }

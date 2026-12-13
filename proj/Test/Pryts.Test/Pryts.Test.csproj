@@ -19,6 +19,8 @@
 		<!-- 工具與模型接入的測試要用到實作層。 -->
 		<ProjectReference Include="../../Pryts.Biz/Pryts.Biz.csproj" />
 		<ProjectReference Include="../../Pryts.Client.Net/Pryts.Client.Net.csproj" />
+		<!-- 界面 Vm 的測試要引用 Ui 層。 -->
+		<ProjectReference Include="../../Avalonia/Pryts.Ui/Pryts.Ui.csproj" />
 	</ItemGroup>
 
 </Project>

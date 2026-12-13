@@ -1,0 +1,347 @@
+namespace Pryts.Biz.Agent.Session;
+
+using System.Runtime.CompilerServices;
+using System.Text;
+using Pryts.Core;
+using Pryts.Core.Infra;
+using Pryts.Core.Infra.Json;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Tsinswreng.CsCore;
+using Tsinswreng.CsTempus;
+
+[Doc($$"""
+{{nameof(ISessionStore)}} 的檔案實現：一個會話一個目錄，事件一行一條。
+
+目錄形狀:
+```
+{baseDir}/sessions/{id}/
+	session.jsonl        只追加的事件日誌, 一行一條 SessEv 的 JSON
+	meta.json            中繼資料, 列表與恢復只讀它
+	attachments/         圖片等附件, 事件只記相對路徑
+```
+
+*為何事件與中繼資料分開*: 列表頁要顯示幾十個會話, 若每個都讀整份日誌, 打開列表就變成了 O(全部歷史)。
+meta.json 讓 {{nameof(SvcSessionStore.List)}} 只讀幾百字節。
+
+*為何用 JSONL 而不是一個 JSON 陣列*: 追加要能只寫尾巴而不重寫整檔;
+一行一條破了也只壞一行, 前面的歷史照樣讀得回來。
+
+*為何附件的內容不進事件*: Base64 進 JSONL 會讓日誌膨脹數十倍, 界面也沒法直接用;
+事件只記 {{nameof(AttachmentRef)}}, 投影時再按相對路徑讀回。
+
+*AOT*: 序列化一律走 {nameof(AppJsonCtx)} 的源生成型別資訊, 不經過反射。
+""")]
+public class SvcSessionStore : ISessionStore {
+	[Doc("會話根目錄由宿主提供；Browser 這類沒有檔案系統的宿主會在取用時明確拋。")]
+	public I_GetBaseDir BaseDir { get; set; }
+
+	[Doc("""
+	寫入互斥鎖。
+	*為何需要*: 同一會話的追加與中繼資料更新是「讀-改-寫」兩步,
+	並發時會互相覆蓋 meta 的 UpdatedAt, 甚至讓兩行 JSON 交錯。
+	一整輪本來就只由一個循環寫, 這把鎖只是兜底(壓縮、界面改標題等旁路也會寫)。
+	""")]
+	public SemaphoreSlim WriteLock { get; set; } = new(1, 1);
+
+	[Doc("建構子；根目錄不可為 null。")]
+	public SvcSessionStore(I_GetBaseDir BaseDir) {
+		this.BaseDir = BaseDir;
+	}
+
+	[Doc("會話根目錄：`{baseDir}/sessions`。")]
+	public str SessionsRoot {
+		get {
+			return Path.Combine(BaseDir.GetBaseDir(), "sessions");
+		}
+	}
+
+	[Doc("單個會話的目錄：`{baseDir}/sessions/{id}`。")]
+	public str SessDir(str SessId) {
+		// 會話 id 由 ULID 產生，但仍當成不可信輸入：拼路徑前擋掉分隔符，
+		// 否則一個帶 `../` 的 id 就能讓寫入跑到會話根目錄之外。
+		if (str.IsNullOrWhiteSpace(SessId) || SessId.IndexOfAny(['/', '\\', ':']) >= 0) {
+			throw new ArgumentException(Todo.I18n("會話 id 不合法。"), nameof(SessId));
+		}
+		return Path.Combine(SessionsRoot, SessId);
+	}
+
+	[Doc("事件日誌檔的路徑。")]
+	public str EvPath(str SessId) {
+		return Path.Combine(SessDir(SessId), "session.jsonl");
+	}
+
+	[Doc("中繼資料檔的路徑。")]
+	public str MetaPath(str SessId) {
+		return Path.Combine(SessDir(SessId), "meta.json");
+	}
+
+	[Doc("附件目錄的路徑。")]
+	public str AttachmentDir(str SessId) {
+		return Path.Combine(SessDir(SessId), "attachments");
+	}
+
+	public async Task<SessMeta> Create(SessMeta Meta, CT Ct) {
+		// 1: 補齊由存儲層負責的欄位。呼叫方可以只給 Cwd／Model，id 與時間戳由這裡定。
+		//    id 用 ULID 而不是自增：多個會話可並行建立，不需要中央計數器。
+		if (str.IsNullOrWhiteSpace(Meta.Id)) {
+			Meta.Id = SessEvMk.NewId();
+		}
+		var Now = (i64)UnixMs.Now();
+		if (Meta.CreatedAt == 0) {
+			Meta.CreatedAt = Now;
+		}
+		Meta.UpdatedAt = Now;
+
+		// 2: 建目錄。已存在且已有日誌時拒絕：這是呼叫方拿舊 id 又建了一次，
+		//    靜默覆蓋等於把別人的歷史清空。
+		var Dir = SessDir(Meta.Id);
+		if (File.Exists(EvPath(Meta.Id))) {
+			throw new InvalidOperationException(Todo.I18n("會話已存在，不能重複建立。"));
+		}
+		Directory.CreateDirectory(Dir);
+
+		await WriteLock.WaitAsync(Ct);
+		try {
+			// 3: 首條事件就是 SessMeta 本身，故事件日誌從第一行起就能自解釋。
+			await AppendLineUnlocked(Meta.Id, SessEvMk.SessMetaEv(Meta), Ct);
+			await WriteMetaUnlocked(Meta, Ct);
+		}
+		finally {
+			WriteLock.Release();
+		}
+		return Meta;
+	}
+
+	public async Task<IList<SessMeta>> List(CT Ct) {
+		var R = new List<SessMeta>();
+		if (!Directory.Exists(SessionsRoot)) {
+			// 還沒有任何會話不是錯誤：首次啟動就是這個狀態。
+			return R;
+		}
+		foreach (var Dir in Directory.EnumerateDirectories(SessionsRoot)) {
+			Ct.ThrowIfCancellationRequested();
+			// 目錄名就是 id；讀不到 meta 的目錄(例如建立到一半就崩了)跳過並留痕，
+			// 不能讓一個壞目錄把整個會話列表變成打不開。
+			var Id = Path.GetFileName(Dir);
+			try {
+				var Meta = await ReadMeta(Id, Ct);
+				if (Meta is not null) {
+					R.Add(Meta);
+				}
+			}
+			catch (Exception Ex) {
+				AppLog.Warn($"跳過無法讀取的會話目錄 '{Dir}'：{Ex.Message}");
+			}
+		}
+		// 4: 最近活動在前；UpdatedAt 相同時用 id 倒序，保證列表順序穩定。
+		return R
+			.OrderByDescending(x => x.UpdatedAt)
+			.ThenByDescending(x => x.Id, StringComparer.Ordinal)
+			.ToList();
+	}
+
+	public async Task<SessMeta?> Get(str SessId, CT Ct) {
+		return await ReadMeta(SessId, Ct);
+	}
+
+	public async Task Append(str SessId, SessEv Ev, CT Ct) {
+		await WriteLock.WaitAsync(Ct);
+		try {
+			await AppendLineUnlocked(SessId, Ev, Ct);
+			// 每次追加都刷新活動時刻：列表的「最近活動」正是靠它排序。
+			var Meta = await ReadMeta(SessId, Ct);
+			if (Meta is not null) {
+				Meta.UpdatedAt = (i64)UnixMs.Now();
+				await WriteMetaUnlocked(Meta, Ct);
+			}
+		}
+		finally {
+			WriteLock.Release();
+		}
+	}
+
+	public async IAsyncEnumerable<SessEv> Read(
+		str SessId
+		, [EnumeratorCancellation] CT Ct
+	) {
+		var PathEv = EvPath(SessId);
+		if (!File.Exists(PathEv)) {
+			// 不存在的會話讀出空序列：呼叫方據此得到空歷史，而不是一個無從處理的例外。
+			yield break;
+		}
+
+		// 1: 讀取要與追加並存，故共享讀；FileShare.ReadWrite 讓正在寫的那一端不被擋住。
+		await using var Fs = new FileStream(
+			PathEv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+			bufferSize: 4096, useAsync: true
+		);
+		using var Reader = new StreamReader(
+			Fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), detectEncodingFromByteOrderMarks: true
+		);
+
+		while (true) {
+			Ct.ThrowIfCancellationRequested();
+			var Line = await Reader.ReadLineAsync(Ct);
+			if (Line is null) {
+				break;
+			}
+			if (str.IsNullOrWhiteSpace(Line)) {
+				continue;
+			}
+
+			// 2: 最後一行可能是崩潰時寫到一半的殘行。序列化失敗就停在這裡：
+			//    吞掉它會讓後面的投影少一條卻毫無痕跡，拋出去則整個會話都打不開。
+			SessEv? Ev;
+			try {
+				Ev = AppJson.Inst.Deserialize(Line, AppJsonCtx.Default.SessEv);
+			}
+			catch (Exception Ex) {
+				AppLog.Warn($"會話 '{SessId}' 的事件日誌在殘行處截斷：{Ex.Message}");
+				break;
+			}
+			if (Ev is null) {
+				AppLog.Warn($"會話 '{SessId}' 的事件日誌在空行處截斷。");
+				break;
+			}
+			yield return Ev;
+		}
+	}
+
+	public async Task<IList<AttachmentRef>> AppendAttachments(
+		str SessId, IList<ImgIn> Images, CT Ct
+	) {
+		var R = new List<AttachmentRef>(Images.Count);
+		if (Images.Count == 0) {
+			return R;
+		}
+		var Dir = AttachmentDir(SessId);
+		Directory.CreateDirectory(Dir);
+
+		foreach (var Img in Images) {
+			Ct.ThrowIfCancellationRequested();
+
+			// 1: 檔案名用附件 id＋由 MediaType 推的副檔名；id 是 ULID，
+			//    故同一會話內不會撞名，也不需要先查目錄。
+			var Id = SessEvMk.NewId();
+			var Ext = ExtOfMediaType(Img.MediaType);
+			var FileName = Id + Ext;
+			var Full = Path.Combine(Dir, FileName);
+
+			// 2: Base64 不合法時明確失敗。這種錯來自呼叫方，不是存儲層能修復的。
+			byte[] Bytes;
+			try {
+				Bytes = Convert.FromBase64String(Img.Base64);
+			}
+			catch (FormatException Ex) {
+				throw new ArgumentException(Todo.I18n("圖片內容不是合法的 Base64。"), nameof(Images), Ex);
+			}
+
+			await using (var Fs = new FileStream(
+				Full, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+				bufferSize: 4096, useAsync: true
+			)) {
+				await Fs.WriteAsync(Bytes, Ct);
+				await Fs.FlushAsync(Ct);
+			}
+
+			// 3: 事件裡記的是相對會話目錄的路徑，換機器、換絕對路徑都還原得出來。
+			R.Add(new AttachmentRef {
+				Id = Id,
+				MediaType = Img.MediaType,
+				RelPath = "attachments/" + FileName,
+				SizeBytes = Bytes.LongLength,
+			});
+		}
+		return R;
+	}
+
+	public async Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct) {
+		var Full = ResolveRelPath(SessId, Ref.RelPath);
+		if (!File.Exists(Full)) {
+			throw new FileNotFoundException(
+				Todo.I18n("會話附件不存在，無法重建圖片歷史。"), Full
+			);
+		}
+		var Bytes = await File.ReadAllBytesAsync(Full, Ct);
+		return new ImgIn {
+			MediaType = Ref.MediaType,
+			Base64 = Convert.ToBase64String(Bytes),
+		};
+	}
+
+	[Doc($$"""
+	把事件附加到日誌尾巴。
+
+	*為何要獨立成不帶鎖的私有方法*: {{nameof(Create)}} 已經持有寫鎖，
+	若它再呼叫帶鎖的 {{nameof(Append)}} 就會自鎖死。
+	""")]
+	async Task AppendLineUnlocked(str SessId, SessEv Ev, CT Ct) {
+		Directory.CreateDirectory(SessDir(SessId));
+		var Json = AppJson.Inst.Serialize(Ev, AppJsonCtx.Default.SessEv);
+		var Bytes = Encoding.UTF8.GetBytes(Json + "\n");
+
+		// 一次 append 只寫一行；開關檔案的代價換來「進程崩潰時最多壞最後一行」。
+		await using var Fs = new FileStream(
+			EvPath(SessId), FileMode.Append, FileAccess.Write, FileShare.Read,
+			bufferSize: 4096, useAsync: true
+		);
+		await Fs.WriteAsync(Bytes, Ct);
+		await Fs.FlushAsync(Ct);
+	}
+
+	[Doc("讀中繼資料；檔案不存在回 null（會話不存在是正常狀態，不是錯誤）。")]
+	async Task<SessMeta?> ReadMeta(str SessId, CT Ct) {
+		var PathMeta = MetaPath(SessId);
+		if (!File.Exists(PathMeta)) {
+			return null;
+		}
+		// IJsonSerializer 沒有「串流＋源生成型別資訊」的異步反序列化，
+		// 故先整檔讀成字節再走 AOT 安全的 Deserialize(ReadOnlySpan<byte>, JsonTypeInfo)。
+		// meta.json 只有幾百字節，整檔讀不構成問題。
+		var Bytes = await File.ReadAllBytesAsync(PathMeta, Ct);
+		return AppJson.Inst.Deserialize(Bytes, AppJsonCtx.Default.SessMeta);
+	}
+
+	[Doc("寫中繼資料；先寫暫存檔再換名，避免半份 JSON 被列表讀到。")]
+	async Task WriteMetaUnlocked(SessMeta Meta, CT Ct) {
+		Directory.CreateDirectory(SessDir(Meta.Id));
+		var PathMeta = MetaPath(Meta.Id);
+		var PathTmp = PathMeta + ".tmp";
+		var Json = AppJson.Inst.Serialize(Meta, AppJsonCtx.Default.SessMeta);
+		var Bytes = Encoding.UTF8.GetBytes(Json);
+
+		await using (var Fs = new FileStream(
+			PathTmp, FileMode.Create, FileAccess.Write, FileShare.None,
+			bufferSize: 4096, useAsync: true
+		)) {
+			await Fs.WriteAsync(Bytes, Ct);
+			await Fs.FlushAsync(Ct);
+		}
+		// File.Move(overwrite) 在同一卷上是原子換名，讀者不會看到中間狀態。
+		File.Move(PathTmp, PathMeta, overwrite: true);
+	}
+
+	[Doc("把事件裡的相對路徑解析成絕對路徑，並確保沒有跑出會話目錄。")]
+	str ResolveRelPath(str SessId, str RelPath) {
+		var Dir = SessDir(SessId);
+		var Full = Path.GetFullPath(Path.Combine(Dir, RelPath));
+		// 事件是從磁碟讀回來的，其中的路徑不可信：擋掉 `..` 造成的越界讀取。
+		var Prefix = Path.GetFullPath(Dir) + Path.DirectorySeparatorChar;
+		if (!Full.StartsWith(Prefix, StringComparison.Ordinal)) {
+			throw new InvalidOperationException(Todo.I18n("附件路徑越界，拒絕讀取。"));
+		}
+		return Full;
+	}
+
+	[Doc("由 MIME 型別推副檔名；未知型別用 .bin，寧可留下檔案也不要因為型別不認識就拒絕存。")]
+	static str ExtOfMediaType(str MediaType) {
+		return MediaType switch {
+			"image/png" => ".png",
+			"image/jpeg" => ".jpg",
+			"image/webp" => ".webp",
+			"image/gif" => ".gif",
+			_ => ".bin",
+		};
+	}
+}

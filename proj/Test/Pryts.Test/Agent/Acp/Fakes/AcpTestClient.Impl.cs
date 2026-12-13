@@ -1,0 +1,87 @@
+namespace Pryts.Test.Agent.Acp.Fakes;
+
+using System.Text;
+using System.Text.Json;
+using Pryts.Biz.Agent.Acp;
+using Tsinswreng.CsCore;
+
+[Doc("{{nameof(AcpTestClient)}} 的實現。")]
+public partial class AcpTestClient {
+	public partial AcpTestClient() {
+		// 1: 兩個方向的流都由屬性初始化器建立, 這裡沒有額外狀態。
+	}
+
+	public partial Task Send(str Json, CT Ct) {
+		// 1: 寫入時補一個換行: 協議以 LF 分訊, 少這一個位元組伺服器就會一直等下去。
+		var Bytes = Encoding.UTF8.GetBytes(Json + "\n");
+		return In.WriteAsync(Bytes, 0, Bytes.Length, Ct);
+	}
+
+	public partial async Task<str?> ReadLine(CT Ct) {
+		var Text = new StringBuilder();
+		var HasData = false;
+		while (true) {
+			// 1: 一次要一個位元組就夠; 本測試的訊息不大, 不必為效率做複雜緩衝。
+			var N = await Out.ReadAsync(_ReadBuf.AsMemory(0, 1), Ct).ConfigureAwait(false);
+			if (N == 0) {
+				// 2: EOF 前若還有殘餘(理論上不會, 因為伺服器每條都補換行), 當最後一行交出去。
+				return HasData ? Text.ToString() : null;
+			}
+			HasData = true;
+			var Ch = (char)_ReadBuf[0];
+			if (Ch == '\n') {
+				// 3: 去掉行尾的 CR, 容忍 CRLF。
+				if (Text.Length > 0 && Text[^1] == '\r') {
+					Text.Length--;
+				}
+				return Text.ToString();
+			}
+			Text.Append(Ch);
+		}
+	}
+
+	public partial async Task<str> ReadUntilId(str Id, IList<str> Seen, CT Ct) {
+		while (true) {
+			// 1: 讀一行; 流結尾卻還沒看到回應, 代表伺服器沒有回應——直接讓測試失敗。
+			var Line = await ReadLine(Ct).ConfigureAwait(false)
+				?? throw new InvalidOperationException($"The server closed the stream before answering id {Id}.");
+
+			// 2: 沒有 id 的就是通知(或空行), 收進 Seen 繼續找。
+			using var Doc = JsonDocument.Parse(Line);
+			var Root = Doc.RootElement;
+			if (Root.TryGetProperty(AcpWire.Id, out var IdEl) && IdEl.GetRawText() == Id) {
+				return Line;
+			}
+			Seen.Add(Line);
+		}
+	}
+
+	public partial void CloseInput() {
+		// 1: 標記 EOF; 伺服器讀完手上的資料後就會結束迴圈。
+		In.CompleteWriting();
+	}
+
+	public static partial str MkRequest(i64 Id, str Method, str ParamsJson) {
+		return AcpJson.Write(W => {
+			W.WriteStartObject();
+			W.WriteString(AcpWire.Jsonrpc, AcpWire.JsonrpcVersion);
+			W.WriteNumber(AcpWire.Id, Id);
+			W.WriteString(AcpWire.Method, Method);
+			W.WritePropertyName(AcpWire.Params);
+			AcpJson.WriteRaw(W, ParamsJson);
+			W.WriteEndObject();
+		});
+	}
+
+	public static partial str MkNotification(str Method, str ParamsJson) {
+		return AcpCodec.MkNotification(Method, ParamsJson);
+	}
+
+	public static partial str MkSessParams(str SessId) {
+		return AcpJson.Write(W => {
+			W.WriteStartObject();
+			W.WriteString(AcpWire.SessionId, SessId);
+			W.WriteEndObject();
+		});
+	}
+}

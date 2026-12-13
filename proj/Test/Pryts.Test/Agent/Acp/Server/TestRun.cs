@@ -1,0 +1,25 @@
+namespace Pryts.Test.Agent.Acp;
+
+using Pryts.Biz.Agent.Acp;
+using Tsinswreng.CsTreeTest;
+
+[Doc("本分片測 `{{nameof(AcpServer.Run)}}` 的整條連線。")]
+public partial class TestAcpServer {
+	[Doc("掛上用例。")]
+	public partial void RegisterRun();
+
+	[Doc("initialize → session/new → session/prompt → 收到更新 → list → set_config_option → close。")]
+	public partial Task<obj?> Run_HandshakePromptAndLifecycle(obj? O);
+
+	[Doc("session/cancel 讓進行中的一輪以 cancelled 結束, 且同會話的第二個 prompt 被拒。")]
+	public partial Task<obj?> Run_CancelEndsTurn(obj? O);
+
+	[Doc("不支援的方法、壞 JSON、非空 mcpServers 都回標準錯誤。")]
+	public partial Task<obj?> Run_UnsupportedAndBadInput(obj? O);
+
+	[Doc("session/resume 依持久化層恢復, cwd 不合或不存在都明確拒絕。")]
+	public partial Task<obj?> Run_ResumeFromStore(obj? O);
+
+	[Doc("EOF 即收尾: 取消在跑的輪並讓 Run 返回。")]
+	public partial Task<obj?> Run_EofStopsLoop(obj? O);
+}

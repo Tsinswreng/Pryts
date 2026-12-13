@@ -1,0 +1,28 @@
+namespace Pryts.Biz.LocalClient;
+
+using Microsoft.Extensions.DependencyInjection;
+using Pryts.Biz.Agent;
+using Pryts.Biz.LocalClient.Infra;
+using Pryts.Biz.LocalClient.Infra.Cfg;
+using Pryts.Client.Net.Agent;
+using Pryts.Core.Infra;
+using Pryts.Core.Infra.Cfg;
+
+public static partial class DiLocalClient{
+
+	public static partial IServiceCollection SetupLocalClient(this IServiceCollection z){
+		// 1: 儲存區根目錄: 桌面取可執行檔目錄。
+		//    無界面入口也用同一份, 免得日誌與會話散落到不同地方。
+		z.AddSingleton<I_GetBaseDir>(AppDirBaseDirMgr.Inst);
+
+		// 2: 配置門面: 三個寬度都指向 AppCfg.Inst 那一個實例。
+		z.SetupCfg(AppCfg.Inst);
+
+		// 3: 模型接入。接入器每次請求自己從配置快照參數, 故改配置即時生效。
+		z.SetupLlm(AppCfg.Inst);
+
+		// 4: 引擎(含工具、會話存儲、提示詞、壓縮、權限、循環)。
+		z.SetupAgent(new SvcAgentCfgSrc());
+		return z;
+	}
+}

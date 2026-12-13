@@ -1,0 +1,24 @@
+namespace Pryts.Biz.Agent.Tools;
+
+using Tsinswreng.CsCore;
+
+[Doc("""
+工具共用的路徑解析。
+
+*基準*：模型給的相對路徑一律相對會話工作目錄（{{nameof(Pryts.Core.Tools.IToolCtx.Cwd)}}），
+不是相對進程的當前目錄。進程可能同時服務多個會話，用進程目錄會讓不同會話互相污染。
+
+*絕對路徑原樣保留*：不限制在 Cwd 之下。本產品的權限只有兩檔，
+不做路徑沙箱；越權與否由權限模式決定，不由路徑前綴決定。
+""")]
+public static partial class ToolPath {
+	[Doc($$"""
+	把模型給的路徑解析成絕對路徑。
+	#Prm[{{nameof(Path)}}][原始路徑；可為相對或絕對。]
+	#Prm[{{nameof(Cwd)}}][會話工作目錄的絕對路徑。]
+	#Prm[{{nameof(Full)}}][解析後的絕對路徑；失敗時為空串。]
+	#Prm[{{nameof(Err)}}][失敗原因；成功時為 null。]
+	#Rtn[是否解析成功。]
+	""")]
+	public static partial bool TryResolve(str Path, str Cwd, out str Full, out str? Err);
+}

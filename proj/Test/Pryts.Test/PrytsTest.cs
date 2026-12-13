@@ -1,4 +1,7 @@
+using Pryts.Test.Agent.Tools;
 using Pryts.Test.Domains.Calculator;
+using Pryts.Test.Agent.Llm;
+using Pryts.Test.Agent.Engine;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test;
@@ -40,5 +43,10 @@ public class PrytsTester : Tester{
 	public override void Init(){
 		// AddTester 是 ITester 的擴展方法，故顯式用 this 作接收者。
 		this.AddTester<TestCalculator>();
+		this.AddTester<TestTools>();
+		// 模型接入層的用例；測試類自己建假的 HTTP 處理器，不碰真網路。
+		this.AddTester<TestLlmOpenAi>();
+		// 循環與會話引擎的用例；每個用例自建臨時目錄與假模型，不共用狀態。
+		this.AddTester<TestAgentEngine>();
 	}
 }

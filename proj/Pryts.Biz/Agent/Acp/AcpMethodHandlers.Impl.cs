@@ -1,0 +1,140 @@
+namespace Pryts.Biz.Agent.Acp;
+
+using System.Text.Json;
+using Pryts.Core.Agent;
+using Pryts.Core.Session;
+using Tsinswreng.CsCore;
+
+[Doc("{{nameof(AcpMethodHandlers)}} 的共用實現: 建表、路由、參數與結果的成形。")]
+public partial class AcpMethodHandlers {
+	public partial AcpMethodHandlers(
+		IAgentSvc Svc
+		, ISessionStore Store
+		, AcpSessRegistry Sessions
+		, AcpServerCfg Cfg
+	) {
+		// 1: 四個依賴都是必需的; 少一個就有方法無法誠實作答。
+		this.Svc = Svc ?? throw new ArgumentNullException(nameof(Svc));
+		this.Store = Store ?? throw new ArgumentNullException(nameof(Store));
+		this.Sessions = Sessions ?? throw new ArgumentNullException(nameof(Sessions));
+		this.Cfg = Cfg ?? throw new ArgumentNullException(nameof(Cfg));
+
+		// 2: 先建空表, 再由 BuildTable 綁方法; 表本身建好後不再改, 故不需要鎖。
+		_Table = new Dictionary<str, FnAcpMethod>(StringComparer.Ordinal);
+		BuildTable();
+	}
+
+	public partial FnAcpMethod? Find(str Method) {
+		// 1: 查不到就是「本端沒有這個方法」, 由呼叫方回 -32601。
+		return _Table.TryGetValue(Method, out var Fn) ? Fn : null;
+	}
+
+	partial void BuildTable() {
+		// 1: 一行一個方法; 名字全部來自 AcpMethods, 不在這裡出現字串字面量。
+		_Table[AcpMethods.Initialize] = HandleInitialize;
+		_Table[AcpMethods.Authenticate] = HandleAuthenticate;
+		_Table[AcpMethods.SessionNew] = HandleSessionNew;
+		_Table[AcpMethods.SessionPrompt] = HandleSessionPrompt;
+		_Table[AcpMethods.SessionList] = HandleSessionList;
+		_Table[AcpMethods.SessionResume] = HandleSessionResume;
+		_Table[AcpMethods.SessionClose] = HandleSessionClose;
+		_Table[AcpMethods.SessionSetConfigOption] = HandleSessionSetConfigOption;
+	}
+
+	private partial str MkConfigOptionsJson(AcpSession Sess) {
+		return AcpJson.Write(W => {
+			W.WriteStartArray();
+			W.WriteStartObject();
+			W.WriteString(AcpWire.Id, AcpWire.ConfigModelId);
+			W.WriteString(AcpWire.Name, AcpTexts.ModelOptionName);
+			W.WriteString(AcpWire.ContentType, AcpWire.ConfigType);
+			// 1: 當前值一定寫(可能是空字串: 表示還沒選); 客戶端靠它顯示目前模型。
+			W.WriteString(AcpWire.CurrentValue, Sess.Model ?? "");
+			W.WriteStartArray(AcpWire.Options);
+			// 2: 可選值 = 宿主給的清單 + 當前值(避免「當前值不在清單裡」這種不一致)。
+			foreach (var Model in MkModelChoices(Sess)) {
+				W.WriteStartObject();
+				W.WriteString(AcpWire.Value, Model);
+				W.WriteString(AcpWire.Name, Model);
+				W.WriteEndObject();
+			}
+			W.WriteEndArray();
+			W.WriteEndObject();
+			W.WriteEndArray();
+		});
+	}
+
+	[Doc("""
+	列出可選模型: 宿主的清單在前, 當前模型若不在清單裡則補在最後。
+
+	*為何要補*: 會話可能是用一個不在當前清單裡的模型建的(例如改了配置);
+	若客戶端在下拉裡看不到當前值, 會以為選項壞了。
+
+	#Prm[Sess][會話]
+	#Rtn[去重後的模型名清單]
+	""")]
+	private partial IList<str> MkModelChoices(AcpSession Sess) {
+		var R = new List<str>();
+		var Seen = new HashSet<str>(StringComparer.Ordinal);
+		// 1: 宿主給的選項。
+		foreach (var Model in Cfg.ModelOptions) {
+			if (Model.Length > 0 && Seen.Add(Model)) {
+				R.Add(Model);
+			}
+		}
+		// 2: 當前模型。
+		if (Sess.Model is { Length: > 0 } Current && Seen.Add(Current)) {
+			R.Add(Current);
+		}
+		return R;
+	}
+
+	private partial AcpMethodRtn? ChkUnsupportedExtras(AcpParams P) {
+		// 1: MCP 伺服器: 本輪明確不支援, 收到非空即拒(不靜默忽略)。
+		if (P.TryArr(AcpWire.McpServers, out var Mcp) && Mcp.GetArrayLength() > 0) {
+			return AcpMethodRtn.BadParams(
+				"MCP servers are not supported by this agent yet; omit \"mcpServers\"."
+			);
+		}
+		// 2: 附加工作目錄: 本端只有一個工作目錄。
+		if (P.TryArr(AcpWire.AdditionalDirectories, out var Dirs) && Dirs.GetArrayLength() > 0) {
+			return AcpMethodRtn.BadParams(
+				"Additional directories are not supported; a session has exactly one working directory."
+			);
+		}
+		// 3: 系統提示詞: 本端的提示詞由引擎自己組, 客戶端不可覆蓋。
+		if (P.Has(AcpWire.SystemPrompt)) {
+			return AcpMethodRtn.BadParams(
+				"A client-supplied system prompt is not supported."
+			);
+		}
+		return null;
+	}
+
+	private static partial str NormPath(str Path) {
+		// 1: 去掉結尾分隔符後再按 Windows 的習慣做不分大小寫比較用鍵;
+		//    這裡只產生比較鍵, 不改變實際使用的路徑。
+		var Trimmed = System.IO.Path.TrimEndingDirectorySeparator(Path);
+		return Trimmed.Replace('\\', '/').ToLowerInvariant();
+	}
+
+	private static partial str MkStopReasonJson(str Reason) {
+		return AcpJson.Write(W => {
+			W.WriteStartObject();
+			W.WriteString(AcpWire.StopReason, Reason);
+			W.WriteEndObject();
+		});
+	}
+
+	private static partial bool TryCwd(AcpParams P, out str Cwd) {
+		// 1: 必須是字串, 且必須是絕對路徑; 相對路徑的「基準」在協議裡沒有定義。
+		if (!P.TryStr(AcpWire.Cwd, out var Raw) || Raw.Length == 0
+			|| !System.IO.Path.IsPathFullyQualified(Raw)) {
+			Cwd = "";
+			return false;
+		}
+		// 2: 用正規化後的路徑當會話工作目錄, 免得以後比較時被結尾分隔符坑到。
+		Cwd = System.IO.Path.TrimEndingDirectorySeparator(Raw);
+		return true;
+	}
+}

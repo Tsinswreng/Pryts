@@ -23,4 +23,21 @@ public interface ISessionStore{
 
 	[Doc("按寫入順序讀出一個會話的全部事件。")]
 	IAsyncEnumerable<SessEv> Read(str SessId, CT Ct);
+
+	[Doc($$"""
+	把本輪的輸入圖片寫進會話目錄的 attachments/ 下, 回傳可直接放進事件的引用。
+	*為何在存儲層*: 圖片內容要落盤, 而引擎所在的核心層不做檔案 IO。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(Images)}}][本輪輸入的圖片。]
+	#Rtn[與輸入同序的引用清單。]
+	""")]
+	Task<IList<AttachmentRef>> AppendAttachments(str SessId, IList<Llm.ImgIn> Images, CT Ct);
+
+	[Doc($$"""
+	按引用讀回圖片內容。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(Ref)}}][事件裡記的引用。]
+	#Throw[{{nameof(System.IO.FileNotFoundException)}}][檔案缺失時; 不靜默丟圖, 讓歷史投影失敗得看得見。]
+	""")]
+	Task<Llm.ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct);
 }
