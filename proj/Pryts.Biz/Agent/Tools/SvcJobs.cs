@@ -24,6 +24,12 @@ public partial class SvcJobs : IDisposable {
 	[Doc("單個任務允許保留的輸出字符數上限。")]
 	public const i32 MaxOutputChars = 1_000_000;
 
+	[Doc("每個會話最多保留的已結束任務數；超過時丟棄最舊的，避免長會話一路累積。")]
+	public const i32 MaxFinishedJobsPerSess = 32;
+
+	[Doc("已結束任務的保留時長；逾時從管理器移除並釋放進程句柄。")]
+	public static readonly TimeSpan FinishedRetention = TimeSpan.FromMinutes(10);
+
 	[Doc("任務列表的鎖；只保護字典本身，不保護單個任務的輸出。")]
 	readonly obj _Gate = new();
 

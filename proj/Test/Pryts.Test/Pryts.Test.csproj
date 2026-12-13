@@ -21,6 +21,8 @@
 		<ProjectReference Include="../../Pryts.Client.Net/Pryts.Client.Net.csproj" />
 		<!-- 界面 Vm 的測試要引用 Ui 層。 -->
 		<ProjectReference Include="../../Avalonia/Pryts.Ui/Pryts.Ui.csproj" />
+		<!-- 無界面入口的參數解析與輸出格式要用到 Pryts.Server/Headless。 -->
+		<ProjectReference Include="../../Pryts.Server/Pryts.Server.csproj" />
 	</ItemGroup>
 
 </Project>

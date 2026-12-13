@@ -38,8 +38,12 @@ public partial class BashTool : ITool {
 
 	[Doc("合併輸出的緩衝；stdout／stderr 的讀取執行緒共用同一份。")]
 	public class OutputBuf {
+		[Doc("保護下列兩個欄位；兩個 `DataReceived` 回調會在執行緒池上並行進來。")]
+		public readonly obj Gate = new();
+
 		[Doc("累積的輸出。")]
 		public readonly StringBuilder Sb = new();
+
 		[Doc("是否已因上限被截斷。")]
 		public bool Truncated;
 	}

@@ -29,7 +29,7 @@ public partial class WriteFileTool {
 		}
 
 		// 3: 解析路徑。目錄不能被覆蓋成檔案。
-		if (!ToolPath.TryResolve(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
 			return ToolOuts.Err(PErr!);
 		}
 		if (Directory.Exists(Full)) {

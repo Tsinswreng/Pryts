@@ -30,7 +30,7 @@ public partial class ReadFileTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Read,
 		Description = """
-			Read a UTF-8 text file and return line-numbered content. Each output line is `<line number>\t<content>`; line numbers are 1-based. Use offset and limit to page through large files. At most 2000 lines or 256 KiB (whichever comes first) are returned per call; when the result is truncated, a trailing `[truncated: ...]` line tells you which offset to use next. Lines longer than 4000 characters are truncated and marked. Binary files containing NUL bytes are refused with an error. Relative paths resolve against the session working directory. Directories are rejected; use glob or grep instead.
+			Read a UTF-8 text file and return line-numbered content. Each output line is `<line number>\t<content>`; line numbers are 1-based. Use offset and limit to page through large files. At most 2000 lines or 256 KiB (whichever comes first) are returned per call; when the result is truncated, a trailing `[truncated: ...]` line tells you which offset to use next. Lines longer than 4000 characters are truncated and marked. Binary files containing NUL bytes are refused with an error. Relative paths resolve against the session working directory. Directories are rejected; use glob or grep instead. Paths outside the session working directory are rejected.
 			""",
 		ParamsSchemaJson = """
 			{

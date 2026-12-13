@@ -131,6 +131,10 @@ public partial class ViewMain {
 		_ViewSessions = new ViewSessionList();
 		_ViewChat = new ViewChat();
 		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
+		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
+
+		// 對話區（重新生成／fork）切到新會話時，同步左側清單的選中項。
+		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
 
 		Grid.SetColumn(_ViewSessions, 0);
 		var ChatHost = new Border {
@@ -149,22 +153,8 @@ public partial class ViewMain {
 			MinHeight = AppTheme.BarHeight,
 			Background = AppTheme.PanelBg,
 		};
-		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-
-		// 待辦摘要：只讀，放左側；沒有待辦時是空串，不佔寬度。
-		var Todo = new TextBlock {
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-			TextWrapping = TextWrapping.Wrap,
-			MaxWidth = 480,
-			MaxHeight = 120,
-			Margin = new Thickness(12, 4, 12, 4),
-		};
-		_TxtTodo = Todo;
-		Todo.Text(Vm, x => x.TodoText);
 
 		var Status = new TextBlock {
 			FontSize = AppTheme.FontSmall,
@@ -183,10 +173,8 @@ public partial class ViewMain {
 		};
 		Perm.Text(Vm, x => x.PermText);
 
-		Grid.SetColumn(Todo, 0);
-		Grid.SetColumn(Status, 1);
-		Grid.SetColumn(Perm, 2);
-		Bar.Children.Add(Todo);
+		Grid.SetColumn(Status, 0);
+		Grid.SetColumn(Perm, 1);
 		Bar.Children.Add(Status);
 		Bar.Children.Add(Perm);
 		return Bar;
@@ -207,7 +195,7 @@ public partial class ViewMain {
 
 		// 2: 保持選中項。`SelectSilently` 不觸發 `OnOpen`，避免開啟兩次對話區。
 		if (Vm.SelectedSession is not null) {
-			List.SelectSilently(Vm.SelectedSession.Id);
+			List.SelectById(Vm.SelectedSession.Id);
 		}
 	}
 

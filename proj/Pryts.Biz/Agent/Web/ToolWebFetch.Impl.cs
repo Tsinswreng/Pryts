@@ -29,10 +29,11 @@ public partial class ToolWebFetch{
 		}
 		var Page = R.Page!;
 
-		// 3: 轉可讀文本。`text/plain` 不能當 HTML 解析, 否則內文的 `<` 會被吃掉。
-		var Text = str.Equals(Page.ContentType, "text/plain", StringComparison.OrdinalIgnoreCase)
-			? Page.Text
-			: HtmlText.ToText(Page.Text);
+		// 3: 轉可讀文本。只有 HTML 才去掉標籤: `text/plain`／JSON／XML 的內文
+		//    本身可能含 `<`, 當成標籤解析會吃掉內容。
+		var IsHtml = str.Equals(Page.ContentType, "text/html", StringComparison.OrdinalIgnoreCase)
+			|| str.Equals(Page.ContentType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+		var Text = IsHtml ? HtmlText.ToText(Page.Text) : Page.Text;
 
 		// 4: 字符上限。位元組上限在抓取器那層, 這裡防的是「2 MiB 的 HTML 轉出來仍然太長」。
 		var Truncated = false;

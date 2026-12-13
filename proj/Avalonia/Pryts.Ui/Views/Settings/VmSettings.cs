@@ -44,6 +44,12 @@ public partial class VmSettings : AppVmBase, IMk<VmSettings> {
 		set { SetProperty(ref field, value); }
 	}
 
+	[Doc("MCP 伺服器名稱清單（只讀）；每行一個，沒有時顯示「（無）」，JSON 壞掉時顯示「配置無法解析」。")]
+	public str McpServersText {
+		get;
+		set { SetProperty(ref field, value); }
+	} = Todo.I18n("（無）");
+
 	[Doc("設定面板底部的狀態文字。")]
 	public str StatusText {
 		get;
@@ -58,4 +64,7 @@ public partial class VmSettings : AppVmBase, IMk<VmSettings> {
 
 	[Doc("把當前值寫回配置並保存。")]
 	public partial void Save();
+
+	[Doc("解析 `KeysAppCfg.McpServers` 的 JSON；只取名稱，不顯示其餘欄位。")]
+	private static partial str ParseMcpServers(str Raw);
 }

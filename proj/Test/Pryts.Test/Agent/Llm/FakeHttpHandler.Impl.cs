@@ -34,7 +34,13 @@ public partial class FakeHttpHandler{
 			Resp.Content = new StringContent(Script.Body, Encoding.UTF8);
 		}
 		// 用 Parse 而不是構造子: 內容型別可能帶 charset 參數, 構造子只收裸型別。
-		Resp.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(Script.ContentType);
+		// 空字串代表「伺服器沒給 Content-Type」, 此時不能設, 由呼叫方當 NotText 處理。
+		if(!str.IsNullOrWhiteSpace(Script.ContentType)){
+			Resp.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(Script.ContentType);
+		} else {
+			// StringContent 預設帶 `text/plain`; 明確清掉才能模擬「伺服器沒給 Content-Type」。
+			Resp.Content.Headers.ContentType = null;
+		}
 		if(!str.IsNullOrWhiteSpace(Script.Location)){
 			// 相對 Location 也照收: 抓取器要驗證「以當前位址為基準還原」。
 			Resp.Headers.Location = new Uri(Script.Location!, UriKind.RelativeOrAbsolute);

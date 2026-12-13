@@ -23,6 +23,8 @@ public partial class TestWebTools{
 		this.AddTestCase(nameof(Fetch_FollowsRedirect_FinalUrl), Fetch_FollowsRedirect_FinalUrl!);
 		this.AddTestCase(nameof(Fetch_Non2xx_HttpStatus), Fetch_Non2xx_HttpStatus!);
 		this.AddTestCase(nameof(Fetch_NonText_NotText), Fetch_NonText_NotText!);
+		this.AddTestCase(nameof(Fetch_Json_Allowed_RawText), Fetch_Json_Allowed_RawText!);
+		this.AddTestCase(nameof(Fetch_MissingContentType_NotText), Fetch_MissingContentType_NotText!);
 		this.AddTestCase(nameof(Fetch_TooLarge_TooLarge), Fetch_TooLarge_TooLarge!);
 		this.AddTestCase(nameof(Fetch_Timeout_Timeout), Fetch_Timeout_Timeout!);
 		this.AddTestCase(nameof(Fetch_Dns_Dns), Fetch_Dns_Dns!);
@@ -90,11 +92,44 @@ public partial class TestWebTools{
 	public partial async Task<nil> Fetch_NonText_NotText(obj? O){
 		var T = Assert.IsTrue;
 		var Handler = new FakeHttpHandler();
-		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "application/json", Body = "{}" });
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "image/png", Body = "\u0089PNG" });
 
-		var R = await MkSvc(Handler).FetchAsync("http://fake.local/api", default);
+		var R = await MkSvc(Handler).FetchAsync("http://fake.local/img", default);
 
-		T(!R.Ok, "非文本型別不該當成功");
+		T(!R.Ok, "二進位型別不該當成功");
+		T(R.Err == EWebErr.NotText, $"分類應為 NotText，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_Json_Allowed_RawText(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			ContentType = "application/json",
+			Body = """{"a":"<b>"}""",
+		});
+		var Tool = new ToolWebFetch(MkSvc(Handler));
+
+		var Out = await Tool.Run(
+			new ToolCall{ Name = WebToolNames.Fetch, ArgsJson = """{"url":"http://fake.local/api"}""" }
+			,new FakeToolCtx()
+			,default
+		);
+
+		T(!Out.IsError, $"JSON 應被允許：{Out.Content}");
+		// JSON 的內文可能含 `<`, 不能當 HTML 解析掉。
+		T(Out.Content.Contains("""{"a":"<b>"}"""), $"JSON 應原樣返回，實際 {Out.Content}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_MissingContentType_NotText(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "", Body = "no type" });
+
+		var R = await MkSvc(Handler).FetchAsync("http://fake.local/notype", default);
+
+		T(!R.Ok, "缺 Content-Type 不該當成功");
 		T(R.Err == EWebErr.NotText, $"分類應為 NotText，實際 {R.Err}");
 		return NIL;
 	}

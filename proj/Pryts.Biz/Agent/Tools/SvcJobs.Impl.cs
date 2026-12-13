@@ -3,6 +3,7 @@ namespace Pryts.Biz.Agent.Tools;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using Pryts.Core;
 
 // 實現文件：只放 SvcJobs 的函數實現，聲明見 SvcJobs.cs。
 public partial class SvcJobs {
@@ -102,16 +103,19 @@ public partial class SvcJobs {
 		}
 
 		// 1: 可選等待。等待逾時或取消都只回當前快照，不把例外丟給工具層。
+		//    用 `WaitAsync` 而不是 `Task.WhenAny(Task.Delay)`：逾時後不會留下一個沒人等的延遲任務。
 		if (Wait) {
 			try {
 				if (WaitTimeoutMs > 0) {
-					await Task.WhenAny(
-						Job.Completion.Task
-						,Task.Delay(TimeSpan.FromMilliseconds(WaitTimeoutMs), Ct)
+					await Job.Completion.Task.WaitAsync(
+						TimeSpan.FromMilliseconds(WaitTimeoutMs)
+						,Ct
 					);
 				} else {
 					await Job.Completion.Task.WaitAsync(Ct);
 				}
+			} catch (TimeoutException) {
+				// 等待逾時：任務仍在跑，回當前快照。
 			} catch (OperationCanceledException) {
 				// 取消不是錯誤：回目前已累積的輸出，由呼叫方決定下一步。
 			}
@@ -211,7 +215,7 @@ public partial class SvcJobs {
 	}
 
 	[Doc("進程結束時回收退出碼與時刻，並喚醒等待者。")]
-	static void OnExited(JobState Job) {
+	void OnExited(JobState Job) {
 		i32? Code = null;
 		try {
 			Code = Job.Proc?.ExitCode;
@@ -225,14 +229,60 @@ public partial class SvcJobs {
 			Job.Running = false;
 		}
 		Job.Completion.TrySetResult();
+
+		// 完成的任務不能永不出字典：先按數量丟掉最舊的，再排一次定時清理。
+		TrimFinished(Job.SessId);
+		_ = CleanupLater(Job);
+	}
+
+	[Doc("按數量上限丟棄最舊的已結束任務，並釋放進程句柄。")]
+	void TrimFinished(str SessId) {
+		List<JobState> ToDispose = [];
+		lock (_Gate) {
+			var Finished = _Jobs.Values
+				.Where(J => J.SessId == SessId && !J.Running)
+				.OrderBy(J => J.Seq)
+				.ToList();
+			while (Finished.Count > MaxFinishedJobsPerSess) {
+				var Old = Finished[0];
+				Finished.RemoveAt(0);
+				if (_Jobs.Remove(Old.Id)) {
+					ToDispose.Add(Old);
+				}
+			}
+		}
+
+		foreach (var Old in ToDispose) {
+			Old.Proc?.Dispose();
+		}
+	}
+
+	[Doc("定時清理：任務結束一段時間後從管理器移除並釋放句柄。")]
+	async Task CleanupLater(JobState Job) {
+		try {
+			await Task.Delay(FinishedRetention);
+		} catch (Exception ex) when (ex is ArgumentException or OverflowException) {
+			AppLog.Warn($"Job `{Job.Id}` cleanup was skipped: {ex.Message}");
+			return;
+		}
+
+		JobState? Removed = null;
+		lock (_Gate) {
+			if (_Jobs.TryGetValue(Job.Id, out var Cur) && ReferenceEquals(Cur, Job)) {
+				_Jobs.Remove(Job.Id);
+				Removed = Job;
+			}
+		}
+		Removed?.Proc?.Dispose();
 	}
 
 	[Doc("超時監控：到點仍在跑就標記並殺整棵進程樹。")]
 	static async Task TimeoutAsync(JobState Job, i64 TimeoutMs) {
 		try {
 			await Task.Delay(TimeSpan.FromMilliseconds(TimeoutMs));
-		} catch (Exception) {
-			// TimeSpan 超界等情況不該讓整個管理器掛掉；直接放棄這次監控。
+		} catch (Exception ex) when (ex is ArgumentException or OverflowException) {
+			// 只有時間值超界是預期外的輸入錯誤；其餘例外不該被吞掉。
+			AppLog.Warn($"Job `{Job.Id}` timeout monitor was skipped: {ex.Message}");
 			return;
 		}
 

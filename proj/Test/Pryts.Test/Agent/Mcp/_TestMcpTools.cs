@@ -12,5 +12,7 @@ public partial class TestMcpTools : Tester{
 	public override void Init(){
 		RegisterClient();
 		RegisterHost();
+		RegisterMcpCfgSrc();
+		RegisterLocalClientBoot();
 	}
 }

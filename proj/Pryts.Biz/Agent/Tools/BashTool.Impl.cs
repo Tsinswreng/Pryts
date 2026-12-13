@@ -115,31 +115,39 @@ public partial class BashTool {
 		// 2: 等退出；有超時就與延時任務賽跑。
 		var ExitTask = Proc.WaitForExitAsync(Ct);
 		var TimedOut = false;
-		var Cancelled = false;
 
-		if (TimeoutMs > 0) {
-			var DelayTask = Task.Delay(TimeSpan.FromMilliseconds(TimeoutMs), Ct);
-			var Done = await Task.WhenAny(ExitTask, DelayTask);
-			if (Done != ExitTask) {
-				// 延時先到不等於真的超時：進程可能剛好在同一刻結束。
-				// 取消與超時都要殺樹；兩者的差別只在給模型的說明。
-				if (Ct.IsCancellationRequested) {
-					Cancelled = true;
-					KillTree(Proc);
-				} else if (!Proc.HasExited) {
-					TimedOut = true;
-					KillTree(Proc);
+		try {
+			if (TimeoutMs > 0) {
+				var DelayTask = Task.Delay(TimeSpan.FromMilliseconds(TimeoutMs), Ct);
+				var Done = await Task.WhenAny(ExitTask, DelayTask);
+				if (Done != ExitTask) {
+					// 延時先到不等於真的超時：進程可能剛好在同一刻結束。
+					// 取消不在此處理；讓下面的 await 把 OCE 原樣拋出，引擎才知道是被取消。
+					if (!Ct.IsCancellationRequested && !Proc.HasExited) {
+						TimedOut = true;
+						KillTree(Proc);
+					}
 				}
 			}
-		}
 
-		// 3: 等進程真的結束，並給輸出處理器一點時間把管道裡剩下的資料讀完。
-		try {
-			await ExitTask;
+			// 3: 等進程真的結束。用異步等待，不阻塞 UI 執行緒；
+			//    孫進程仍持有管道時最多等 5 秒，之後用目前收到的輸出收尾。
+			try {
+				await ExitTask.WaitAsync(TimeSpan.FromSeconds(5));
+			} catch (TimeoutException) {
+				// 管道仍被孫進程持有；不要無限等，輸出已足夠回報。
+			}
 		} catch (OperationCanceledException) {
-			// 取消時 WaitForExitAsync 會拋；進程已被殺，這裡不當失敗。
+			// 取消一律殺整棵進程樹，再把取消原樣丟回引擎；
+			// 吞成一般 ToolOut 會讓引擎以為工具正常結束而多跑一步。
+			KillTree(Proc);
+			try {
+				await ExitTask.WaitAsync(TimeSpan.FromSeconds(5));
+			} catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) {
+				// 進程已殺；等待只是為了收尾輸出，逾時或再次取消都不影響。
+			}
+			throw;
 		}
-		Proc.WaitForExit(5000);
 
 		i32? ExitCode = null;
 		try {
@@ -148,41 +156,48 @@ public partial class BashTool {
 			// 進程尚未結束（例如孫進程仍持有管道）；退出碼留空。
 		}
 
-		var Content = BuildContent(Buf, ExitCode, TimedOut, Cancelled, TimeoutMs);
-		var IsError = Cancelled || TimedOut || (ExitCode is not null && ExitCode != 0);
+		var Content = BuildContent(Buf, ExitCode, TimedOut, TimeoutMs);
+		var IsError = TimedOut || (ExitCode is not null && ExitCode != 0);
 		return IsError ? ToolOuts.Err(Content) : ToolOuts.Ok(Content);
 	}
 
 	[Doc("把一行追加到合併輸出；超過上限就截斷並標記。")]
 	static void AppendCapped(OutputBuf Buf, str Line) {
-		if (Buf.Truncated) {
-			return;
-		}
-		var Cost = Line.Length + 1;
-		if (Buf.Sb.Length + Cost > MaxOutputChars) {
-			var Remain = MaxOutputChars - Buf.Sb.Length;
-			if (Remain > 0) {
-				Buf.Sb.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+		// 兩個 DataReceived 回調在執行緒池上並行進來；StringBuilder 與 Truncated 都必須在同一把鎖內。
+		lock (Buf.Gate) {
+			if (Buf.Truncated) {
+				return;
 			}
-			Buf.Truncated = true;
-			return;
+			var Cost = Line.Length + 1;
+			if (Buf.Sb.Length + Cost > MaxOutputChars) {
+				var Remain = MaxOutputChars - Buf.Sb.Length;
+				if (Remain > 0) {
+					Buf.Sb.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+				}
+				Buf.Truncated = true;
+				return;
+			}
+			Buf.Sb.Append(Line).Append('\n');
 		}
-		Buf.Sb.Append(Line).Append('\n');
 	}
 
-	[Doc("組最終正文：輸出、超時／取消說明、截斷說明、退出碼。")]
-	static str BuildContent(OutputBuf Buf, i32? ExitCode, bool TimedOut, bool Cancelled, i64 TimeoutMs) {
-		var Sb = new StringBuilder(Buf.Sb.ToString());
+	[Doc("組最終正文：輸出、超時說明、截斷說明、退出碼。")]
+	static str BuildContent(OutputBuf Buf, i32? ExitCode, bool TimedOut, i64 TimeoutMs) {
+		str Text;
+		bool Truncated;
+		lock (Buf.Gate) {
+			Text = Buf.Sb.ToString();
+			Truncated = Buf.Truncated;
+		}
+
+		var Sb = new StringBuilder(Text);
 		if (Sb.Length > 0 && Sb[^1] != '\n') {
 			Sb.Append('\n');
 		}
 		if (TimedOut) {
 			Sb.Append($"[timeout: process tree killed after {TimeoutMs} ms]\n");
 		}
-		if (Cancelled) {
-			Sb.Append("[cancelled: process tree killed]\n");
-		}
-		if (Buf.Truncated) {
+		if (Truncated) {
 			Sb.Append($"[output truncated at {MaxOutputChars} characters]\n");
 		}
 		Sb.Append($"[exit code: {ExitCode?.ToString() ?? "null"}]\n");

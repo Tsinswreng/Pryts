@@ -63,8 +63,9 @@ public partial class SvcMcpHost{
 		try{
 			await Client.StartAsync(Ct).ConfigureAwait(false);
 			return Client;
-		} catch{
+		} catch(Exception Ex) when (Ex is not OperationCanceledException){
 			// 起不來時把子進程收乾淨再往上拋; 否則每次重試都漏一個進程。
+			// 取消不進這條路: 呼叫方要的是立刻結束, 由上層決定是否回收。
 			await Client.DisposeAsync().ConfigureAwait(false);
 			throw;
 		}

@@ -38,7 +38,7 @@ public partial class EditFileTool {
 		}
 
 		// 3: 解析路徑並確認是可讀的既有檔案。
-		if (!ToolPath.TryResolve(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
 			return ToolOuts.Err(PErr!);
 		}
 		if (Directory.Exists(Full)) {

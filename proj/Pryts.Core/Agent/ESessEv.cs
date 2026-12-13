@@ -30,4 +30,6 @@ public enum ESessEvType{
 	Subagent,
 	[Doc("本會話的待辦清單更新。")]
 	Todo,
+	[Doc("本輪組裝出的系統提示全文; 內容與上一輪相同時不重複記。")]
+	SystemPrompt,
 }

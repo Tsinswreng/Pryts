@@ -57,4 +57,12 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 
 	[Doc("工作目錄; 空串表示用進程的當前目錄。")]
 	public static KeyNode<str> Cwd = Mk(null, [nameof(Cwd)], "");
+
+	[Doc("""
+	MCP 伺服器清單, 內容是 JSON 陣列。
+
+	每項 `{ "name": "...", "command": "...", "args": ["..."], "cwd": "...", "env": {"K":"V"} }`;
+	空字串或 `[]` 表示不掛任何 MCP 伺服器。內容不合法時只記警告, 不讓應用起不來。
+	""")]
+	public static KeyNode<str> McpServers = Mk(null, [nameof(McpServers)], "[]");
 }

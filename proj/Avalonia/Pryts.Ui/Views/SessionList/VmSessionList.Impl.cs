@@ -24,4 +24,17 @@ public partial class VmSessionList {
 			_SuppressOpen = false;
 		}
 	}
+
+	public partial void SelectById(str SessId) {
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			return;
+		}
+		if (Sessions.Any(One => One.Id == SessId)) {
+			SelectSilently(SessId);
+			return;
+		}
+
+		// 新會話還沒進清單（fork／重新生成剛建立）：請主窗體重讀一次。
+		ReloadRequested?.Invoke();
+	}
 }

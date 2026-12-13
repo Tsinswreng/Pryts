@@ -1,10 +1,61 @@
 namespace Pryts.Ui.Views.Chat;
 
+using Avalonia.Media;
+using Pryts.Ui.Infra;
 using Tsinswreng.CsCore;
 
-// 實現文件：只放各項目 Vm 的行為實現，聲明見 VmChatItem.cs。
+// 實現文件：只放各項目 Vm 的建構子、計算屬性與行為，聲明見 VmChatItem.cs。
+
+public partial class VmChatUserItem {
+	public partial VmChatUserItem() {
+		Kind = EChatItemKind.User;
+	}
+
+	public partial bool HasImages {
+		get {
+			return ImageCount > 0;
+		}
+	}
+
+	public partial str ImageNote {
+		get {
+			return ImageCount > 0 ? Todo.I18n($"圖片 {ImageCount} 張") : "";
+		}
+	}
+
+	public partial str DisplayText {
+		get {
+			return str.IsNullOrWhiteSpace(Text)
+				? Todo.I18n("（僅圖片）")
+				: Text;
+		}
+	}
+}
 
 public partial class VmChatAssistantItem {
+	public partial VmChatAssistantItem() {
+		Kind = EChatItemKind.Assistant;
+	}
+
+	public partial str StreamingMark {
+		get {
+			return IsStreaming ? "▍" : "";
+		}
+	}
+
+	public partial bool HasThinking {
+		get {
+			return !str.IsNullOrWhiteSpace(Thinking);
+		}
+	}
+
+	public partial str DisplayText {
+		get {
+			return Text.Length == 0 && IsStreaming
+				? "…"
+				: Text;
+		}
+	}
 
 	public partial void AppendText(str Delta) {
 		if (str.IsNullOrEmpty(Delta)) {
@@ -32,6 +83,63 @@ public partial class VmChatAssistantItem {
 }
 
 public partial class VmChatToolItem {
+	public partial VmChatToolItem() {
+		Kind = EChatItemKind.Tool;
+	}
+
+	public partial str ArgsDisplay {
+		get {
+			return Display.Truncate(ArgsJson, ChatStyles.ArgsPreviewMaxChars, out _);
+		}
+	}
+
+	public partial str StateText {
+		get {
+			return State switch {
+				EToolState.Running => Todo.I18n("執行中"),
+				EToolState.Ok => Todo.I18n("成功"),
+				_ => Todo.I18n("失敗"),
+			};
+		}
+	}
+
+	public partial IBrush StateBrush {
+		get {
+			return State switch {
+				EToolState.Running => ChatStyles.StateRunning,
+				EToolState.Ok => ChatStyles.StateOk,
+				_ => ChatStyles.StateFailed,
+			};
+		}
+	}
+
+	public partial bool IsRunning {
+		get {
+			return State == EToolState.Running;
+		}
+	}
+
+	public partial bool IsFailed {
+		get {
+			return State == EToolState.Failed;
+		}
+	}
+
+	public partial str ResultDisplay {
+		get {
+			var Truncated = false;
+			var Text = Display.Truncate(Result, ChatStyles.ResultPreviewMaxChars, out Truncated);
+			return Text + (Truncated ? "\n" + Todo.I18n($"（已截斷，原文共 {Result.Length} 字）") : "");
+		}
+	}
+
+	public partial str ResultHeader {
+		get {
+			return IsFailed
+				? Todo.I18n("結果（失敗）")
+				: Todo.I18n("結果");
+		}
+	}
 
 	public partial void SetResult(str? Content, bool IsError) {
 		// 1: 先存正文，ResultDisplay 是由它推出來的。
@@ -51,5 +159,31 @@ public partial class VmChatToolItem {
 
 	public partial void ToggleResult() {
 		ResultExpanded = !ResultExpanded;
+	}
+}
+
+public partial class VmChatErrItem {
+	public partial VmChatErrItem() {
+		Kind = EChatItemKind.Error;
+	}
+}
+
+public partial class VmChatInfoItem {
+	public partial VmChatInfoItem() {
+		Kind = EChatItemKind.Info;
+	}
+}
+
+public partial class VmChatTodoItem {
+	public partial str Mark {
+		get {
+			return Done ? "✓" : "○";
+		}
+	}
+
+	public partial IBrush MarkBrush {
+		get {
+			return Done ? ChatStyles.StateOk : AppTheme.TextMuted;
+		}
 	}
 }

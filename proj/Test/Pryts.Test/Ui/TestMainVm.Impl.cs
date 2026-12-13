@@ -16,7 +16,8 @@ public partial class TestUi {
 		this.AddTestCase(nameof(MainVm_NotReady_ShowsNotReady), MainVm_NotReady_ShowsNotReady!);
 		this.AddTestCase(nameof(MainVm_TogglePerm_UpdatesText), MainVm_TogglePerm_UpdatesText!);
 		this.AddTestCase(nameof(SessionList_SelectSilently_DoesNotOpen), SessionList_SelectSilently_DoesNotOpen!);
-		this.AddTestCase(nameof(MainVm_Load_ReadsLatestTodo), MainVm_Load_ReadsLatestTodo!);
+		this.AddTestCase(nameof(MainVm_OnSessionSwitched_UpdatesSelection), MainVm_OnSessionSwitched_UpdatesSelection!);
+		this.AddTestCase(nameof(SessionList_SelectById_ReloadsWhenMissing), SessionList_SelectById_ReloadsWhenMissing!);
 	}
 
 	public partial async Task<nil> MainVm_Load_PopulatesAndSelectsFirst(obj? O) {
@@ -90,24 +91,44 @@ public partial class TestUi {
 		return Task.FromResult<nil>(NIL);
 	}
 
-	public partial async Task<nil> MainVm_Load_ReadsLatestTodo(obj? O) {
+	public partial async Task<nil> MainVm_OnSessionSwitched_UpdatesSelection(obj? O) {
 		var T = Assert.IsTrue;
 		var Store = new FakeSessionStore();
 		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp" });
-		var V1 = SessEvMk.Mk(ESessEvType.Todo);
-		V1.TodoJson = "[]";
-		V1.Text = "old todo";
-		await Store.Append("s1", V1, CancellationToken.None);
-		var V2 = SessEvMk.Mk(ESessEvType.Todo);
-		V2.TodoJson = "[{\"text\":\"a\",\"done\":false}]";
-		V2.Text = "new todo";
-		await Store.Append("s1", V2, CancellationToken.None);
-
+		Store.Metas.Add(new SessMeta { Id = "s2", Cwd = "/tmp" });
 		var Vm = VmMain.Mk(Store, new FakeAgentSvc(Store));
 		await Vm.Load(CancellationToken.None);
 
-		T(Vm.TodoText == "new todo", $"應取最後一條 Todo 摘要，實際：{Vm.TodoText}");
+		str? Activated = null;
+		var Changed = false;
+		Vm.SessionActivated = Id => Activated = Id;
+		Vm.SessionsChanged = () => Changed = true;
+
+		Vm.OnSessionSwitched("s2");
+
+		T(Vm.SelectedSession?.Id == "s2", $"應選中 s2，實際 {Vm.SelectedSession?.Id}");
+		T(Changed, "應通知清單同步");
+		T(Activated is null, "對話區已經切過去了，不該再回呼開啟");
 		return NIL;
+	}
+
+	public partial Task<nil> SessionList_SelectById_ReloadsWhenMissing(obj? O) {
+		var T = Assert.IsTrue;
+		var Vm = VmSessionList.Mk();
+		Vm.Sessions.Add(new SessMeta { Id = "s1" });
+		var Opened = 0;
+		var Reloaded = false;
+		Vm.OnOpen = _ => Opened++;
+		Vm.ReloadRequested = () => Reloaded = true;
+
+		Vm.SelectById("s1");
+		T(Vm.Selected?.Id == "s1", "應選中 s1");
+		T(Opened == 0, "程式化選中不該回呼");
+		T(!Reloaded, "找到時不該重載");
+
+		Vm.SelectById("missing");
+		T(Reloaded, "找不到時應要求重載");
+		return Task.FromResult<nil>(NIL);
 	}
 
 	public partial Task<nil> SessionList_SelectSilently_DoesNotOpen(obj? O) {

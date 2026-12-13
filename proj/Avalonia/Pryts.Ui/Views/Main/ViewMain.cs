@@ -24,8 +24,7 @@ using Tsinswreng.CsCore;
 *與對話區的接縫*：`ViewChat` 只暴露 `Vm.OpenSession(str)`，本視圖在選中會話時呼叫它，
 不碰對話區內部的任何控件。
 
-*待辦*：底部狀態列左側有一個只讀的待辦摘要，內容由 `VmMain` 從會話日誌的最後一條
-`Todo` 事件讀出；本視圖不做任何編輯，編輯仍由 `todo_write` 工具負責。
+*待辦*：待辦只在對話區的可折疊面板顯示；主窗體不再重複一份摘要。
 """)]
 public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("唯一的無參構造器。")]
@@ -54,9 +53,6 @@ public partial class ViewMain : AppViewBase<VmMain> {
 
 	[Doc("底部狀態列文字。")]
 	public TextBlock? _TxtStatus;
-
-	[Doc("底部待辦摘要（只讀）；綁定 `VmMain.TodoText`。")]
-	public TextBlock? _TxtTodo;
 
 	[Doc("建立頂欄。")]
 	public partial Control MkTopBar(VmMain Vm);

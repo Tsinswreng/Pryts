@@ -6,7 +6,7 @@ using System.Text;
 
 public partial class SvcWebFetch{
 	[Doc("請求帶的 Accept; 明確說出只收文字, 讓伺服器不必回二進位。")]
-	private const str AcceptHeader = "text/html, application/xhtml+xml, text/plain;q=0.9, */*;q=0.1";
+	private const str AcceptHeader = "text/*, application/xhtml+xml, application/json, application/xml, */*;q=0.5";
 
 	public partial SvcWebFetch(){
 		// 自動重定向關掉: 最終位址與跳數由本類掌握。
@@ -84,7 +84,7 @@ public partial class SvcWebFetch{
 				if(!IsTextMediaType(MediaType)){
 					return MkErr(
 						EWebErr.NotText
-						,$"Unsupported content type `{MediaType}` from {Cur}; only text/html and text/plain are accepted."
+						,$"Unsupported content type `{MediaType}` from {Cur}; accepted types are text/*, application/json, application/xml and application/xhtml+xml."
 					);
 				}
 				var Charset = Resp.Content.Headers.ContentType?.CharSet;
@@ -137,8 +137,18 @@ public partial class SvcWebFetch{
 	}
 
 	private static partial bool IsTextMediaType(str MediaType){
-		return str.Equals(MediaType, "text/html", StringComparison.OrdinalIgnoreCase)
-			|| str.Equals(MediaType, "text/plain", StringComparison.OrdinalIgnoreCase);
+		// 缺 Content-Type 一律拒絕: 沒有型別就無法判斷是不是文字, 讀成亂碼比報錯更糟。
+		if(str.IsNullOrWhiteSpace(MediaType)){
+			return false;
+		}
+		// 1: 所有 text/* 都是文字。
+		if(MediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)){
+			return true;
+		}
+		// 2: 模型常讀的結構化文字。
+		return str.Equals(MediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+			|| str.Equals(MediaType, "application/xml", StringComparison.OrdinalIgnoreCase)
+			|| str.Equals(MediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
 	}
 
 	private static partial Encoding MkEncoding(str? Charset){

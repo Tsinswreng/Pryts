@@ -21,4 +21,19 @@ public static partial class ToolPath {
 	#Rtn[是否解析成功。]
 	""")]
 	public static partial bool TryResolve(str Path, str Cwd, out str Full, out str? Err);
+
+	[Doc($$"""
+	把路徑解析成絕對路徑，並限制在會話工作目錄內。
+
+	*為何要圍籬*：檔案工具是模型能主動要求讀寫的入口；若允許絕對路徑，
+	一個被提示詞誤導的模型就能改到工作目錄以外。這裡做的是前綴圍籬，
+	不是完整的沙箱（符號連結仍可能指向外面）。
+
+	#Prm[{{nameof(Path)}}][原始路徑；可為相對或絕對。]
+	#Prm[{{nameof(Cwd)}}][會話工作目錄的絕對路徑。]
+	#Prm[{{nameof(Full)}}][解析後的絕對路徑；越界或失敗時為空串。]
+	#Prm[{{nameof(Err)}}][失敗原因；成功時為 null。]
+	#Rtn[是否解析成功且在目錄內。]
+	""")]
+	public static partial bool TryResolveInCwd(str Path, str Cwd, out str Full, out str? Err);
 }

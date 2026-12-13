@@ -33,6 +33,9 @@ public partial class ViewSettings : AppViewBase<VmSettings> {
 	[Doc("只讀權限模式勾選框。")]
 	public CheckBox? _ChkReadOnly;
 
+	[Doc("MCP 伺服器名稱清單（只讀）。")]
+	public TextBlock? _TxtMcpServers;
+
 	[Doc("底部狀態文字。")]
 	public TextBlock? _TxtStatus;
 

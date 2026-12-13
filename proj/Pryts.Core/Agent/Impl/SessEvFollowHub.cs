@@ -21,7 +21,13 @@ public class SessEvFollowHub {
 	[Doc("每個會話的訂閱者清單；讀多寫少，用併發字典＋鎖保護清單本身。")]
 	readonly ConcurrentDictionary<str, List<Channel<SessEv>>> _Subs = new();
 
-	[Doc("為某個會話新增一個訂閱者；呼叫方負責在結束時 {nameof(Unsubscribe)}。")]
+	[Doc($$"""
+	為某個會話新增一個訂閱者；呼叫方負責在結束時 {{nameof(Unsubscribe)}}。
+
+	*為何要重試*: {{nameof(Unsubscribe)}} 會在清單變空時把整個字典項移除；
+	若這裡「拿到清單 → 對方移除 → 我們才加進去」，新訂閱者就掛在一份已經不在字典裡的清單上，
+	永遠收不到事件。故加入後再確認清單仍是字典裡那一份，不是就退回去重來。
+	""")]
 	public ChannelReader<SessEv> Subscribe(str SessId, out Channel<SessEv> Ch) {
 		var NewCh = System.Threading.Channels.Channel.CreateUnbounded<SessEv>(
 			new UnboundedChannelOptions {
@@ -30,21 +36,43 @@ public class SessEvFollowHub {
 				SingleWriter = false,
 			}
 		);
-		var List = _Subs.GetOrAdd(SessId, _ => []);
-		lock (List) {
-			List.Add(NewCh);
+		while (true) {
+			var List = _Subs.GetOrAdd(SessId, _ => []);
+			lock (List) {
+				List.Add(NewCh);
+			}
+			// 1: 字典裡還是同一份清單才算掛上；否則撤回並重試。
+			if (_Subs.TryGetValue(SessId, out var Cur) && ReferenceEquals(Cur, List)) {
+				break;
+			}
+			lock (List) {
+				List.Remove(NewCh);
+			}
 		}
 		Ch = NewCh;
 		return NewCh.Reader;
 	}
 
-	[Doc("移除訂閱者；重複移除是空操作，故 Follow 的 finally 不必自己判重。")]
+	[Doc($$"""
+	移除訂閱者；重複移除是空操作，故 {{nameof(IAgentSvc.Follow)}} 的 finally 不必自己判重。
+
+	*為何要在清單變空時移除字典項*: 否則每個跟隨過的會話都留下一份空清單，
+	長時間執行的行程會累積出「只增不減」的字典項(每個會話一條)。
+	*如何避免與 {{nameof(Subscribe)}} 競態*: 只移除「值仍是剛剛鎖住的那一份」的項，
+	且只在鎖內確認清單為空；新訂閱者由 {{nameof(Subscribe)}} 的重試邏輯兜住。
+	""")]
 	public void Unsubscribe(str SessId, Channel<SessEv> Ch) {
 		if (!_Subs.TryGetValue(SessId, out var List)) {
 			return;
 		}
+		var Empty = false;
 		lock (List) {
 			List.Remove(Ch);
+			Empty = List.Count == 0;
+		}
+		// 1: 只有「這個會話的清單」確實空了才移除，且只移除這一份值。
+		if (Empty) {
+			_Subs.TryRemove(new KeyValuePair<str, List<Channel<SessEv>>>(SessId, List));
 		}
 		Ch.Writer.TryComplete();
 	}

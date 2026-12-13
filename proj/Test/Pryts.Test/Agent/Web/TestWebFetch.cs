@@ -22,8 +22,14 @@ public partial class TestWebTools{
 	[Doc("非 2xx 要以 HttpStatus 失敗。")]
 	public partial Task<nil> Fetch_Non2xx_HttpStatus(obj? O);
 
-	[Doc("非 text/html／text/plain 要以 NotText 失敗。")]
+	[Doc("二進位型別(例如 image/png)要以 NotText 失敗。")]
 	public partial Task<nil> Fetch_NonText_NotText(obj? O);
+
+	[Doc("`application/json` 屬於允許的型別, 且不得被當成 HTML 解析。")]
+	public partial Task<nil> Fetch_Json_Allowed_RawText(obj? O);
+
+	[Doc("缺 Content-Type 時仍以 NotText 失敗。")]
+	public partial Task<nil> Fetch_MissingContentType_NotText(obj? O);
 
 	[Doc("超過位元組上限要以 TooLarge 失敗, 且不把整份內容讀完。")]
 	public partial Task<nil> Fetch_TooLarge_TooLarge(obj? O);

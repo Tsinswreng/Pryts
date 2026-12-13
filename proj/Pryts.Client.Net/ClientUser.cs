@@ -12,7 +12,6 @@ using Pryts.Core.Infra;
 using Pryts.Core.Infra.Json;
 using Pryts.Core.Infra.Url;
 using Pryts.Core.Domains.User.Dto;
-using Pryts.Core.Domains.User.Dto;
 using Pryts.Core.Domains.User.Svc;
 
 [Doc($$"""

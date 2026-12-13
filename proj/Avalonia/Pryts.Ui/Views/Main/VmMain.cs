@@ -90,12 +90,6 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 		? Todo.I18n("權限：只讀")
 		: Todo.I18n("權限：完全");
 
-	[Doc("當前會話最新的待辦摘要；沒有待辦時為空串。")]
-	public str TodoText {
-		get;
-		set { SetProperty(ref field, value); }
-	} = "";
-
 	[Doc("狀態列文字。")]
 	public str StatusText {
 		get;
@@ -113,6 +107,9 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 
 	[Doc("選中會話時的通知；參數是會話 id，由 `ViewMain` 接到對話區。")]
 	public Action<str>? SessionActivated {get;set;}
+
+	[Doc("等待清單重讀後要選中的會話 id；沒有時為空串。")]
+	str _PendingSelectId = "";
 
 	[Doc("重新載入會話清單（供按鈕事件調用的同步入口）。")]
 	public partial void Reload();
@@ -132,8 +129,8 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("從存儲載入會話清單。")]
 	public partial Task<nil> Load(CT Ct);
 
-	[Doc("讀取指定會話最新一條 Todo 事件的摘要，供主窗體底部顯示。")]
-	public partial Task<nil> LoadTodoAsync(str SessId, CT Ct);
+	[Doc("對話區切到新會話（重新生成／fork）時同步選中項；不在清單裡就重讀一次。")]
+	public partial void OnSessionSwitched(str SessId);
 
 	[Doc("新建會話的異步實現。")]
 	public partial Task<nil> NewSessionAsync(CT Ct);
@@ -149,6 +146,9 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 
 	[Doc("會話的顯示名；沒有標題時用 id。")]
 	private static partial str TitleOf(SessMeta Meta);
+
+	[Doc("清單重讀後，若有等待中的會話 id 就選中它；回傳是否套用了。")]
+	private partial bool TryApplyPendingSelection();
 
 	[Doc("錯誤出口：寫進狀態列，不讓例外逃出 UI 回調。")]
 	protected override partial void HandleErr(Exception Ex);

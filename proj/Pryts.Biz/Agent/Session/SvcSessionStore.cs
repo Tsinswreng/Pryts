@@ -173,20 +173,64 @@ public class SvcSessionStore : ISessionStore {
 		}
 	}
 
+	[Doc($$"""
+	追加一條事件，並按活動語義刷新會話的活動時刻。
+
+	*為何不是每條事件都重寫 meta*: 一次追加本來就是「寫日誌 + 讀 meta + 寫 meta」三次 IO;
+	串流期的事件(每個助手訊息、每次用量、每個工具調用與結果)都重寫一次,
+	等於把「寫日誌」的成本放大三倍, 而列表排序完全看不出差別。
+
+	*更新策略*:
+	1. 生命週期事件({{nameof(ESessEvType.TurnStart)}}／{{nameof(ESessEvType.UserMsg)}}／{{nameof(ESessEvType.TurnEnd)}})
+	   立即刷新: 一輪的開始、用戶開口、一輪結束都是使用者能感知的「活動」。
+	2. 其餘事件最多每 {{nameof(MinUpdatedAtIntervalMs)}} 毫秒刷新一次:
+	   同一輪內的批量事件不再逐條寫 meta, 但長會話仍會週期性反映活動。
+
+	#Prm[SessId][會話 id]
+	#Prm[Ev][要追加的事件]
+	#Throw[ArgumentException][會話 id 不合法時; 那是呼叫方的錯]
+	""")]
 	public async Task Append(str SessId, SessEv Ev, CT Ct) {
 		await WriteLock.WaitAsync(Ct);
 		try {
+			// 1: 先落地事件; 日誌是唯一真相, 即使後面的 meta 更新失敗也不能丟事件。
 			await AppendLineUnlocked(SessId, Ev, Ct);
-			// 每次追加都刷新活動時刻：列表的「最近活動」正是靠它排序。
+
+			// 2: 只有該刷新時才做「讀 meta → 改時間 → 原子換名」這一組寫入。
 			var Meta = await ReadMeta(SessId, Ct);
-			if (Meta is not null) {
-				Meta.UpdatedAt = (i64)UnixMs.Now();
-				await WriteMetaUnlocked(Meta, Ct);
+			if (Meta is null) {
+				return;
 			}
+			var Now = (i64)UnixMs.Now();
+			if (!ShouldRefreshUpdatedAt(Ev, Meta.UpdatedAt, Now)) {
+				return;
+			}
+			Meta.UpdatedAt = Now;
+			await WriteMetaUnlocked(Meta, Ct);
 		}
 		finally {
 			WriteLock.Release();
 		}
+	}
+
+	[Doc("活動時刻的刷新間隔下限(毫秒); 列表精確到秒已足夠, 再小就等於每條事件都重寫。")]
+	public const i64 MinUpdatedAtIntervalMs = 1_000;
+
+	[Doc($$"""
+	判斷這次追加要不要刷新 {{nameof(SessMeta.UpdatedAt)}}。
+
+	#Prm[Ev][剛追加的事件]
+	#Prm[PrevUpdatedAt][目前的活動時刻, Unix 毫秒]
+	#Prm[Now][現在, Unix 毫秒]
+	#Rtn[要刷新為真]
+	""")]
+	static bool ShouldRefreshUpdatedAt(SessEv Ev, i64 PrevUpdatedAt, i64 Now) {
+		// 1: 生命週期事件一定刷新, 列表的「最近活動」因此不會落後一次真實的開輪／收輪。
+		if (Ev.Type is ESessEvType.TurnStart or ESessEvType.UserMsg or ESessEvType.TurnEnd) {
+			return true;
+		}
+		// 2: 其餘事件按間隔節流; 時鐘回撥時差距會是負數, 也視為「可以刷新」。
+		return Now - PrevUpdatedAt >= MinUpdatedAtIntervalMs;
 	}
 
 	public async IAsyncEnumerable<SessEv> Read(

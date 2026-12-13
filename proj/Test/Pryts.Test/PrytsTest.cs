@@ -7,6 +7,7 @@ using Pryts.Test.Agent.Web;
 using Pryts.Test.Agent.Mcp;
 using Pryts.Test.Agent.Engine;
 using Pryts.Test.Agent.Acp;
+using Pryts.Test.Server;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test;
@@ -55,6 +56,7 @@ public class PrytsTester : Tester{
 		this.AddTester<TestVmChat>();
 		this.AddTester<TestWebTools>();
 		this.AddTester<TestMcpTools>();
+		this.AddTester<TestHeadless>();
 		// 循環與會話引擎的用例；每個用例自建臨時目錄與假模型，不共用狀態。
 		this.AddTester<TestAgentEngine>();
 		// ACP 協議端：編解碼、行讀取、事件投影與整條連線的端到端用例。

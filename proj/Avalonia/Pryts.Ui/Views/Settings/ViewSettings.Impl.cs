@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
+using Avalonia.Media;
 using Pryts.Ui.Infra;
 using Tsinswreng.Avln.Grid;
 
@@ -68,6 +69,26 @@ public partial class ViewSettings {
 		_ChkReadOnly = ChkReadOnly;
 		ChkReadOnly.IsChecked(Vm, x => x.IsReadOnly, BindingMode.TwoWay);
 		Form.Children.Add(ChkReadOnly);
+
+		// MCP 伺服器：只讀顯示，避免設定頁與 MCP 啟動接線各改一份設定。
+		var McpLabel = new TextBlock {
+			Text = Todo.I18n("MCP 伺服器（只讀）"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+		};
+		var McpText = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextPrimary,
+			TextWrapping = TextWrapping.Wrap,
+		};
+		_TxtMcpServers = McpText;
+		McpText.Text(Vm, x => x.McpServersText);
+		Form.Children.Add(McpLabel);
+		Form.Children.Add(new Border {
+			Background = AppTheme.InputBg,
+			Padding = new Thickness(8, 6),
+			Child = McpText,
+		});
 
 		var Scroll = new ScrollViewer {
 			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,

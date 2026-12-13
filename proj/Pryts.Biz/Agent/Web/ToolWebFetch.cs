@@ -26,7 +26,7 @@ public partial class ToolWebFetch : ITool{
 	public ToolDef Def {get;} = new(){
 		Name = WebToolNames.Fetch,
 		Description = """
-			Fetch a web page and return its readable text. Only absolute http/https URLs are accepted; redirects are followed (at most 10) and the final URL is reported. Only `text/html` and `text/plain` responses are accepted; binary content, non-2xx statuses, DNS failures, timeouts and responses larger than 2 MiB are reported as errors. The output starts with `[url]`, `[status]` and `[content-type]` lines, then a blank line, then the page text. In HTML, `<script>`/`<style>` are dropped, block elements become paragraphs, and links are expanded as `text (URL)`. Output text is capped at 200,000 characters. Allowed in read-only permission mode.
+			Fetch a web page and return its readable text. Only absolute http/https URLs are accepted; redirects are followed (at most 10) and the final URL is reported. Accepted content types are `text/*`, `application/json`, `application/xml` and `application/xhtml+xml`; a missing Content-Type, binary content, non-2xx statuses, DNS failures, timeouts and responses larger than 2 MiB are reported as errors. HTML is converted to readable text; other types are returned verbatim. The output starts with `[url]`, `[status]` and `[content-type]` lines, then a blank line, then the page text. In HTML, `<script>`/`<style>` are dropped, block elements become paragraphs, and links are expanded as `text (URL)`. Output text is capped at 200,000 characters. Allowed in read-only permission mode.
 			""",
 		ParamsSchemaJson = """
 			{

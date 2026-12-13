@@ -18,10 +18,24 @@ public static partial class SvcStopReason {
 	[Doc("達到 MaxSteps 保護上限。")]
 	public static partial str MaxSteps {get; }
 
+	[Doc("達到模型的輸出 token 上限; 供應商的 `length`／`max_tokens` 都映射到這裡。")]
+	public static partial str MaxTokens {get; }
+
+	[Doc("模型或供應商的安全策略拒絕繼續; 供應商的 `content_filter` 映射到這裡。")]
+	public static partial str Refusal {get; }
+
 	[Doc("請求或工具鏈路出現錯誤。")]
 	public static partial str Error {get; }
 
-	[Doc("供應商給的停止原因(例如 length／content_filter)映射到本專案的值。")]
+	[Doc($$"""
+	供應商給的停止原因(例如 length／content_filter)映射到本專案的值。
+
+	*認得出就保留語義*: 自然結束、取消、輸出上限、內容被拒四類各自有對應值,
+	其餘未知原因才退回 {{nameof(EndTurn)}}——寧可少一個陌生值, 也不要把整輪誤判成錯誤。
+
+	#Prm[ProviderReason][供應商的原始停止原因; null／空字串代表沒給]
+	#Rtn[本專案的停止原因]
+	""")]
 	public static partial str MapFromProvider(str? ProviderReason);
 
 	[Doc("是否是本專案定義的停止原因之一。")]

@@ -45,7 +45,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	public IAgentSvc? Agent { get; set; }
 
 	[Doc("服務是否就緒。")]
-	public bool IsReady => Agent is not null;
+	public partial bool IsReady { get; }
 
 	[Doc("消息流。用戶、助手、工具、錯誤、提示都依發生順序放在這裡。")]
 	public ObservableCollection<VmChatItem> Items { get; } = [];
@@ -83,7 +83,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	} = "";
 
 	[Doc("是否有用量可顯示。")]
-	public bool HasUsage => !str.IsNullOrWhiteSpace(UsageText);
+	public partial bool HasUsage { get; }
 
 	[Doc("是否有一輪正在跑。")]
 	public bool IsRunning {
@@ -98,14 +98,13 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	}
 
 	[Doc("是否可以發送：不在執行中，且輸入框或待送圖片至少有一項。")]
-	public bool CanSend => !IsRunning
-		&& (!str.IsNullOrWhiteSpace(InputText) || PendingImages.Count > 0);
+	public partial bool CanSend { get; }
 
 	[Doc("是否可以停止：只有執行中才能按。")]
-	public bool CanStop => IsRunning;
+	public partial bool CanStop { get; }
 
 	[Doc("是否可以重新生成：不在執行中，且之前送出過用戶訊息。")]
-	public bool CanRegenerate => !IsRunning && !str.IsNullOrWhiteSpace(LastUserText);
+	public partial bool CanRegenerate { get; }
 
 	[Doc("最後一條用戶訊息；重新生成與狀態顯示都用它。")]
 	public str LastUserText {
@@ -121,7 +120,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	public ObservableCollection<VmChatTodoItem> Todos { get; } = [];
 
 	[Doc("是否有待辦可顯示。")]
-	public bool HasTodos => Todos.Count > 0;
+	public partial bool HasTodos { get; }
 
 	[Doc("待辦區是否展開；預設展開，讓模型剛寫的清單立刻看得到。")]
 	public bool TodoExpanded {
@@ -130,23 +129,16 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	} = true;
 
 	[Doc("待辦區的標題，例如「待辦 1/3」。")]
-	public str TodoTitle {
-		get {
-			var DoneCount = Todos.Count(x => x.Done);
-			return Todo.I18n($"待辦 {DoneCount}/{Todos.Count}");
-		}
-	}
+	public partial str TodoTitle { get; }
 
 	[Doc("待送出的圖片；送出後清空。")]
 	public IList<ImgIn> PendingImages { get; } = [];
 
 	[Doc("是否有待送圖片。")]
-	public bool HasImages => PendingImages.Count > 0;
+	public partial bool HasImages { get; }
 
 	[Doc("待送圖片的說明文字。")]
-	public str ImageSummary => PendingImages.Count == 0
-		? ""
-		: Todo.I18n($"已附加 {PendingImages.Count} 張圖片");
+	public partial str ImageSummary { get; }
 
 	[Doc($$"""
 	把一段動作排到 UI 線程。

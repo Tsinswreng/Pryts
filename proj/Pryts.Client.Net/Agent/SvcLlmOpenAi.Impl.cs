@@ -11,12 +11,15 @@ using Tsinswreng.CsCfg;
 public partial class SvcLlmOpenAi{
 	public partial SvcLlmOpenAi(ICfgReader Cfg){
 		this.Cfg = Cfg;
-		Http = new HttpClient();
+		// 逾時只由 Stream 的空閒超時(OptLlmOpenAi.IdleTimeout)管。
+		// HttpClient 的預設 100 秒在串流下只約束「響應頭」, 留著會讓
+		// 「長回覆」與「真的卡住」兩種情形混在一起; 故明確關掉, 讓逾時只有一個出處。
+		Http = new HttpClient{ Timeout = Timeout.InfiniteTimeSpan };
 	}
 
 	public partial SvcLlmOpenAi(ICfgReader Cfg, HttpMessageHandler Handler){
 		this.Cfg = Cfg;
-		Http = new HttpClient(Handler);
+		Http = new HttpClient(Handler){ Timeout = Timeout.InfiniteTimeSpan };
 	}
 
 	public partial async IAsyncEnumerable<LlmChunk> Stream(LlmReq Req, [EnumeratorCancellation] CT Ct){

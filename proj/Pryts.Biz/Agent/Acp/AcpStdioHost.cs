@@ -4,7 +4,7 @@ using Pryts.Core.Agent;
 using Pryts.Core.Session;
 using Tsinswreng.CsCore;
 
-[Doc("""
+[Doc($$"""
 ACP over stdio 的宿主: 把一條 stdin／stdout 變成一條 ACP 連線。
 
 *它只做三件事*: 把日誌趕去 stderr、建一個 {{nameof(AcpServer)}}、跑到連線結束。
@@ -14,9 +14,13 @@ ACP over stdio 的宿主: 把一條 stdin／stdout 變成一條 ACP 連線。
 *stdout 純淨是這裡的責任*: 建立時就把全域日誌的內層實現換成只寫 stderr 的那一個,
 不論呼叫方先前有沒有設定過主控台日誌。協議訊息是 stdout 上唯一的東西,
 否則客戶端會把日誌行當成 JSON-RPC 訊息, 整條連線當場廢掉。
+
+*注意*: 宿主若在呼叫 {{nameof(Run)}} 之前已經設過 {{nameof(Pryts.Core.AppLog)}} 的內層日誌,
+呼叫之後會被換掉; 要自訂日誌就在 `Run` 返回之後再設, 或直接自己建
+{{nameof(AcpServer)}}(本類只是預設的宿主膠水)。
 """)]
 public static partial class AcpStdioHost {
-	[Doc("""
+	[Doc($$"""
 	跑一次 ACP stdio 連線。
 
 	*回傳即結束*: EOF(客戶端關閉輸入)或 {{nameof(Ct)}} 取消時返回;

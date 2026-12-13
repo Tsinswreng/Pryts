@@ -41,6 +41,9 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("選中會話時的回呼；由主窗體設定，參數是選中的會話。")]
 	public Action<SessMeta>? OnOpen {get;set;}
 
+	[Doc("清單需要重新載入時的回呼；由主窗體接到 `VmMain.Reload`。")]
+	public Action? ReloadRequested {get;set;}
+
 	[Doc("清單上方的說明文字，例如「共 N 個會話」。")]
 	public str StatusText {
 		get;
@@ -55,4 +58,12 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	#Prm[{{nameof(SessId)}}][會話 id；不在清單裡時不動。]
 	""")]
 	public partial void SelectSilently(str SessId);
+
+	[Doc($$"""
+	按 id 選中會話；找不到時要求主窗體重新載入清單。
+	*為何要重新載入*: 重新生成／fork 可能切到一個尚未出現在清單裡的新會話，
+	只改選中項會落空。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	""")]
+	public partial void SelectById(str SessId);
 }

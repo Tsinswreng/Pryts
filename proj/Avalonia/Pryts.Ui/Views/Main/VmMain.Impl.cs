@@ -57,6 +57,24 @@ public partial class VmMain {
 		StatusText = PermText;
 	}
 
+	[Doc("清單重讀後，若有等待中的會話 id 就選中它；找不到就丟棄。回傳是否套用了。")]
+	private partial bool TryApplyPendingSelection() {
+		if (str.IsNullOrWhiteSpace(_PendingSelectId)) {
+			return false;
+		}
+
+		var Meta = Sessions.FirstOrDefault(One => One.Id == _PendingSelectId);
+		_PendingSelectId = "";
+		if (Meta is null) {
+			return false;
+		}
+		SelectedSession = Meta;
+		Cwd = str.IsNullOrWhiteSpace(Meta.Cwd) ? Cwd : Meta.Cwd;
+		StatusText = Todo.I18n($"當前會話：{TitleOf(Meta)}");
+		SessionsChanged?.Invoke();
+		return true;
+	}
+
 	public partial void RefreshCfg() {
 		LoadCfg();
 		StatusText = IsReady
@@ -69,9 +87,6 @@ public partial class VmMain {
 		Cwd = str.IsNullOrWhiteSpace(Meta.Cwd) ? Cwd : Meta.Cwd;
 		StatusText = Todo.I18n($"當前會話：{TitleOf(Meta)}");
 		SessionActivated?.Invoke(Meta.Id);
-
-		// 選中會話時順便刷新待辦摘要。這裡是同步命令，故用 Fire 啟動非同步讀取。
-		Fire(LoadTodoAsync(Meta.Id, default));
 	}
 
 	public partial async Task<nil> Load(CT Ct) {
@@ -98,15 +113,18 @@ public partial class VmMain {
 				: Sessions.FirstOrDefault(One => One.Id == SelectedSession.Id);
 			if (Current is not null) {
 				StatusText = Todo.I18n($"已載入 {Sessions.Count} 個會話");
-				await LoadTodoAsync(Current.Id, Ct);
+				TryApplyPendingSelection();
+				return NIL;
+			}
+
+			// 有待選中的新會話時先套用它，避免先自動選第一個、再被覆蓋。
+			if (TryApplyPendingSelection()) {
 				return NIL;
 			}
 			if (Sessions.Count > 0) {
 				ActivateSession(Sessions[0]);
-				await LoadTodoAsync(Sessions[0].Id, Ct);
 			} else {
 				SelectedSession = null;
-				TodoText = "";
 				StatusText = Todo.I18n("尚無會話");
 			}
 			return NIL;
@@ -116,26 +134,25 @@ public partial class VmMain {
 		}
 	}
 
-	public partial async Task<nil> LoadTodoAsync(str SessId, CT Ct) {
-		if (Store is null || str.IsNullOrWhiteSpace(SessId)) {
-			TodoText = "";
-			return NIL;
+	public partial void OnSessionSwitched(str SessId) {
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			return;
 		}
 
-		try {
-			// 待辦事件只追加；最後一條的 Text 就是當前清單摘要。
-			var Last = "";
-			await foreach (var Ev in Store.Read(SessId, Ct)) {
-				if (Ev.Type == ESessEvType.Todo && !str.IsNullOrWhiteSpace(Ev.Text)) {
-					Last = Ev.Text!;
-				}
-			}
-			TodoText = Last;
-		} catch (Exception ex) when (ex is not OperationCanceledException) {
-			// 讀日誌失敗不該讓整個主窗體報錯；清空摘要，狀態列仍可用。
-			TodoText = "";
+		// 1: 已在清單裡：只換選中項，不觸發 `SessionActivated`（對話區已經切過去了，
+		//    再呼叫一次會變成兩邊互相打開）。
+		var Meta = Sessions.FirstOrDefault(One => One.Id == SessId);
+		if (Meta is not null) {
+			SelectedSession = Meta;
+			Cwd = str.IsNullOrWhiteSpace(Meta.Cwd) ? Cwd : Meta.Cwd;
+			StatusText = Todo.I18n($"當前會話：{TitleOf(Meta)}");
+			SessionsChanged?.Invoke();
+			return;
 		}
-		return NIL;
+
+		// 2: 新會話還沒進清單（fork／重新生成剛建立）：記下 id，重讀後再選。
+		_PendingSelectId = SessId;
+		Reload();
 	}
 
 	public partial async Task<nil> NewSessionAsync(CT Ct) {

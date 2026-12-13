@@ -9,6 +9,8 @@ public static partial class DiMcp{
 		z.AddSingleton<IMcpCfgSrc>(Cfg);
 		z.AddSingleton<OptMcp>();
 		z.AddSingleton<SvcMcpHost>();
+		// 宿主(入口)只認接口; 與具體型別指向同一個實例, 否則兩邊各拿一個 host。
+		z.AddSingleton<IMcpHost>(Sp => Sp.GetRequiredService<SvcMcpHost>());
 		return z;
 	}
 }

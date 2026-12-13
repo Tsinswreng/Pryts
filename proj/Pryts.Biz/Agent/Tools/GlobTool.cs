@@ -26,7 +26,7 @@ public partial class GlobTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Glob,
 		Description = """
-			Find files (not directories) under `path` whose relative path matches a glob `pattern`. Syntax: `*` matches within one path segment, `?` matches one character, `**` matches any number of segments, and `[...]` is a character class (`!` negates). A pattern without `/` matches the file name at any depth (so `*.cs` searches the whole tree); a pattern with `/` is anchored at `path` (so `src/*.cs` is one level deep, `src/**/*.cs` is recursive). The directories `bin`, `obj` and `.git` are always skipped. Results are sorted by relative path and capped at 200 by default (hard cap 2000); a trailing `[truncated: ...]` line reports when the cap was hit. Relative `path` resolves against the session working directory. Returns nothing (not an error) when no file matches.
+			Find files (not directories) under `path` whose relative path matches a glob `pattern`. Syntax: `*` matches within one path segment, `?` matches one character, `**` matches any number of segments, and `[...]` is a character class (`!` negates). A pattern without `/` matches the file name at any depth (so `*.cs` searches the whole tree); a pattern with `/` is anchored at `path` (so `src/*.cs` is one level deep, `src/**/*.cs` is recursive). The directories `bin`, `obj` and `.git` are always skipped. Results are sorted by relative path and capped at 200 by default (hard cap 2000); a trailing `[truncated: ...]` line reports when the cap was hit. Relative `path` resolves against the session working directory; paths outside it are rejected. Returns nothing (not an error) when no file matches.
 			""",
 		ParamsSchemaJson = """
 			{

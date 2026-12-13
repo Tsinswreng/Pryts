@@ -12,7 +12,7 @@ using Tsinswreng.CsCore;
 *生命週期*: {{nameof(LoadAsync)}} 之後子進程一直活著; 宿主退出時呼叫
 {{nameof(DisposeAsync)}} 一次收掉全部子進程(含孫進程)。
 """)]
-public partial class SvcMcpHost : IAsyncDisposable{
+public partial class SvcMcpHost : IMcpHost, IAsyncDisposable{
 	[Doc("伺服器清單的來源; 由宿主提供。")]
 	public IMcpCfgSrc CfgSrc {get;set;}
 

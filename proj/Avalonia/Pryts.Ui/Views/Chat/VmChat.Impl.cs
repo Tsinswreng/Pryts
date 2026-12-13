@@ -40,6 +40,64 @@ public partial class VmChat {
 		return Vm;
 	}
 
+	public partial bool IsReady {
+		get {
+			return Agent is not null;
+		}
+	}
+
+	public partial bool HasUsage {
+		get {
+			return !str.IsNullOrWhiteSpace(UsageText);
+		}
+	}
+
+	public partial bool CanSend {
+		get {
+			return !IsRunning
+				&& (!str.IsNullOrWhiteSpace(InputText) || PendingImages.Count > 0);
+		}
+	}
+
+	public partial bool CanStop {
+		get {
+			return IsRunning;
+		}
+	}
+
+	public partial bool CanRegenerate {
+		get {
+			return !IsRunning && !str.IsNullOrWhiteSpace(LastUserText);
+		}
+	}
+
+	public partial bool HasTodos {
+		get {
+			return Todos.Count > 0;
+		}
+	}
+
+	public partial str TodoTitle {
+		get {
+			var DoneCount = Todos.Count(x => x.Done);
+			return Todo.I18n($"待辦 {DoneCount}/{Todos.Count}");
+		}
+	}
+
+	public partial bool HasImages {
+		get {
+			return PendingImages.Count > 0;
+		}
+	}
+
+	public partial str ImageSummary {
+		get {
+			return PendingImages.Count == 0
+				? ""
+				: Todo.I18n($"已附加 {PendingImages.Count} 張圖片");
+		}
+	}
+
 	public partial void OpenSession(str SessId) {
 		if (str.IsNullOrWhiteSpace(SessId)) {
 			return;

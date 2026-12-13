@@ -57,7 +57,7 @@ public partial class GrepTool {
 		}
 
 		// 3: 解析搜尋範圍。`path` 可以是檔案或目錄。
-		if (!ToolPath.TryResolve(RawPath ?? ".", Ctx.Cwd, out var Base, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath ?? ".", Ctx.Cwd, out var Base, out var PErr)) {
 			return ToolOuts.Err(PErr!);
 		}
 		var IsSingleFile = File.Exists(Base);

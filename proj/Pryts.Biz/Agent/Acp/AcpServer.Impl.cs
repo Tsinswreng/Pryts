@@ -120,8 +120,14 @@ public partial class AcpServer {
 		} catch (OperationCanceledException) {
 			// 2.1: 連線正在關閉: 不再回(客戶端已經走了), 也不記成錯誤。
 			return;
+		} catch (ArgumentException Ex) {
+			// 2.2: 引擎把「呼叫方給錯參數」(空會話 id、空提示、會話不存在、事件 id 找不到)
+			//      一律表達成 ArgumentException; 對協議而言這是參數不合法, 故回 -32602。
+			//      會話不存在更精確的碼是 -32002, 但引擎沒有專用型別, 見 SvcAgent 的 Msg* 說明。
+			AppLog.Warn($"{nameof(AcpServer)}: {Method} rejected: {Ex.Message}");
+			Rtn = AcpMethodRtn.Err(AcpErrCode.InvalidParams, Ex.Message);
 		} catch (Exception Ex) {
-			// 2.2: 程式缺陷: 記錄到 stderr, 給客戶端一個 -32603 而不是讓連線斷掉。
+			// 2.3: 程式缺陷: 記錄到 stderr, 給客戶端一個 -32603 而不是讓連線斷掉。
 			AppLog.Error(Ex, $"{nameof(AcpServer)}: {Method} failed.");
 			Rtn = AcpMethodRtn.Err(AcpErrCode.InternalError, Ex.Message);
 		}

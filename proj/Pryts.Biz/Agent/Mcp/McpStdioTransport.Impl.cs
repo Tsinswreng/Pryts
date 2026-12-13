@@ -4,6 +4,7 @@ namespace Pryts.Biz.Agent.Mcp;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using Pryts.Core;
 
 public partial class McpStdioTransport{
 	public partial McpStdioTransport(McpServerCfg Cfg, OptMcp Opt){
@@ -106,8 +107,15 @@ public partial class McpStdioTransport{
 			try{
 				P.Kill(entireProcessTree: true);
 				await P.WaitForExitAsync().WaitAsync(Opt.ShutdownTimeout).ConfigureAwait(false);
-			} catch(Exception KillEx) when (KillEx is InvalidOperationException or TimeoutException){
-				// 子進程已經結束或殺不掉: 沒有更多能做的, 交給作業系統回收。
+			} catch(Exception KillEx) when (
+				KillEx is InvalidOperationException
+					or TimeoutException
+					or Win32Exception
+					or NotSupportedException
+			){
+				// 殺不掉(權限不足、平臺不支援整棵樹、進程已結束)時只留警告:
+				// 回收失敗不該打斷宿主收尾, 更不能讓 DisposeAsync 拋出。
+				AppLog.Warn($"Failed to kill MCP server `{Cfg.Name}` (pid {P.Id}): {KillEx.Message}");
 			}
 		} finally{
 			P.Dispose();

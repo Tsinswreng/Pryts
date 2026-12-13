@@ -33,7 +33,7 @@ public partial class GlobTool {
 		}
 
 		// 3: 解析搜尋根。`path` 只接受目錄；給檔案時提示改用 read 或 grep。
-		if (!ToolPath.TryResolve(RawPath ?? ".", Ctx.Cwd, out var Base, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath ?? ".", Ctx.Cwd, out var Base, out var PErr)) {
 			return Task.FromResult(ToolOuts.Err(PErr!));
 		}
 		if (File.Exists(Base)) {

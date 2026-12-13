@@ -24,6 +24,10 @@ public partial class TestUi {
 	[Doc("程式化選中會話不該觸發開啟回呼；使用者選中才觸發。")]
 	public partial Task<nil> SessionList_SelectSilently_DoesNotOpen(obj? O);
 
-	[Doc("載入會話時要讀出最新一條 Todo 事件的摘要。")]
-	public partial Task<nil> MainVm_Load_ReadsLatestTodo(obj? O);
+	[Doc("對話區切到新會話時，主窗體要同步選中項且不重複開對話區。")]
+	public partial Task<nil> MainVm_OnSessionSwitched_UpdatesSelection(obj? O);
+
+	[Doc("清單按 id 選中；找不到時要要求重新載入。")]
+	public partial Task<nil> SessionList_SelectById_ReloadsWhenMissing(obj? O);
+
 }

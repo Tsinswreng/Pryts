@@ -20,7 +20,7 @@ public partial class WriteFileTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Write,
 		Description = """
-			Create or fully replace a UTF-8 text file. Parent directories are created automatically, so a nested new file needs no separate mkdir. The content is written exactly as given (UTF-8, no BOM, no newline normalization). Relative paths resolve against the session working directory. Replacing a directory is an error. Rejected with IsError in read-only permission mode. Prefer edit for a small change to an existing file.
+			Create or fully replace a UTF-8 text file. Parent directories are created automatically, so a nested new file needs no separate mkdir. The content is written exactly as given (UTF-8, no BOM, no newline normalization). Relative paths resolve against the session working directory. Replacing a directory is an error. Paths outside the session working directory are rejected. Rejected with IsError in read-only permission mode. Prefer edit for a small change to an existing file.
 			""",
 		ParamsSchemaJson = """
 			{

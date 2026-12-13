@@ -30,7 +30,7 @@ public partial class ReadFileTool {
 		Limit = Math.Min(Limit, DefaultLimit);
 
 		// 2: 解析路徑並做存在性檢查。目錄與不存在的檔案是兩種不同的錯，分開說。
-		if (!ToolPath.TryResolve(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
 			return ToolOuts.Err(PErr!);
 		}
 		if (Directory.Exists(Full)) {

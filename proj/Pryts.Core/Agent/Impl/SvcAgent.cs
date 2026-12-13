@@ -39,7 +39,7 @@ TurnEnd（停止原因）
 *取消*: {{nameof(SvcAgent.Cancel)}} 觸發本輪的 CTS；串流與工具的令牌同時失效。
 已生成的正文留在 Err 事件裡，但不進模型歷史（投影略過 Err）。
 """)]
-public class SvcAgent : IAgentSvc {
+public class SvcAgent : IAgentSvc, IDisposable {
 	[Doc("會話事件來源；所有狀態都由它讀出與追加。")]
 	public ISessionStore Store { get; set; }
 
@@ -67,12 +67,19 @@ public class SvcAgent : IAgentSvc {
 	""")]
 	public ISvcTitleGen? TitleGen { get; set; }
 
-	[Doc("""
+	[Doc($$"""
 	最近一次標題生成工作。
+
 	*為何不對外等待*: 標題是收尾之後的錦上添花，不該讓 `Prompt` 多等一次模型請求；
 	但測試與診斷需要一個把手確認它真的跑完，故留這個屬性。
+	*何時清掉*: 下一次啟動標題生成時覆蓋、{{nameof(Dispose)}} 時置空。
+	刻意不在任務完成時清：呼叫方可能在完成之後才來讀這個把手，
+	那時回 null 會讓「確認它跑完」這件事變得靠運氣；留一個已完成任務的引用成本可忽略。
 	""")]
-	public Task? LastTitleTask { get; set; }
+	public Task? LastTitleTask {
+		get => _LastTitleTask;
+		set => _LastTitleTask = value;
+	}
 
 	[Doc("""
 	會話事件的進程內廣播；Follow 用它接上「訂閱之後」發生的事件。
@@ -88,8 +95,41 @@ public class SvcAgent : IAgentSvc {
 	""")]
 	public static i32 MaxToolParallel => 4;
 
+	[Doc($$"""
+	呼叫方用錯時給的訊息。集中在這裡，ACP／界面才能靠同一組字串辨識失敗原因。
+
+	*為何不引入專用例外型別*: 目前引擎與呼叫方都以 {{nameof(ArgumentException)}} 表達「你給的參數不對」，
+	ACP 端把它映射成 -32602。若要精確區分「會話不存在」為 -32002，需要一個專用型別；
+	本輪沒有引入（會動到 Core 的例外契約），故先在這裡統一訊息並在 {{nameof(Prompt)}}／{{nameof(Fork)}} 的註釋說明限制。
+	""")]
+	public static str MsgSessNotFound => Todo.I18n("會話不存在。");
+
+	[Doc("會話 id 為空時給的訊息。")]
+	public static str MsgEmptySessId => Todo.I18n("會話 id 不能為空。");
+
+	[Doc("提示既沒有文字也沒有圖片時給的訊息。")]
+	public static str MsgEmptyPrompt => Todo.I18n("提示至少要有一個文字或一張圖片。");
+
+	[Doc("Fork 指定的截止事件不存在時給的訊息。")]
+	public static str MsgEvNotFound => Todo.I18n("找不到指定的事件，無法分叉。");
+
+	[Doc("同一會話已有進行中的一輪時給的訊息。")]
+	public static str MsgTurnBusy => Todo.I18n("此會話已有一輪正在進行，請先取消或等它結束。");
+
 	[Doc("正在跑的輪次：會話 id → 該輪的取消源。用併發字典是為了讓重入判斷是原子的。")]
 	readonly ConcurrentDictionary<str, CancellationTokenSource> _Running = new();
+
+	[Doc($$"""
+	服務生命週期的取消源：{{nameof(Dispose)}} 時觸發。
+
+	*為何需要*: 背景的標題生成是 detached 任務，若只綁呼叫方的一次性令牌，
+	應用退出或宿主換服務時它會一直跑到供應商那邊超時；綁在這裡才能隨服務一起收掉。
+	*不與每輪的令牌混用*: 一輪結束不該取消其他會話的收尾工作。
+	""")]
+	readonly CancellationTokenSource _LifetimeCts = new();
+
+	[Doc("最近一次標題生成工作的欄位；對外只透過 LastTitleTask 讀取。")]
+	Task? _LastTitleTask;
 
 	[Doc("建構子；七個依賴都不可為 null，缺一個都會讓某一類事件無處落地。")]
 	public SvcAgent(
@@ -124,10 +164,18 @@ public class SvcAgent : IAgentSvc {
 		return await Store.Create(Meta, Ct);
 	}
 
+	[Doc($$"""
+	從既有會話的某個事件點複製出新會話。
+
+	*錯誤型別*: 來源不存在、截止事件找不到都是呼叫方用錯，一律拋
+	{{nameof(ArgumentException)}} 並附上參數名，訊息取自本類的 `Msg*` 常量。
+	ACP 端目前把這類例外映射成 -32602（參數不合法）；要讓「會話不存在」變成 -32002，
+	需要一個專用例外型別，本輪未引入，故 ACP 只能先回 -32602。
+	""")]
 	public async Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct) {
 		// 1: 來源會話必須存在。不存在就是呼叫方給錯 id，直接拋。
 		var Src = await Store.Get(SessId, Ct)
-			?? throw new ArgumentException(Todo.I18n("會話不存在。"), nameof(SessId));
+			?? throw new ArgumentException(MsgSessNotFound, nameof(SessId));
 
 		// 2: 讀出前綴。FromEvId 為 null 表示全部；否則讀到該事件（含）為止。
 		//    SessMeta 事件不複製：新會話的 Create 會寫一份屬於它自己的中繼資料。
@@ -144,7 +192,7 @@ public class SvcAgent : IAgentSvc {
 			}
 		}
 		if (!Found) {
-			throw new ArgumentException(Todo.I18n("找不到指定的事件，無法分叉。"), nameof(FromEvId));
+			throw new ArgumentException(MsgEvNotFound, nameof(FromEvId));
 		}
 
 		// 3: 建新會話。ParentId 指向來源，故任何時候都看得出它是從哪裡長出來的。
@@ -179,23 +227,32 @@ public class SvcAgent : IAgentSvc {
 		return NewMeta;
 	}
 
+	[Doc($$"""
+	跑一輪提示，直到本輪結束才返回。
+
+	*錯誤型別*: 入口參數不對（空會話 id、空提示、會話不存在）一律拋
+	{{nameof(ArgumentException)}}，訊息取自本類的 `Msg*` 常量，參數名指向 {{nameof(PromptReq)}}。
+	ACP 端目前把 {{nameof(ArgumentException)}} 統一映射成 -32602；「會話不存在」理論上更適合 -32002，
+	但那需要專用例外型別，本輪未引入（見 {{nameof(MsgSessNotFound)}} 的說明）。
+	*重入*: 同一會話已有在跑的一輪時拋 {{nameof(InvalidOperationException)}}，由呼叫方先取消或等它結束。
+	""")]
 	public async Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
 		// 1: 前置校驗。這些錯誤是呼叫方用錯，直接拋，不寫進會話日誌。
 		if (str.IsNullOrWhiteSpace(Req.SessId)) {
-			throw new ArgumentException(Todo.I18n("會話 id 不能為空。"), nameof(Req));
+			throw new ArgumentException(MsgEmptySessId, nameof(Req));
 		}
 		if (str.IsNullOrWhiteSpace(Req.Text) && (Req.Images is null || Req.Images.Count == 0)) {
-			throw new ArgumentException(Todo.I18n("提示至少要有一個文字或一張圖片。"), nameof(Req));
+			throw new ArgumentException(MsgEmptyPrompt, nameof(Req));
 		}
 		var SessId = Req.SessId;
 		var Meta = await Store.Get(SessId, Ct)
-			?? throw new ArgumentException(Todo.I18n("會話不存在。"), nameof(Req));
+			?? throw new ArgumentException(MsgSessNotFound, nameof(Req));
 
 		// 2: 佔位。TryAdd 是原子的，兩個並發 Prompt 只會有一個成功。
 		var Cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 		if (!_Running.TryAdd(SessId, Cts)) {
 			Cts.Dispose();
-			throw new InvalidOperationException(Todo.I18n("此會話已有一輪正在進行，請先取消或等它結束。"));
+			throw new InvalidOperationException(MsgTurnBusy);
 		}
 
 		var CTurn = Cts.Token;
@@ -371,7 +428,7 @@ public class SvcAgent : IAgentSvc {
 		//     標題請求既不該讓會話還被當成「有一輪在跑」，也不該讓 Prompt 多等一次模型。
 		//     失敗只留一條警告，絕不影響本輪的停止原因或日誌。
 		if (StopReason == SvcStopReason.EndTurn && TitleGen is not null) {
-			LastTitleTask = GenTitleSafe(SessId);
+			LaunchTitleGen(SessId);
 		}
 		return StopReason;
 	}
@@ -388,20 +445,40 @@ public class SvcAgent : IAgentSvc {
 		}
 	}
 
+	[Doc($$"""
+	跟隨一個會話：先回放既有事件，再接上實時事件。
+
+	*為何先用 Seen 再清空*: 訂閱必須早於回放，否則「回放與訂閱之間」追加的事件會漏掉；
+	但這樣回放期間收到的事件可能已經在日誌裡，故回放期用一份 id 集合去重。
+	那集合的大小等於會話歷史長度，不能長留，故回放結束、把已排隊的重複事件清掉之後就整份丟棄。
+	*殘留窗口*: 一條事件若在「回放讀完」與「清空集合」之間才被廣播，仍可能重複送一次；
+	重複項的 id 相同，消費端按 id 去重即可，且窗口只有一條事件，故不為它引入額外的序號契約。
+	""")]
 	public async IAsyncEnumerable<SessEv> Follow(
 		str SessId,
 		[EnumeratorCancellation] CT Ct
 	) {
 		// 1: 先訂閱再回放，才不會漏掉「回放與訂閱之間」追加的事件。
 		var Reader = Hub.Subscribe(SessId, out var Ch);
-		var Seen = new HashSet<str>();
+		var Seen = new HashSet<str>(StringComparer.Ordinal);
 		try {
 			await foreach (var Ev in Store.Read(SessId, Ct)) {
 				Seen.Add(Ev.Id);
 				yield return Ev;
 			}
 
-			// 2: 回放之後接上實時事件；重複的（回放時已見過）略過。
+			// 2: 回放結束。先把「回放期間已排隊且已回放過」的事件吃掉：
+			//    它們是重複的，且必須在下一個 await 之前處理，否則會被當成新事件送出去。
+			while (Reader.TryRead(out var Queued)) {
+				if (Seen.Contains(Queued.Id)) {
+					continue;
+				}
+				yield return Queued;
+			}
+			// 3: 去重集合只在回放期有用，現在整份丟掉，跟隨一段長會話不再額外佔記憶體。
+			Seen.Clear();
+
+			// 4: 之後接上實時事件；此時 channel 裡只會有回放之後新追加的事件。
 			while (true) {
 				SessEv Ev;
 				try {
@@ -410,19 +487,32 @@ public class SvcAgent : IAgentSvc {
 				catch (ChannelClosedException) {
 					yield break;
 				}
-				if (!Seen.Add(Ev.Id)) {
-					continue;
-				}
 				yield return Ev;
 			}
 		}
 		finally {
+			Seen.Clear();
 			Hub.Unsubscribe(SessId, Ch);
 		}
 	}
 
-	[Doc("""
+	[Doc($$"""
+	啟動一次背景標題生成，並把把手留給呼叫方。
+
+	*為何要覆蓋上一個把手*: 同一個引擎只保留最近一次的背景工作引用，
+	既不累積任務物件，又讓呼叫方在完成之後仍讀得到它。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	""")]
+	void LaunchTitleGen(str SessId) {
+		// 1: 先啟動再登記；任務可能瞬間完成，但登記的仍是同一個已完成任務，讀取端不受影響。
+		var Task = GenTitleSafe(SessId);
+		_LastTitleTask = Task;
+	}
+
+	[Doc($$"""
 	在背景生成標題；任何例外都只記警告。
+
+	*取消*: 綁服務生命週期令牌，{{nameof(Dispose)}} 時一併收掉，不會留在背景等供應商超時。
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	""")]
 	async Task GenTitleSafe(str SessId) {
@@ -431,11 +521,38 @@ public class SvcAgent : IAgentSvc {
 			return;
 		}
 		try {
-			await Gen.GenTitle(SessId, CancellationToken.None);
+			await Gen.GenTitle(SessId, _LifetimeCts.Token);
+		}
+		catch (OperationCanceledException) when (_LifetimeCts.IsCancellationRequested) {
+			// 服務正在收尾：這是預期結束，不必留下警告。
 		}
 		catch (Exception Ex) {
 			AppLog.Warn($"會話 '{SessId}' 的標題生成失敗（已忽略）：{Ex.Message}");
 		}
+	}
+
+	[Doc($$"""
+	收掉本服務擁有的背景工作與在跑的輪次。
+
+	*為何需要*: {{nameof(SvcAgent)}} 是單例，行程結束或容器換實例時，
+	背景標題生成與未完成的輪次都該一起停；否則它們會拿著已失效的依賴繼續跑。
+	*順序*: 先取消生命週期（擋掉新的背景工作），再取消各輪，最後釋放令牌源。
+	""")]
+	public void Dispose() {
+		// 1: 生命週期令牌：背景標題生成以它為父。
+		_LifetimeCts.Cancel();
+		// 2: 各會話在跑的一輪。
+		foreach (var Pair in _Running) {
+			try {
+				Pair.Value.Cancel();
+			}
+			catch (ObjectDisposedException) {
+				// 這一輪剛好收尾完並釋放了令牌源；沒有可取消的東西。
+			}
+		}
+		// 3: 把手與令牌源一併放掉；之後不會再有新的背景工作。
+		_LastTitleTask = null;
+		_LifetimeCts.Dispose();
 	}
 
 	[Doc("""

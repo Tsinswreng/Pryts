@@ -29,11 +29,12 @@ public static partial class DiTools {
 		z.AddSingleton<ITool>(Sp => new AskUserTool(Sp.GetService<IUserAsk>()));
 		z.AddSingleton<ITool>(Sp => new SubagentTool(
 			Sp.GetService<ISessionStore>()
-			,Sp.GetService<IAgentSvc>()
+			// 用延遲代理: IAgentSvc 的建構子要工具註冊表, 直接解析會成循環依賴。
+			,new LazyAgentSvc(Sp)
 		));
 		z.AddSingleton<ITool>(Sp => new ListAgentsTool(Sp.GetService<ISessionStore>()));
 		z.AddSingleton<ITool>(Sp => new InterruptAgentTool(
-			Sp.GetService<IAgentSvc>()
+			new LazyAgentSvc(Sp)
 			,Sp.GetService<ISessionStore>()
 		));
 

@@ -18,9 +18,11 @@ using Pryts.Server.Http;
 using Pryts.Biz.Server.Infra.Cfg;
 using Pryts.Biz.Agent;
 using Pryts.Biz.Agent.Acp;
+using Pryts.Biz.Agent.Mcp;
 using Pryts.Biz.LocalClient;
 using Pryts.Biz.LocalClient.Infra;
 using Pryts.Biz.LocalClient.Infra.Cfg;
+using Pryts.Server.Headless;
 using Pryts.Core.Agent;
 using Pryts.Core.Session;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +50,14 @@ public static class Program {
 		// 0: ACP 模式先於一切。它不建 WebApplication, 也不往 stdout 寫任何非協議內容。
 		if(Args.Contains("--acp", StringComparer.OrdinalIgnoreCase)){
 			await RunAcp(default);
+			return;
+		}
+
+		// 0.5: 無界面模式 (`--run` / `--list`)。同樣不建 WebApplication、也不碰數據庫;
+		//      只裝配本地客戶端, 跑一輪或列出會話, 以退出碼表達成敗。
+		//      標準輸出只留正文或 JSONL, 日誌與工具摘要一律 stderr。
+		if(HeadlessHost.IsHeadless(Args)){
+			Environment.ExitCode = await HeadlessHost.Run(Args, default);
 			return;
 		}
 
@@ -107,6 +117,12 @@ public static class Program {
 	*日誌*: 一律走 stderr, 標準輸出只承載 JSON-RPC。
 	""")]
 	static async Task<nil> RunAcp(CT Ct){
+		// 日誌只能去 stderr: 標準輸出整個留給 JSON-RPC。
+		// 把 Console.Out 導向 stderr, 任何走主控台日誌的元件都不會污染協議流;
+		// AcpStdioHost 用 Console.OpenStandardOutput() 直接拿作業系統句柄, 不受這一行影響。
+		Console.SetOut(Console.Error);
+		AppLog.Inst.InnerLogger = MkrLogger.Console(nameof(Pryts.Server));
+
 		// 配置是啟動期事實: 先接上配置門面, 引擎與接入器都向它取值。
 		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst);
 
@@ -118,11 +134,20 @@ public static class Program {
 
 		var Svc = Provider.GetRequiredService<IAgentSvc>();
 		var Store = Provider.GetRequiredService<ISessionStore>();
-		await AcpStdioHost.Run(
-			Console.OpenStandardInput(),
-			Console.OpenStandardOutput(),
-			Svc, Store, Ct
-		);
+
+		// MCP 伺服器跟隨 ACP 會話的生命週期: 進場載入, 離場回收。
+		var McpHost = Provider.GetRequiredService<IMcpHost>();
+		try{
+			await LocalClientBoot.Start(McpHost, Ct);
+			await AcpStdioHost.Run(
+				Console.OpenStandardInput(),
+				Console.OpenStandardOutput(),
+				Svc, Store, Ct
+			);
+		} finally{
+			// 不論協議正常結束或被中斷, 子進程都要收掉, 否則會留下孤兒。
+			await LocalClientBoot.Stop(McpHost, Ct);
+		}
 		return NIL;
 	}
 }

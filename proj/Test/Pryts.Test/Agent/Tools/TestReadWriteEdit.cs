@@ -44,4 +44,7 @@ public partial class TestTools {
 
 	[Doc("CRLF 檔案要維持 CRLF，即使模型給的 old/new 用 LF。")]
 	public partial Task<nil> Edit_CrlfFile_PreservesCrlf(obj? O);
+
+	[Doc("工作目錄外的路徑要拒絕，並說明限制。")]
+	public partial Task<nil> Read_OutsideCwd_Rejected(obj? O);
 }

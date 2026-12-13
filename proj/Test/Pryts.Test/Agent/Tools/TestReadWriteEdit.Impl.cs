@@ -20,6 +20,7 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Edit_MultipleMatches_RejectedAndUnchanged), Edit_MultipleMatches_RejectedAndUnchanged!);
 		this.AddTestCase(nameof(Edit_ReplaceAll_ReplacesEveryMatch), Edit_ReplaceAll_ReplacesEveryMatch!);
 		this.AddTestCase(nameof(Edit_CrlfFile_PreservesCrlf), Edit_CrlfFile_PreservesCrlf!);
+		this.AddTestCase(nameof(Read_OutsideCwd_Rejected), Read_OutsideCwd_Rejected!);
 	}
 
 	public partial async Task<nil> Read_OffsetAndLimit_ReturnsNumberedRange(obj? O) {
@@ -202,6 +203,22 @@ public partial class TestTools {
 
 		T(!Out.IsError, $"replaceAll 不該失敗：{Out.Content}");
 		T(await System.IO.File.ReadAllTextAsync(File, CancellationToken.None) == "bar bar\n", "應替換全部匹配");
+		return NIL;
+	}
+
+	public partial async Task<nil> Read_OutsideCwd_Rejected(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Outside = System.IO.Path.Combine(Tmp.Path, "..", "outside.txt");
+
+		var Out = await ToolTestKit.Run(
+			new ReadFileTool()
+			,ToolTestKit.J(("path", Outside))
+			,Tmp.Path
+		);
+
+		T(Out.IsError, "工作目錄外的路徑應被拒絕");
+		T(Out.Content.Contains("outside the session working directory"), $"應說明圍籬，實際：{Out.Content}");
 		return NIL;
 	}
 

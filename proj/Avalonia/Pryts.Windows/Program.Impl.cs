@@ -6,6 +6,8 @@ using Avalonia.Controls.ApplicationLifetimes;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Pryts.Biz.Agent.Mcp;
+using Pryts.Biz.LocalClient;
 using Pryts.Core.Infra;
 using Pryts.Core.Infra.Cfg;
 using Pryts.Core.Infra.Log;
@@ -25,6 +27,11 @@ public static partial class Program{
 
 		Di.SvcProvider = MkServices();
 
+		// step 1.5: 接上 MCP 伺服器。清單為空時是瞬時;
+		//            單個伺服器失敗只警告, 不擋啟動(見 LocalClientBoot 的說明)。
+		var McpHost = Di.SvcProvider.GetRequiredService<IMcpHost>();
+		LocalClientBoot.Start(McpHost, default).GetAwaiter().GetResult();
+
 		// step 2: 桌面生命週期。本應用只有一個視窗，關掉它就等於退出。
 		var lifetime = new ClassicDesktopStyleApplicationLifetime{
 			Args = Args,
@@ -42,6 +49,9 @@ public static partial class Program{
 			.SetupWithLifetime(lifetime);
 
 		lifetime.Start(Args);
+
+		// step 4: 視窗關閉、生命週期結束後收掉 MCP 子進程。
+		LocalClientBoot.Stop(McpHost, default).GetAwaiter().GetResult();
 	}
 
 	private static partial IServiceProvider MkServices(){

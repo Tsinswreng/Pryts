@@ -23,7 +23,7 @@ public partial class SkillTool {
 		var Dirs = new List<str>();
 		if (RawPaths.Count > 0) {
 			foreach (var Raw in RawPaths) {
-				if (!ToolPath.TryResolve(Raw, Ctx.Cwd, out var Full, out var PErr)) {
+				if (!ToolPath.TryResolveInCwd(Raw, Ctx.Cwd, out var Full, out var PErr)) {
 					return Task.FromResult(ToolOuts.Err(PErr!));
 				}
 				Dirs.Add(Full);
@@ -35,7 +35,7 @@ public partial class SkillTool {
 					if (str.IsNullOrWhiteSpace(Raw)) {
 						continue;
 					}
-					if (!ToolPath.TryResolve(Raw.Trim().Trim('"'), Ctx.Cwd, out var Full, out var PErr)) {
+					if (!ToolPath.TryResolveInCwd(Raw.Trim().Trim('"'), Ctx.Cwd, out var Full, out var PErr)) {
 						return Task.FromResult(ToolOuts.Err(PErr!));
 					}
 					Dirs.Add(Full);

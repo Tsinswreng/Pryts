@@ -23,7 +23,7 @@ public partial class EditFileTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Edit,
 		Description = """
-			Replace literal text in an existing UTF-8 text file. `old` must occur exactly once unless `replaceAll` is true. Zero matches or multiple matches return an error that reports the match count; the file is left unchanged in both cases. Line endings are preserved: a CRLF file stays CRLF, and `old`/`new` are normalized to the file's style before matching. The file must already exist (use write to create one); directories are rejected. Relative paths resolve against the session working directory. Rejected with IsError in read-only permission mode.
+			Replace literal text in an existing UTF-8 text file. `old` must occur exactly once unless `replaceAll` is true. Zero matches or multiple matches return an error that reports the match count; the file is left unchanged in both cases. Line endings are preserved: a CRLF file stays CRLF, and `old`/`new` are normalized to the file's style before matching. The file must already exist (use write to create one); directories are rejected. Relative paths resolve against the session working directory. Paths outside the session working directory are rejected. Rejected with IsError in read-only permission mode.
 			""",
 		ParamsSchemaJson = """
 			{

@@ -48,7 +48,7 @@ public partial class SkillTool : ITool {
 			    "paths": {
 			      "type": "array",
 			      "items": { "type": "string" },
-			      "description": "Optional skill root directories. Relative paths resolve against the session working directory."
+			      "description": "Optional skill root directories. Relative paths resolve against the session working directory; paths outside it are rejected."
 			    }
 			  }
 			}

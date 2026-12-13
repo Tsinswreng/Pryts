@@ -1,9 +1,7 @@
 namespace Pryts.Ui.Views.Chat;
 
-using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Pryts.Ui.Infra;
 using Tsinswreng.CsCore;
 
 [Doc("對話流中一項的種類；視圖據此選版式，測試據此斷言。")]
@@ -34,7 +32,7 @@ public enum EToolState {
 對話流中一項的基類。
 
 *為何用一個基類＋幾個具體子類*: 版式差異大（氣泡、卡片、錯誤框），但列表要放在同一個
-{{nameof(ObservableCollection<>)}} 裡；用型別分支比在單一類上堆一堆「哪種才有值」的欄位乾淨。
+{{nameof(IList<>)}} 裡；用型別分支比在單一類上堆一堆「哪種才有值」的欄位乾淨。
 
 *為何屬性都在這裡宣告*: 綁定是逐項建立的（`ItemTemplate` 每次給一個實例），
 故每個實例自己帶通知；不共用一份「當前選中項」的狀態。
@@ -46,9 +44,8 @@ public abstract partial class VmChatItem : ObservableObject {
 
 [Doc("用戶訊息氣泡。")]
 public partial class VmChatUserItem : VmChatItem {
-	public VmChatUserItem() {
-		Kind = EChatItemKind.User;
-	}
+	[Doc("建構子：把種類固定成用戶訊息。")]
+	public partial VmChatUserItem();
 
 	[Doc("用戶文字；可為空（只帶圖片時）。")]
 	public str Text {
@@ -72,22 +69,19 @@ public partial class VmChatUserItem : VmChatItem {
 	}
 
 	[Doc("是否有圖片；供視圖控制圖片說明那一行的可見性。")]
-	public bool HasImages => ImageCount > 0;
+	public partial bool HasImages { get; }
 
 	[Doc("圖片說明文字，例如「圖片 2 張」。")]
-	public str ImageNote => ImageCount > 0 ? Todo.I18n($"圖片 {ImageCount} 張") : "";
+	public partial str ImageNote { get; }
 
 	[Doc("顯示用文字：沒有文字只有圖片時給一句佔位，避免氣泡是空的。")]
-	public str DisplayText => str.IsNullOrWhiteSpace(Text)
-		? Todo.I18n("（僅圖片）")
-		: Text;
+	public partial str DisplayText { get; }
 }
 
 [Doc("助手訊息氣泡；串流期間由增量不斷追加。")]
 public partial class VmChatAssistantItem : VmChatItem {
-	public VmChatAssistantItem() {
-		Kind = EChatItemKind.Assistant;
-	}
+	[Doc("建構子：把種類固定成助手訊息。")]
+	public partial VmChatAssistantItem();
 
 	[Doc("正文。串流時由增量追加，結束後被完整回覆覆蓋。")]
 	public str Text {
@@ -121,15 +115,13 @@ public partial class VmChatAssistantItem : VmChatItem {
 	}
 
 	[Doc("串流中的游標；不串流時是空字串。")]
-	public str StreamingMark => IsStreaming ? "▍" : "";
+	public partial str StreamingMark { get; }
 
 	[Doc("是否有思考內容。")]
-	public bool HasThinking => !str.IsNullOrWhiteSpace(Thinking);
+	public partial bool HasThinking { get; }
 
 	[Doc("顯示用正文；空且串流中時顯示一個省略號，讓空白氣泡看起來不是壞掉。")]
-	public str DisplayText => Text.Length == 0 && IsStreaming
-		? "…"
-		: Text;
+	public partial str DisplayText { get; }
 
 	[Doc($$"""
 	追加一段正文增量。
@@ -146,9 +138,8 @@ public partial class VmChatAssistantItem : VmChatItem {
 
 [Doc("工具調用卡片：名稱、參數、狀態、結果都可折疊。")]
 public partial class VmChatToolItem : VmChatItem {
-	public VmChatToolItem() {
-		Kind = EChatItemKind.Tool;
-	}
+	[Doc("建構子：把種類固定成工具卡片。")]
+	public partial VmChatToolItem();
 
 	[Doc("工具調用標識；工具結果靠它對回本卡片。")]
 	public str ToolCallId { get; set; } = "";
@@ -160,7 +151,7 @@ public partial class VmChatToolItem : VmChatItem {
 	public str ArgsJson { get; set; } = "{}";
 
 	[Doc("參數的顯示用文字；過長時截斷，避免一次把幾百 KB 塞進控件樹。")]
-	public str ArgsDisplay => Display.Truncate(ArgsJson, ChatStyles.ArgsPreviewMaxChars, out _);
+	public partial str ArgsDisplay { get; }
 
 	[Doc("狀態；由工具結果事件轉換。")]
 	public EToolState State {
@@ -176,24 +167,16 @@ public partial class VmChatToolItem : VmChatItem {
 	}
 
 	[Doc("狀態的顯示文字。")]
-	public str StateText => State switch {
-		EToolState.Running => Todo.I18n("執行中"),
-		EToolState.Ok => Todo.I18n("成功"),
-		_ => Todo.I18n("失敗"),
-	};
+	public partial str StateText { get; }
 
 	[Doc("狀態的顯示顏色。")]
-	public IBrush StateBrush => State switch {
-		EToolState.Running => ChatStyles.StateRunning,
-		EToolState.Ok => ChatStyles.StateOk,
-		_ => ChatStyles.StateFailed,
-	};
+	public partial IBrush StateBrush { get; }
 
 	[Doc("是否仍在執行；供視圖顯示「執行中」的樣式。")]
-	public bool IsRunning => State == EToolState.Running;
+	public partial bool IsRunning { get; }
 
 	[Doc("是否失敗。")]
-	public bool IsFailed => State == EToolState.Failed;
+	public partial bool IsFailed { get; }
 
 	[Doc("是否已有結果。")]
 	public bool HasResult {
@@ -218,13 +201,10 @@ public partial class VmChatToolItem : VmChatItem {
 	} = "";
 
 	[Doc("結果的顯示用文字；過長時截斷並附註原長度。")]
-	public str ResultDisplay => Display.Truncate(Result, ChatStyles.ResultPreviewMaxChars, out var Truncated)
-		+ (Truncated ? "\n" + Todo.I18n($"（已截斷，原文共 {Result.Length} 字）") : "");
+	public partial str ResultDisplay { get; }
 
 	[Doc("結果區塊的標題；失敗時明講，不讓人以為是成功輸出。")]
-	public str ResultHeader => IsFailed
-		? Todo.I18n("結果（失敗）")
-		: Todo.I18n("結果");
+	public partial str ResultHeader { get; }
 
 	[Doc("參數區塊是否展開；預設收起，清單才不會一進來就被參數淹沒。")]
 	public bool ArgsExpanded {
@@ -254,9 +234,8 @@ public partial class VmChatToolItem : VmChatItem {
 
 [Doc("錯誤氣泡。")]
 public partial class VmChatErrItem : VmChatItem {
-	public VmChatErrItem() {
-		Kind = EChatItemKind.Error;
-	}
+	[Doc("建構子：把種類固定成錯誤。")]
+	public partial VmChatErrItem();
 
 	[Doc("錯誤訊息。")]
 	public str Text { get; set; } = "";
@@ -271,17 +250,16 @@ public partial class VmChatTodoItem : ObservableObject {
 	public bool Done { get; set; }
 
 	[Doc("完成狀態的符號；用符號而不是控件，讓整列都是唯讀文字。")]
-	public str Mark => Done ? "✓" : "○";
+	public partial str Mark { get; }
 
 	[Doc("符號的顏色：完成用成功色，未完成用次要文字色。")]
-	public IBrush MarkBrush => Done ? ChatStyles.StateOk : AppTheme.TextMuted;
+	public partial IBrush MarkBrush { get; }
 }
 
 [Doc("系統提示（例如上下文已壓縮、本輪結束原因）。")]
 public partial class VmChatInfoItem : VmChatItem {
-	public VmChatInfoItem() {
-		Kind = EChatItemKind.Info;
-	}
+	[Doc("建構子：把種類固定成系統提示。")]
+	public partial VmChatInfoItem();
 
 	[Doc("提示文字。")]
 	public str Text { get; set; } = "";

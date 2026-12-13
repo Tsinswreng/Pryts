@@ -26,6 +26,15 @@ using Tsinswreng.CsCore;
 工具交換壓掉，模型下一步就看不到自己剛剛做了什麼。
 """)]
 public class SvcCompactor : ICompactor {
+	[Doc("""
+	估算 token 時，每張圖片折算的字元數。
+
+	*為何要固定值*: 圖片不經過文字，沒有可數的字元；但完全不計的話，
+	貼幾張圖就能讓估算永遠不觸發壓縮。取 4000 字元(約 1000 token)是一個保守的固定成本——
+	各供應商對圖片的計價差異很大，這裡只需要「有圖就會往閾值靠」的單調性，不需要精確。
+	""")]
+	public const i32 ImageCharsCost = 4000;
+
 	[Doc("會話事件來源；壓縮要讀全量歷史，並追加 Compact 事件。")]
 	public ISessionStore Store { get; set; }
 
@@ -89,7 +98,7 @@ public class SvcCompactor : ICompactor {
 			}
 			// 圖片以附件形式存在，估算時按固定成本計，避免幾張圖讓判斷完全不觸發。
 			if (M.Images is { Count: > 0 }) {
-				Chars += M.Images.Count * 4000;
+				Chars += M.Images.Count * ImageCharsCost;
 			}
 		}
 		return (Chars + 3) / 4;
