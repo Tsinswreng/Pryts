@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- 本地客戶端後端：客戶端設施的實現與注入（應用儲存區、配置門面、本地庫）。
+		 作業系統能力仍由各宿主實現契約，本層只負責把它們組裝起來。 -->
+	<PropertyGroup>
+		<RootNamespace>Pryts.Biz.LocalClient</RootNamespace>
+		<OutputType>Library</OutputType>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../Pryts.Core/Pryts.Core.csproj" />
+		<ProjectReference Include="../Pryts.Client/Pryts.Client.csproj" />
+	</ItemGroup>
+
+</Project>

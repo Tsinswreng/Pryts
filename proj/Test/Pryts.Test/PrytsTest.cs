@@ -1,0 +1,44 @@
+using Pryts.Test.Domains.Calculator;
+using Tsinswreng.CsTreeTest;
+
+namespace Pryts.Test;
+
+[Doc($$"""
+本程序集對外的入口：只產出測試樹，不執行測試。
+
+執行入口在 `{{nameof(Program)}}`。
+""")]
+public static class PrytsTest{
+	[Doc("""
+	建出本程序集的整棵測試樹。
+
+	#Rtn[測試樹的根節點；只建樹，不跑用例]
+	""")]
+	public static ITestNode MkTree(){
+		var Tester = new PrytsTester();
+		// 根節點名取程序集名，被上層收編時才不會與上層的根重名。
+		Tester.TestNode = new TestNode{
+			UniqName = "Pryts.Test",
+		};
+		// 先把各測試類掛完，再標記已初始化。
+		Tester.Init();
+		// 根節點由本方法手工建立，框架不會代為設置這個旗標。
+		Tester.Inited = true;
+		return Tester.TestNode;
+	}
+}
+
+[Doc("""
+本程序集的組裝器：只掛測試類，不寫用例。
+
+一個被測類配一個測試類，用例寫在各自的測試類裏。
+""")]
+public class PrytsTester : Tester{
+	[Doc("""
+	把本程序集要跑的各測試類掛到根節點下。
+	""")]
+	public override void Init(){
+		// AddTester 是 ITester 的擴展方法，故顯式用 this 作接收者。
+		this.AddTester<TestCalculator>();
+	}
+}

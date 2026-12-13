@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- 前後端共用的業務實現：Dao 與 Svc。
+		 只依賴契約層與 CsSql 的接口，不碰具體方言、不碰檔案系統，
+		 故服務端與本地客戶端可以跑同一份代碼。 -->
+	<PropertyGroup>
+		<RootNamespace>Pryts.Biz</RootNamespace>
+		<OutputType>Library</OutputType>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../Pryts.Core/Pryts.Core.csproj" />
+	</ItemGroup>
+
+</Project>

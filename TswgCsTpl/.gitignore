@@ -1,0 +1,6 @@
+bin/
+obj/
+*.sln
+# 構建期生成的語言包
+_gen/
+dist/
