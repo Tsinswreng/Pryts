@@ -19,6 +19,8 @@
 		<ProjectReference Include="../Pryts.Core/Pryts.Core.csproj" />
 		<!-- 服務端後端：PostgreSQL 數據源、遷移、服務端配置與依賴注入裝配。 -->
 		<ProjectReference Include="../Pryts.Biz.Server/Pryts.Biz.Server.csproj" />
+		<!-- ACP stdio 入口要直接裝配轡的引擎; 協議實作在 Biz。 -->
+		<ProjectReference Include="../Pryts.Biz/Pryts.Biz.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

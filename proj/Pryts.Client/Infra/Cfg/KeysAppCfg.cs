@@ -29,11 +29,32 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 
 	[Doc("""
 	引導鍵：GUI 保存的那份配置檔的路徑。相對路徑以應用儲存區為基準，絕對路徑照用。
-	檔案內容是 jsonr，副檔名仍是 `.json`。
+	檔案內容是 JSONC，允許 `//` 註釋。
 	它可以被開發者那份出廠配置改寫，所以實際位置要在讀過出廠配置之後才決定。
 
 	這裡的默認值是默認檔名的*唯一*出處：不再另設一個同名常量，
 	否則出廠檔把這個鍵設成空串時，就會有兩處都想決定「改用什麼檔名」。
 	""")]
-	public static KeyNode<str> RwCfgPath = Mk(null, [nameof(RwCfgPath)], "App.Rw.json");
+	public static KeyNode<str> RwCfgPath = Mk(null, [nameof(RwCfgPath)], "App.Rw.jsonc");
+
+	[Doc("模型供應商的接口基地址。OpenAI 兼容協議, 結尾不含斜線。")]
+	public static KeyNode<str> ApiBaseUrl = Mk(null, [nameof(ApiBaseUrl)], "https://api.deepseek.com");
+
+	[Doc("模型供應商的 API 金鑰。不得寫進版本控制; 出廠配置只留空串。")]
+	public static KeyNode<str> ApiKey = Mk(null, [nameof(ApiKey)], "");
+
+	[Doc("預設模型名。")]
+	public static KeyNode<str> Model = Mk(null, [nameof(Model)], "deepseek-chat");
+
+	[Doc("一輪之內最多走幾步, 防止無限循環。")]
+	public static KeyNode<i32> MaxSteps = Mk(null, [nameof(MaxSteps)], 100);
+
+	[Doc("權限模式: `full` 或 `readonly`。")]
+	public static KeyNode<str> PermMode = Mk(null, [nameof(PermMode)], "full");
+
+	[Doc("上下文壓縮的觸發閾值, 以估算 token 計。")]
+	public static KeyNode<i32> CompactThreshold = Mk(null, [nameof(CompactThreshold)], 60000);
+
+	[Doc("工作目錄; 空串表示用進程的當前目錄。")]
+	public static KeyNode<str> Cwd = Mk(null, [nameof(Cwd)], "");
 }

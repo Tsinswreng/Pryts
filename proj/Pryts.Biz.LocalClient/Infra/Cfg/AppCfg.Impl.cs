@@ -8,8 +8,6 @@ using Pryts.Client.Infra.Cfg;
 using System.Text.Json;
 using Tsinswreng.CsCfg;
 using Tsinswreng.CsCfg.Json;
-using Tsinswreng.CsCfg.Jsonr;
-using Tsinswreng.CsJsonr;
 
 public partial class AppCfg{
 
@@ -68,24 +66,18 @@ public partial class AppCfg{
 		return null;
 	}
 
-	private static partial JsonrFileCfgReader OpenReader(str Path){
+	private static partial JsonFileCfgReader OpenReader(str Path){
 		try{
-			return new JsonrFileCfgReader(Path, RoSrcName);
-		}
-		catch(JsonrException Ex){
-			throw new InvalidOperationException($"{Path} 第 {Ex.Line} 行第 {Ex.Col} 列：{Ex.Message}", Ex);
+			return new JsonFileCfgReader(Path, RoSrcName);
 		}
 		catch(JsonException Ex){
 			throw new InvalidOperationException($"{Path}：{Ex.Message}", Ex);
 		}
 	}
 
-	private static partial JsonrFileCfgAccessor OpenAccessor(str Path){
+	private static partial JsonFileCfgAccessor OpenAccessor(str Path){
 		try{
-			return new JsonrFileCfgAccessor(Path, RwSrcName);
-		}
-		catch(JsonrException Ex){
-			throw new InvalidOperationException($"{Path} 第 {Ex.Line} 行第 {Ex.Col} 列：{Ex.Message}", Ex);
+			return new JsonFileCfgAccessor(Path, RwSrcName);
 		}
 		catch(JsonException Ex){
 			throw new InvalidOperationException($"{Path}：{Ex.Message}", Ex);
