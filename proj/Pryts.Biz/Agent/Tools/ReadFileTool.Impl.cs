@@ -30,7 +30,7 @@ public partial class ReadFileTool {
 		Limit = Math.Min(Limit, DefaultLimit);
 
 		// 2: 解析路徑並做存在性檢查。目錄與不存在的檔案是兩種不同的錯，分開說。
-		if (!ToolPath.TryResolveInCwd(RawPath, Ctx.Cwd, out var Full, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(RawPath, Ctx.Cwd, Spill?.SessionsRoot, out var Full, out var PErr)) {
 			return ToolOuts.Err(PErr!);
 		}
 		if (Directory.Exists(Full)) {
@@ -116,6 +116,23 @@ public partial class ReadFileTool {
 			if (Truncated) {
 				var Next = Offset + Emitted;
 				Sb.Append($"[truncated: showing {Emitted} line(s) from line {Offset}; use offset={Next} to continue]\n");
+
+				// 截斷時把整份檔案落檔；模型可用 read 讀回，不讓大輸出永久丟失。
+				if (Spill is not null) {
+					try {
+						var FullText = await File.ReadAllTextAsync(Full, Ct);
+						var R = await Spill.SpillAsync(Ctx.SessId, FullText, Ct);
+						Sb.Append(R.Ok
+							? SvcSpill.MkNotice(R) + "\n"
+							: $"[spill failed: {R.Error}]\n");
+					} catch (Exception ex) when (
+						ex is IOException
+						or UnauthorizedAccessException
+						or System.Security.SecurityException
+					) {
+						Sb.Append($"[spill failed: {ex.Message}]\n");
+					}
+				}
 			}
 			return ToolOuts.Ok(Sb.ToString());
 		} catch (Exception ex) when (

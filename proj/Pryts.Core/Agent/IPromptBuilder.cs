@@ -24,4 +24,11 @@ public interface IPromptBuilder{
 public interface ICompactor{
 	[Doc("判斷是否需要壓縮並執行; 真的壓了回 true。")]
 	Task<bool> MaybeCompact(str SessId, CT Ct);
+
+	[Doc("""
+	無視閾值, 立即壓縮一次。
+	*用途*: 使用者主動下 `/compact` 這類命令時要立刻見效, 不能等閾值。
+	#Rtn[真的壓了回 true; 歷史太短無可壓時回 false。]
+	""")]
+	Task<bool> ForceCompact(str SessId, CT Ct);
 }

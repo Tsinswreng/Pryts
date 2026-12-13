@@ -1,5 +1,6 @@
 namespace Pryts.Biz.Agent.Tools;
 
+using Pryts.Biz.Agent;
 using System.Text;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
@@ -41,8 +42,11 @@ public partial class BashTool : ITool {
 		[Doc("保護下列兩個欄位；兩個 `DataReceived` 回調會在執行緒池上並行進來。")]
 		public readonly obj Gate = new();
 
-		[Doc("累積的輸出。")]
+		[Doc("累積的輸出（受上限保護）。")]
 		public readonly StringBuilder Sb = new();
+
+		[Doc("完整輸出；不受上限保護，截斷時用它落檔。")]
+		public readonly StringBuilder Full = new();
 
 		[Doc("是否已因上限被截斷。")]
 		public bool Truncated;
@@ -54,11 +58,14 @@ public partial class BashTool : ITool {
 	[Doc("構造子；背景任務要交給共享的管理器。")]
 	public partial BashTool(SvcJobs Jobs);
 
+		[Doc("輸出溢出時把全文落到會話目錄的服務；容器未註冊時為 null。")]
+	public SvcSpill? Spill {get;set;}
+
 	[Doc("工具的靜態聲明。")]
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Bash,
 		Description = """
-			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged and capped at 1,000,000 characters; a trailing `[output truncated: ...]` line reports when the cap was hit. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode.
+			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged and capped at 1,000,000 characters; a trailing `[output truncated: ...]` line reports when the cap was hit, and the full output is written under the session spill directory with its path appended. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode.
 			""",
 		ParamsSchemaJson = """
 			{

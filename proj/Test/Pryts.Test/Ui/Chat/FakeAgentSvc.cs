@@ -1,8 +1,8 @@
 namespace Pryts.Test.Ui.Chat;
 
 using Pryts.Core.Agent;
-using Pryts.Core.Session;
 using Pryts.Core.Llm;
+using Pryts.Core.Session;
 using Tsinswreng.CsCore;
 
 [Doc("""
@@ -38,9 +38,14 @@ public class FakeAgentSvc : IAgentSvc {
 	[Doc("Fork 被呼叫的記錄：(來源會話, 截止事件 id)。")]
 	public List<(str SessId, str? FromEvId)> Forks { get; } = [];
 
+	[Doc("CreateSess 被呼叫的記錄：(工作目錄, 模型)；`/clear` 用它確認沿用了原會話的設定。")]
+	public List<(str? Cwd, str? Model)> Created { get; } = [];
+
 	public Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
+		Created.Add((Cwd, Model));
 		return Task.FromResult(new SessMeta {
-			Id = "fake-sess",
+			// 每次給不同 id：清空、重新生成都會用到「新會話」，撞 id 會讓斷言失去意義。
+			Id = "new-" + Created.Count,
 			Cwd = Cwd ?? "",
 			Model = Model,
 		});
@@ -71,5 +76,137 @@ public class FakeAgentSvc : IAgentSvc {
 			yield return Ev;
 			await Task.Yield();
 		}
+	}
+}
+
+
+[Doc("""
+記憶體版會話存儲：給只關心「命令有沒有動到中繼資料」的用例用。
+
+*為何不用真的檔案*: 斜線命令測的是 Vm 的行為，不該為了它去建臨時目錄；
+需要真檔案行為的用例在引擎那邊已經有了。
+""")]
+public class FakeSessionStore : ISessionStore {
+	[Doc("會話 id → 中繼資料。")]
+	public Dictionary<str, SessMeta> Metas { get; } = [];
+
+	[Doc("會話 id → 事件。")]
+	public Dictionary<str, List<SessEv>> Evs { get; } = [];
+
+	[Doc("附件相對路徑 → 內容。")]
+	public Dictionary<str, ImgIn> Attachments { get; } = [];
+
+	i32 _Seq;
+	i32 _AttSeq;
+
+	public Task<SessMeta> Create(SessMeta Meta, CT Ct) {
+		var Id = str.IsNullOrWhiteSpace(Meta.Id) ? "s" + (++_Seq) : Meta.Id;
+		var Now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+		var M = new SessMeta {
+			Id = Id,
+			Cwd = Meta.Cwd,
+			Title = Meta.Title,
+			Model = Meta.Model,
+			ParentId = Meta.ParentId,
+			CreatedAt = Meta.CreatedAt == 0 ? Now : Meta.CreatedAt,
+			UpdatedAt = Now,
+		};
+		Metas[Id] = M;
+		Evs[Id] = [];
+		return Task.FromResult(M);
+	}
+
+	public Task<IList<SessMeta>> List(CT Ct) {
+		IList<SessMeta> R = Metas.Values
+			.OrderByDescending(x => x.UpdatedAt)
+			.ToList();
+		return Task.FromResult(R);
+	}
+
+	public Task<SessMeta?> Get(str SessId, CT Ct) {
+		Metas.TryGetValue(SessId, out var M);
+		return Task.FromResult(M);
+	}
+
+	public Task UpdateMeta(SessMeta Meta, CT Ct) {
+		if (!Metas.TryGetValue(Meta.Id, out var M)) {
+			throw new InvalidOperationException($"會話不存在：{Meta.Id}");
+		}
+		M.Cwd = Meta.Cwd;
+		M.Title = Meta.Title;
+		M.Model = Meta.Model;
+		M.ParentId = Meta.ParentId;
+		return Task.CompletedTask;
+	}
+
+	public Task Append(str SessId, SessEv Ev, CT Ct) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			throw new InvalidOperationException($"會話不存在：{SessId}");
+		}
+		List.Add(Ev);
+		Metas[SessId].UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+		return Task.CompletedTask;
+	}
+
+	public async IAsyncEnumerable<SessEv> Read(
+		str SessId,
+		[System.Runtime.CompilerServices.EnumeratorCancellation] CT Ct
+	) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			yield break;
+		}
+		// 先快照：用例可能在列舉期間追加事件。
+		foreach (var Ev in List.ToArray()) {
+			Ct.ThrowIfCancellationRequested();
+			yield return Ev;
+			await Task.Yield();
+		}
+	}
+
+	public Task<IList<AttachmentRef>> AppendAttachments(
+		str SessId, IList<ImgIn> Images, CT Ct
+	) {
+		var R = new List<AttachmentRef>();
+		foreach (var Img in Images) {
+			var Id = "a" + (++_AttSeq);
+			var Rel = "attachments/" + Id;
+			Attachments[Rel] = Img;
+			R.Add(new AttachmentRef {
+				Id = Id,
+				MediaType = Img.MediaType,
+				RelPath = Rel,
+				SizeBytes = Img.Base64.Length,
+			});
+		}
+		return Task.FromResult<IList<AttachmentRef>>(R);
+	}
+
+	public Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct) {
+		if (!Attachments.TryGetValue(Ref.RelPath, out var Img)) {
+			throw new FileNotFoundException($"附件不存在：{Ref.RelPath}");
+		}
+		return Task.FromResult(Img);
+	}
+}
+
+[Doc("假壓縮器：只記錄呼叫與回傳預設結果，不真的生成摘要。")]
+public class FakeCompactor : ICompactor {
+	[Doc("ForceCompact 的回傳值。")]
+	public bool Result { get; set; }
+
+	[Doc("ForceCompact 被呼叫的次數。")]
+	public i32 ForceCalls { get; set; }
+
+	[Doc("MaybeCompact 被呼叫的次數。")]
+	public i32 MaybeCalls { get; set; }
+
+	public Task<bool> MaybeCompact(str SessId, CT Ct) {
+		MaybeCalls++;
+		return Task.FromResult(Result);
+	}
+
+	public Task<bool> ForceCompact(str SessId, CT Ct) {
+		ForceCalls++;
+		return Task.FromResult(Result);
 	}
 }

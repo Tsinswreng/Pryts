@@ -36,4 +36,26 @@ public static partial class ToolPath {
 	#Rtn[是否解析成功且在目錄內。]
 	""")]
 	public static partial bool TryResolveInCwd(str Path, str Cwd, out str Full, out str? Err);
+
+	[Doc($$"""
+	同上，但額外允許「會話 spill 目錄」這個第二根。
+
+	*為何需要第二根*：工具輸出溢出時，全文落在 `{baseDir}/sessions/{sessId}/spill/`；
+	模型要能用 `read` 讀回，就不能被工作目錄圍籬擋住。
+	只放行 `sessions`，不是整個應用儲存區。
+
+	#Prm[{{nameof(Path)}}][原始路徑。]
+	#Prm[{{nameof(Cwd)}}][會話工作目錄。]
+	#Prm[{{nameof(ExtraRoot)}}][第二個允許根；null／空串表示沒有。]
+	#Prm[{{nameof(Full)}}][解析後的絕對路徑；越界或失敗時為空串。]
+	#Prm[{{nameof(Err)}}][失敗原因；成功時為 null。]
+	#Rtn[是否解析成功且在任一允許根內。]
+	""")]
+	public static partial bool TryResolveInCwd(
+		str Path
+		,str Cwd
+		,str? ExtraRoot
+		,out str Full
+		,out str? Err
+	);
 }

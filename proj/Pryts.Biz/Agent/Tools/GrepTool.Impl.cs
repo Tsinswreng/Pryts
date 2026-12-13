@@ -57,7 +57,13 @@ public partial class GrepTool {
 		}
 
 		// 3: 解析搜尋範圍。`path` 可以是檔案或目錄。
-		if (!ToolPath.TryResolveInCwd(RawPath ?? ".", Ctx.Cwd, out var Base, out var PErr)) {
+		if (!ToolPath.TryResolveInCwd(
+			RawPath ?? "."
+			,Ctx.Cwd
+			,Spill?.SessionsRoot
+			,out var Base
+			,out var PErr
+		)) {
 			return ToolOuts.Err(PErr!);
 		}
 		var IsSingleFile = File.Exists(Base);
@@ -65,26 +71,23 @@ public partial class GrepTool {
 			return ToolOuts.Err($"Path not found: {Base}");
 		}
 
-		// 4: 收集命中。單檔與目錄走同一套掃描，差別只在檔案的來源與顯示路徑。
+		// 4: 收集全部命中。超過上限時仍要繼續掃完，才能把「完整結果」落檔；
+		//    不能像以前一樣一到上限就停，否則 spill 出來的只是被截斷的那一份。
 		var Hits = new List<Hit>();
-		var Truncated = false;
 		if (IsSingleFile) {
 			var Name = System.IO.Path.GetFileName(Base);
 			if (Glob is null || Glob.IsMatch(Name)) {
-				var Err = await ScanFile(Base, DisplayPath(Ctx.Cwd, Base), Rx, MaxResults, Hits, (v) => Truncated = v, Ct);
+				var Err = await ScanFile(Base, DisplayPath(Ctx.Cwd, Base), Rx, Hits, Ct);
 				if (Err is not null) {
 					return ToolOuts.Err(Err);
 				}
 			}
 		} else {
 			foreach (var F in FileWalk.Enumerate(Base)) {
-				if (Truncated) {
-					break;
-				}
 				if (Glob is not null && !Glob.IsMatch(F.Rel)) {
 					continue;
 				}
-				var Err = await ScanFile(F.Full, DisplayPath(Ctx.Cwd, F.Full), Rx, MaxResults, Hits, (v) => Truncated = v, Ct);
+				var Err = await ScanFile(F.Full, DisplayPath(Ctx.Cwd, F.Full), Rx, Hits, Ct);
 				if (Err is not null) {
 					return ToolOuts.Err(Err);
 				}
@@ -107,10 +110,22 @@ public partial class GrepTool {
 			var H = Hits[i];
 			Sb.Append(H.File).Append(':').Append(H.Line).Append(':').Append(H.Text).Append('\n');
 		}
-		if (Truncated) {
+		if (Hits.Count > Take) {
 			Sb.Append(
 				$"[truncated: stopped at maxResults={MaxResults}; narrow `path`/`glob` or raise `maxResults` (hard cap {MaxResultsCap})]\n"
 			);
+
+			// 截斷時把完整命中清單落檔；模型可用 read 讀回。
+			if (Spill is not null) {
+				var FullText = new StringBuilder();
+				foreach (var H in Hits) {
+					FullText.Append(H.File).Append(':').Append(H.Line).Append(':').Append(H.Text).Append('\n');
+				}
+				var R = await Spill.SpillAsync(Ctx.SessId, FullText.ToString(), Ct);
+				Sb.Append(R.Ok
+					? SvcSpill.MkNotice(R) + "\n"
+					: $"[spill failed: {R.Error}]\n");
+			}
 		}
 		return ToolOuts.Ok(Sb.ToString());
 	}
@@ -120,9 +135,7 @@ public partial class GrepTool {
 		str Full
 		,str Display
 		,Regex Rx
-		,i64 MaxResults
 		,List<Hit> Hits
-		,Action<bool> SetTruncated
 		,CT Ct
 	) {
 		// 1: 先看大小。取不到大小（競態刪除）就當作跳過。
@@ -174,10 +187,6 @@ public partial class GrepTool {
 				LineNo++;
 				if (!Rx.IsMatch(Line)) {
 					continue;
-				}
-				if (Hits.Count >= MaxResults) {
-					SetTruncated(true);
-					return null;
 				}
 				Hits.Add(new Hit {
 					File = Display,

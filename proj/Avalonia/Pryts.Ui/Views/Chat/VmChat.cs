@@ -24,8 +24,10 @@ using Tsinswreng.CsCore;
 *串流不重建控件樹*: 增量只改助手氣泡的 `Text`，控件只在「新增一項」時才建立；
 氣泡本身由 `Items` 的虛擬化清單管理。
 
-*重新生成*: 目前等於「把最後一條用戶訊息再送一次」。契約裡還沒有截斷／分支，
-故本輪只做到這裡，等 Core 提供 fork／trim 後改成真正的重生成。
+*重新生成*: 分叉到最後一條用戶訊息之前，在新會話上重發，日誌不會多一條重複輸入。
+
+*斜線命令*: 輸入以 `/` 開頭時先當命令處理，不送模型、不進日誌；
+認不得的命令回「未知命令」並列出可用命令。命令的結果以系統提示氣泡顯示。
 """)]
 public partial class VmChat : AppVmBase, IMk<VmChat> {
 
@@ -38,11 +40,33 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("不注入依賴的建立方式；容器沒有註冊時由 `Di.DiOrMk` 退回它。")]
 	public static partial VmChat Mk();
 
-	[Doc("測試與預覽用的建立方式：直接給服務或 null，不碰全域容器。")]
-	public static partial VmChat Mk(IAgentSvc? Agent);
+	[Doc("""
+	測試與預覽用的建立方式：直接給服務或 null，不碰全域容器。
+	*為何存儲與壓縮器可選*: 只有斜線命令會用到它們；一般發送只需要會話服務。
+	""")]
+	public static partial VmChat Mk(
+		IAgentSvc? Agent,
+		ISessionStore? Store = null,
+		ICompactor? Compactor = null
+	);
 
 	[Doc("會話服務；容器未註冊時為 null，此時發送與跟隨都變成空操作並在狀態列說明。")]
 	public IAgentSvc? Agent { get; set; }
+
+	[Doc("會話存儲；`/clear` 要讀當前會話的工作目錄、`/model` 要更新中繼資料。")]
+	public ISessionStore? Store { get; set; }
+
+	[Doc("壓縮器；`/compact` 用它無視閾值立即壓縮。")]
+	public ICompactor? Compactor { get; set; }
+
+	[Doc("""
+	讀取權限模式的可替換入口；null 表示直接讀 `AppCfg`。
+	*為何留這個洞*: 單元測試不該碰真實配置檔；正式路徑仍走 `AppCfg`。
+	""")]
+	public Func<str>? ReadPermCfg { get; set; }
+
+	[Doc("寫入權限模式的可替換入口；null 表示寫 `AppCfg` 並保存。")]
+	public Action<str>? WritePermCfg { get; set; }
 
 	[Doc("服務是否就緒。")]
 	public partial bool IsReady { get; }
@@ -215,6 +239,40 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 
 	[Doc("把一條例外或失敗訊息顯示成錯誤氣泡。")]
 	public partial void ReportErr(str Message);
+
+	[Doc("把一句系統提示顯示成提示氣泡。")]
+	public partial void AddInfo(str Text);
+
+	[Doc($$"""
+	執行一條已解析的斜線命令。
+	#Prm[{{nameof(Cmd)}}][解析結果；種類不為 None。]
+	""")]
+	public partial Task<nil> RunSlashAsync(SlashCmd Cmd, CT Ct);
+
+	[Doc("`/clear`：開一個同工作目錄、同模型的新會話並切過去。")]
+	public partial Task<nil> RunClearAsync(CT Ct);
+
+	[Doc("`/compact`：立即壓縮；結果以提示氣泡回報。")]
+	public partial Task<nil> RunCompactAsync(CT Ct);
+
+	[Doc("`/model [名稱]`：沒有參數時顯示當前模型，有參數時寫回會話中繼資料。")]
+	public partial Task<nil> RunModelAsync(str Arg, CT Ct);
+
+	[Doc("`/perm [full|readonly]`：沒有參數時顯示當前權限，有參數時寫入配置並保存。")]
+	public partial Task<nil> RunPermAsync(str Arg, CT Ct);
+
+	[Doc("讀取當前的權限模式字串；可被 `ReadPermCfg` 替換。")]
+	public partial str CfgPermRead();
+
+	[Doc("把權限模式寫回配置並保存；失敗只留訊息，不影響其他功能。")]
+	public partial Task<nil> SavePermAsync(CT Ct);
+
+	[Doc($$"""
+	把配置裡的權限字串轉成可讀文字。
+	#Prm[{{nameof(Value)}}][配置值：`full` 或 `readonly`。]
+	#Rtn[「完全」或「只讀」。]
+	""")]
+	private static partial str PermText(str Value);
 
 	[Doc($$"""
 	發送一輪；測試與內部命令都走這一個。

@@ -58,6 +58,23 @@ public static class ToolTestKit {
 		return Tool.Run(Call, Ctx, CancellationToken.None);
 	}
 
+	[Doc("從溢出提示行取出 spill 檔的絕對路徑；找不到時回空串。")]
+	public static str ExtractSpillPath(str Content) {
+		const str Key = "完整內容見 ";
+		var Start = Content.IndexOf(Key, StringComparison.Ordinal);
+		if (Start < 0) {
+			return "";
+		}
+		Start += Key.Length;
+		var End = Content.IndexOf('（', Start);
+		if (End < 0) {
+			End = Content.IndexOf('\n', Start);
+		}
+		return End < 0
+			? Content[Start..].Trim()
+			: Content[Start..End].Trim();
+	}
+
 	[Doc("數輸出中有幾行檔案內容（排除以 `[` 開頭的提示行與空行）。")]
 	public static i32 CountContentLines(str Content) {
 		return Content

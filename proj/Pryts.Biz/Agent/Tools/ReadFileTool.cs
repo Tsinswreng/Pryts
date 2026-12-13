@@ -1,5 +1,6 @@
 namespace Pryts.Biz.Agent.Tools;
 
+using Pryts.Biz.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
 using Tsinswreng.CsCore;
@@ -26,11 +27,14 @@ public partial class ReadFileTool : ITool {
 	[Doc("單行最多保留的字符數；超过就截断，避免一行吃掉整個預算。")]
 	public const i32 MaxLineChars = 4000;
 
+		[Doc("輸出溢出時把全文落到會話目錄的服務；容器未註冊時為 null。")]
+	public SvcSpill? Spill {get;set;}
+
 	[Doc("工具的靜態聲明。")]
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Read,
 		Description = """
-			Read a UTF-8 text file and return line-numbered content. Each output line is `<line number>\t<content>`; line numbers are 1-based. Use offset and limit to page through large files. At most 2000 lines or 256 KiB (whichever comes first) are returned per call; when the result is truncated, a trailing `[truncated: ...]` line tells you which offset to use next. Lines longer than 4000 characters are truncated and marked. Binary files containing NUL bytes are refused with an error. Relative paths resolve against the session working directory. Directories are rejected; use glob or grep instead. Paths outside the session working directory are rejected.
+			Read a UTF-8 text file and return line-numbered content. Each output line is `<line number>\t<content>`; line numbers are 1-based. Use offset and limit to page through large files. At most 2000 lines or 256 KiB (whichever comes first) are returned per call; when the result is truncated, a trailing `[truncated: ...]` line tells you which offset to use next. Lines longer than 4000 characters are truncated and marked. Binary files containing NUL bytes are refused with an error. Relative paths resolve against the session working directory. Directories are rejected; use glob or grep instead. Paths outside the session working directory are rejected; the session spill directory is also allowed. When the result is truncated, the full file text is written under the session spill directory and its path is appended.
 			""",
 		ParamsSchemaJson = """
 			{

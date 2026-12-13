@@ -19,5 +19,6 @@ public partial class TestTools : Tester {
 		RegisterSkill();
 		RegisterTodoWrite();
 		RegisterSubagents();
+		RegisterSpill();
 	}
 }

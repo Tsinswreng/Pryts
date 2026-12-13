@@ -4,6 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
+using Pryts.Biz.LocalClient.Infra.Cfg;
+using Pryts.Client.Infra.Cfg;
 
 // 實現文件：只放 VmChat 的函數實現，聲明見 VmChat.cs。
 
@@ -13,6 +15,9 @@ public partial class VmChat {
 		// 1: 容器可能還沒註冊 IAgentSvc（單獨預覽、單元測試），取不到就留 null；
 		//    狀態列會說明未就緒，按鈕仍是安全的空操作，不可讓構造器拋。
 		Agent = TryGetSvc<IAgentSvc>();
+		// 斜線命令要用到存儲與壓縮器；取不到時各自回「未就緒」，不影響一般發送。
+		Store = TryGetSvc<ISessionStore>();
+		Compactor = TryGetSvc<ICompactor>();
 		StatusText = Agent is null
 			? Todo.I18n("未就緒：會話服務尚未註冊")
 			: Todo.I18n("尚未選擇會話");
@@ -30,9 +35,15 @@ public partial class VmChat {
 		return Vm;
 	}
 
-	public static partial VmChat Mk(IAgentSvc? Agent) {
+	public static partial VmChat Mk(
+		IAgentSvc? Agent,
+		ISessionStore? Store,
+		ICompactor? Compactor
+	) {
 		var Vm = new VmChat();
 		Vm.Agent = Agent;
+		Vm.Store = Store;
+		Vm.Compactor = Compactor;
 		Vm.StatusText = Agent is null
 			? Todo.I18n("未就緒：會話服務尚未註冊")
 			: Todo.I18n("尚未選擇會話");
@@ -189,6 +200,162 @@ public partial class VmChat {
 		StatusText = Message;
 	}
 
+	public partial void AddInfo(str Text) {
+		AddItem(new VmChatInfoItem { Text = Text });
+	}
+
+	public partial async Task<nil> RunSlashAsync(SlashCmd Cmd, CT Ct) {
+		switch (Cmd.Kind) {
+			case ESlashCmdKind.Clear:
+				await RunClearAsync(Ct);
+				break;
+			case ESlashCmdKind.Compact:
+				await RunCompactAsync(Ct);
+				break;
+			case ESlashCmdKind.Model:
+				await RunModelAsync(Cmd.Arg, Ct);
+				break;
+			case ESlashCmdKind.Perm:
+				await RunPermAsync(Cmd.Arg, Ct);
+				break;
+			default:
+				// 未知命令不猜、不送模型；把可用命令整段回給使用者。
+				AddInfo(Todo.I18n($"未知命令：{Cmd.Raw.Trim()}"));
+				AddInfo(SlashCmd.Usage());
+				StatusText = Todo.I18n("未知命令");
+				break;
+		}
+		return NIL;
+	}
+
+	public partial async Task<nil> RunClearAsync(CT Ct) {
+		if (Agent is null || Store is null) {
+			AddInfo(Todo.I18n("未就緒：會話服務尚未註冊，無法清空。"));
+			return NIL;
+		}
+
+		// 1: 讀當前會話，沿用它的工作目錄與模型。清空＝開新會話，不是刪日誌：
+		//    事件只追加，舊會話仍完整留在清單裡。
+		var Meta = await Store.Get(SessionId, Ct);
+		if (Meta is null) {
+			AddInfo(Todo.I18n("找不到當前會話，無法清空。"));
+			return NIL;
+		}
+		var NewMeta = await Agent.CreateSess(Meta.Cwd, Meta.Model, Ct);
+
+		// 2: 切過去。附帶的圖片屬於舊會話的草稿，一併清掉以免誤送。
+		ClearImages();
+		OpenSession(NewMeta.Id);
+		SessionSwitched?.Invoke(NewMeta.Id);
+		AddInfo(Todo.I18n($"已清空：開了一個新會話（{NewMeta.Id}），舊會話仍保留在清單裡。"));
+		return NIL;
+	}
+
+	public partial async Task<nil> RunCompactAsync(CT Ct) {
+		if (Compactor is null) {
+			AddInfo(Todo.I18n("未就緒：壓縮器尚未註冊。"));
+			return NIL;
+		}
+		if (str.IsNullOrWhiteSpace(SessionId)) {
+			AddInfo(Todo.I18n("尚未選擇會話。"));
+			return NIL;
+		}
+
+		try {
+			// 無視閾值立即壓；回 false 代表歷史太短，沒有可壓的東西。
+			var Done = await Compactor.ForceCompact(SessionId, Ct);
+			AddInfo(Done
+				? Todo.I18n("已壓縮上下文。")
+				: Todo.I18n("歷史太短，無需壓縮。"));
+		}
+		catch (Exception Ex) {
+			ReportErr(Todo.I18n("壓縮失敗：") + Ex.Message);
+		}
+		return NIL;
+	}
+
+	public partial async Task<nil> RunModelAsync(str Arg, CT Ct) {
+		if (Store is null) {
+			AddInfo(Todo.I18n("未就緒：會話存儲尚未註冊。"));
+			return NIL;
+		}
+		var Meta = await Store.Get(SessionId, Ct);
+		if (Meta is null) {
+			AddInfo(Todo.I18n("找不到當前會話。"));
+			return NIL;
+		}
+
+		// 沒有參數＝查詢。
+		if (str.IsNullOrWhiteSpace(Arg)) {
+			var Cur = str.IsNullOrWhiteSpace(Meta.Model)
+				? Todo.I18n("（用全局預設）")
+				: Meta.Model;
+			AddInfo(Todo.I18n($"目前模型：{Cur}"));
+			return NIL;
+		}
+
+		// 有參數＝切換，写回會話中繼資料；下一輪生效。
+		Meta.Model = Arg.Trim();
+		await Store.UpdateMeta(Meta, Ct);
+		AddInfo(Todo.I18n($"已切換模型：{Meta.Model}（下一輪生效）"));
+		return NIL;
+	}
+
+	public partial async Task<nil> RunPermAsync(str Arg, CT Ct) {
+		// 沒有參數＝查詢。
+		if (str.IsNullOrWhiteSpace(Arg)) {
+			AddInfo(Todo.I18n($"目前權限：{PermText(CfgPermRead())}"));
+			return NIL;
+		}
+
+		var Norm = Arg.Trim().ToLowerInvariant();
+		if (Norm is not ("full" or "readonly")) {
+			AddInfo(Todo.I18n("用法：/perm full 或 /perm readonly"));
+			return NIL;
+		}
+
+		// 測試替身優先；正式路徑寫 AppCfg 並保存。引擎每次取配置，故下一輪即生效。
+		if (WritePermCfg is not null) {
+			WritePermCfg(Norm);
+			AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}"));
+			return NIL;
+		}
+		if (AppCfg.Inst.Writable is null) {
+			AddInfo(Todo.I18n("配置沒有可寫源：未能切換權限。"));
+			return NIL;
+		}
+		AppCfg.Inst.SetNoSave(KeysAppCfg.PermMode, Norm);
+		Fire(SavePermAsync(default));
+		AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}（已保存）"));
+		return NIL;
+	}
+
+	public partial str CfgPermRead() {
+		try {
+			return ReadPermCfg?.Invoke() ?? AppCfg.Inst.Get(KeysAppCfg.PermMode);
+		}
+		catch (Exception) {
+			// 配置尚未 Setup 時就當默認值；查詢權限不該讓命令崩掉。
+			return "full";
+		}
+	}
+
+	public partial async Task<nil> SavePermAsync(CT Ct) {
+		try {
+			await AppCfg.Inst.Save(Ct);
+		}
+		catch (Exception Ex) {
+			RunOnUi(() => ReportErr(Todo.I18n("保存權限設定失敗：") + Ex.Message));
+		}
+		return NIL;
+	}
+
+	private static partial str PermText(str Value) {
+		return Value == "readonly"
+			? Todo.I18n("只讀")
+			: Todo.I18n("完全");
+	}
+
 	public partial async Task<nil> SendAsync(str? Text, CT Ct) {
 		// 1: 前置條件。任何一條不成立都只改狀態列，不拋到 UI 事件處理器裡。
 		if (Agent is null) {
@@ -211,7 +378,15 @@ public partial class VmChat {
 			return NIL;
 		}
 
-		// 2: 立刻清掉輸入區，讓使用者能繼續打字；送出失敗時狀態列會說明。
+		// 2: 斜線命令：不進日誌、不送模型。命令自己負責把結果顯示成提示氣泡。
+		var Cmd = SlashCmd.Parse(Body);
+		if (Cmd.Kind != ESlashCmdKind.None) {
+			InputText = "";
+			await RunSlashAsync(Cmd, Ct);
+			return NIL;
+		}
+
+		// 3: 立刻清掉輸入區，讓使用者能繼續打字；送出失敗時狀態列會說明。
 		LastUserText = Body;
 		InputText = "";
 		ClearImages();

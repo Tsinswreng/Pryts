@@ -8,7 +8,7 @@ using Tsinswreng.CsCore;
 
 [Doc("{{nameof(AcpServer)}} 的實現。")]
 public partial class AcpServer {
-	public partial AcpServer(IAgentSvc Svc, ISessionStore Store, AcpServerCfg? Cfg = null) {
+	public partial AcpServer(IAgentSvc Svc, ISessionStore Store, AcpServerCfg? Cfg) {
 		// 1: 引擎與持久化都是必需的; 沒有它們就沒有任何會話可以誠實地服務。
 		this.Svc = Svc ?? throw new ArgumentNullException(nameof(Svc));
 		this.Store = Store ?? throw new ArgumentNullException(nameof(Store));

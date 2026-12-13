@@ -19,7 +19,7 @@ using Tsinswreng.CsCore;
 *權限*：只讀模式下一律拒絕。
 """)]
 public partial class EditFileTool : ITool {
-	[Doc("工具的靜態聲明。")]
+		[Doc("工具的靜態聲明。")]
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Edit,
 		Description = """

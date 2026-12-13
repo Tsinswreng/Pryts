@@ -2,6 +2,7 @@ namespace Pryts.Test.Agent.Tools;
 
 using System.Runtime.CompilerServices;
 using Pryts.Core.Agent;
+using Pryts.Core.Infra;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
 using Tsinswreng.CsCore;
@@ -167,5 +168,16 @@ public sealed class FakeUserAsk : IUserAsk {
 	public Task<AskAns> Ask(AskReq Req, CT Ct) {
 		Last = Req;
 		return Task.FromResult(Answer);
+	}
+}
+
+
+[Doc("測試用的應用儲存區根目錄；直接回傳指定路徑。")]
+public sealed class FakeBaseDir : I_GetBaseDir {
+	[Doc("要回傳的根目錄。")]
+	public str Path {get;set;} = "";
+
+	public str GetBaseDir() {
+		return Path;
 	}
 }

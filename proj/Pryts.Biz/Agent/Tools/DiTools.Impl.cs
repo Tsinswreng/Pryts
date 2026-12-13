@@ -1,6 +1,7 @@
 namespace Pryts.Biz.Agent.Tools;
 
 using Microsoft.Extensions.DependencyInjection;
+using Pryts.Biz.Agent;
 using Pryts.Core.Agent;
 using Pryts.Core.Session;
 using Pryts.Core.Tools;
@@ -11,13 +12,18 @@ public static partial class DiTools {
 		// 1: 背景任務管理器是單例；bash 與三個 job 工具共用。
 		z.AddSingleton<SvcJobs>();
 
+		// 1.5: 輸出溢出落檔服務；四個會截斷輸出的工具共用。
+		z.AddSingleton<SvcSpill>(Sp => new SvcSpill(Sp.GetService<Pryts.Core.Infra.I_GetBaseDir>()));
+
 		// 2: 工具本身無狀態（除了注入的管理器），全部單例。
-		z.AddSingleton<ITool, ReadFileTool>();
+		z.AddSingleton<ITool>(Sp => new ReadFileTool { Spill = Sp.GetService<SvcSpill>() });
 		z.AddSingleton<ITool, WriteFileTool>();
 		z.AddSingleton<ITool, EditFileTool>();
-		z.AddSingleton<ITool, GlobTool>();
-		z.AddSingleton<ITool, GrepTool>();
-		z.AddSingleton<ITool, BashTool>();
+		z.AddSingleton<ITool>(Sp => new GlobTool { Spill = Sp.GetService<SvcSpill>() });
+		z.AddSingleton<ITool>(Sp => new GrepTool { Spill = Sp.GetService<SvcSpill>() });
+		z.AddSingleton<ITool>(Sp => new BashTool(Sp.GetRequiredService<SvcJobs>()) {
+			Spill = Sp.GetService<SvcSpill>(),
+		});
 		z.AddSingleton<ITool, JobListTool>();
 		z.AddSingleton<ITool, JobOutputTool>();
 		z.AddSingleton<ITool, JobKillTool>();

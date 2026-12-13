@@ -101,7 +101,7 @@ public static partial class AcpCodec {
 		});
 	}
 
-	public static partial str MkErr(JsonElement Id, i32 Code, str Message, str? DataJson = null) {
+	public static partial str MkErr(JsonElement Id, i32 Code, str Message, str? DataJson) {
 		// 1: 錯誤物件按協議給 code 與 message; data 只有呼叫方明確要給時才寫。
 		return AcpJson.Write(W => {
 			W.WriteStartObject();

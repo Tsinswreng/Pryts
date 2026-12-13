@@ -37,6 +37,8 @@ public partial class TestAgentEngine {
 		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
 		var Long = new str('長', 400);
 		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg(Long), CT.None);
+		// 至少要有一問一答才有「可摘要的歷史」；只有一條訊息時 ForceCompact 會判定歷史太短。
+		await Env.Store.Append(Meta.Id, SessEvMk.AssistantMsg("我明白了。", null, "m"), CT.None);
 
 		// 1: 摘要由模型生成；腳本只吐正文與正常結束。
 		Env.Llm.Scripts.Enqueue([
@@ -76,6 +78,7 @@ public partial class TestAgentEngine {
 		using var Env = EngineTestKit.MkEnv(CompactThreshold: 10);
 		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
 		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg(new str('字', 400)), CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.AssistantMsg("收到。", null, "m"), CT.None);
 
 		// 模型只回結束、沒有正文：這種摘要不能採用。
 		Env.Llm.Scripts.Enqueue([EngineTestKit.ChunkDone("stop")]);
@@ -85,7 +88,7 @@ public partial class TestAgentEngine {
 		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
 		T(!Evs.Any(x => x.Type == ESessEvType.Compact), "空摘要不該追加 Compact 事件");
 		var Hist = await Env.PromptBuilder.BuildHistory(Meta.Id, CT.None);
-		T(Hist.Count == 1, "歷史應保持原樣");
+		T(Hist.Count == 2, "歷史應保持原樣（一問一答）");
 		return NIL;
 	}
 }

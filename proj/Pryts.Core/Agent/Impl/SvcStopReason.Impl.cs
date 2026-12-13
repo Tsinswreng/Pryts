@@ -2,12 +2,6 @@ namespace Pryts.Core.Agent;
 
 // 實現文件：只放 SvcStopReason 各成員的實現，聲明見 SvcStopReason.cs。
 
-[Doc($$"""
-{{nameof(SvcStopReason)}} 的實現。
-
-*這幾個字串是對外協議*: 日誌、界面與 ACP 的 `stopReason` 都直接用它們，
-改字等於改協議；故取值集中在這裡，且與 `AcpStopReason` 的映射表對齊。
-""")]
 public static partial class SvcStopReason {
 	public static partial str EndTurn => "end_turn";
 	public static partial str Cancelled => "cancelled";

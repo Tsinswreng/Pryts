@@ -52,17 +52,25 @@ public class SvcCompactor : ICompactor {
 	}
 
 	public async Task<bool> MaybeCompact(str SessId, CT Ct) {
-		// 1: 讀全量事件並投影成訊息。投影與提示詞組裝共用同一份規則，
-		//    故「估算的歷史」與「送給模型的歷史」是同一份東西。
-		var Evs = new List<SessEv>();
-		await foreach (var Ev in Store.Read(SessId, Ct)) {
-			Evs.Add(Ev);
+		// 1: 讀全量事件並投影成訊息，估一次 token。
+		//    投影與提示詞組裝共用同一份規則，故「估算的歷史」與「送給模型的歷史」是同一份東西。
+		var Msgs = await LoadMsgsAsync(SessId, Ct);
+		// 2: 未超過閾值就什麼都不做。空歷史沒什麼可壓，也走這條。
+		if (EstimateTokens(Msgs) <= Cfg.Cur.CompactThreshold) {
+			return false;
 		}
-		var Msgs = await SessEvProjector.Project(Evs, Store, SessId, Ct);
 
-		// 2: 依字元數估 token。空歷史沒什麼可壓，直接回 false。
-		var Est = EstimateTokens(Msgs);
-		if (Est <= Cfg.Cur.CompactThreshold) {
+		// 3: 已經判定要壓，就直接走「無視閾值」那條入口：
+		//    摘要生成、空摘要處理、追加事件都只有一份，不在這裡再抄一遍。
+		return await ForceCompact(SessId, Ct);
+	}
+
+	public async Task<bool> ForceCompact(str SessId, CT Ct) {
+		// 1: 重新讀歷史。呼叫方（例如 `/compact`）可能剛追加了事件，故不共用 MaybeCompact 的結果。
+		var Msgs = await LoadMsgsAsync(SessId, Ct);
+
+		// 2: 歷史太短就沒有可壓的東西：只有一條訊息時，摘要只是把原文換成更短的轉述。
+		if (Msgs.Count < 2) {
 			return false;
 		}
 
@@ -77,6 +85,18 @@ public class SvcCompactor : ICompactor {
 		// 4: 追加事件即完成壓縮；不需要改寫既有事件。
 		await Store.Append(SessId, SessEvMk.CompactEv(Summary), Ct);
 		return true;
+	}
+
+	[Doc("""
+	讀全量事件並投影成模型訊息。
+	*為何要抽出來*: 兩個入口都要同一份「估算／加壓」的輸入，各自重讀一次比共用一份過期資料安全。
+	""")]
+	async Task<IList<LlmMsg>> LoadMsgsAsync(str SessId, CT Ct) {
+		var Evs = new List<SessEv>();
+		await foreach (var Ev in Store.Read(SessId, Ct)) {
+			Evs.Add(Ev);
+		}
+		return await SessEvProjector.Project(Evs, Store, SessId, Ct);
 	}
 
 	[Doc($$"""

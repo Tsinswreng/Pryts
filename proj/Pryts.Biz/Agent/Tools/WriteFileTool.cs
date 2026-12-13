@@ -16,7 +16,7 @@ using Tsinswreng.CsCore;
 *權限*：只讀模式下一律拒絕，並在訊息裡說明當前模式。
 """)]
 public partial class WriteFileTool : ITool {
-	[Doc("工具的靜態聲明。")]
+		[Doc("工具的靜態聲明。")]
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Write,
 		Description = """

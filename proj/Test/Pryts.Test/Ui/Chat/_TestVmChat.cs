@@ -20,6 +20,7 @@ public partial class TestVmChat : Tester {
 		RegisterChatTool();
 		RegisterChatControl();
 		RegisterChatTodo();
+		RegisterChatSlash();
 	}
 
 	[Doc("建一個不碰容器、不碰 Avalonia 的 Vm；所有事件都在當前線程就地套用。")]

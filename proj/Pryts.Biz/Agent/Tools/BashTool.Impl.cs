@@ -69,11 +69,18 @@ public partial class BashTool {
 		}
 
 		// 6: 前台模式：同步收集輸出，等退出或超時。
-		return await RunForeground(Command, Ctx.Cwd, BashPath, TimeoutMs, Ct);
+		return await RunForeground(Command, Ctx.Cwd, BashPath, TimeoutMs, Ctx.SessId, Ct);
 	}
 
 	[Doc("前台執行：合併輸出、等退出、超時殺整棵進程樹。")]
-	static async Task<ToolOut> RunForeground(str Command, str Cwd, str BashPath, i64 TimeoutMs, CT Ct) {
+	async Task<ToolOut> RunForeground(
+		str Command
+		,str Cwd
+		,str BashPath
+		,i64 TimeoutMs
+		,str SessId
+		,CT Ct
+	) {
 		var Psi = new ProcessStartInfo {
 			FileName = BashPath,
 			WorkingDirectory = Cwd,
@@ -157,6 +164,19 @@ public partial class BashTool {
 		}
 
 		var Content = BuildContent(Buf, ExitCode, TimedOut, TimeoutMs);
+
+		// 4: 截斷時把完整輸出落檔；沒有截斷就不寫檔。
+		if (Buf.Truncated && Spill is not null) {
+			str FullText;
+			lock (Buf.Gate) {
+				FullText = Buf.Full.ToString();
+			}
+			var R = await Spill.SpillAsync(SessId, FullText, Ct);
+			Content += R.Ok
+				? SvcSpill.MkNotice(R) + "\n"
+				: $"[spill failed: {R.Error}]\n";
+		}
+
 		var IsError = TimedOut || (ExitCode is not null && ExitCode != 0);
 		return IsError ? ToolOuts.Err(Content) : ToolOuts.Ok(Content);
 	}
@@ -165,6 +185,9 @@ public partial class BashTool {
 	static void AppendCapped(OutputBuf Buf, str Line) {
 		// 兩個 DataReceived 回調在執行緒池上並行進來；StringBuilder 與 Truncated 都必須在同一把鎖內。
 		lock (Buf.Gate) {
+			// 完整輸出永遠保留，供截斷時落檔。
+			Buf.Full.Append(Line).Append('\n');
+
 			if (Buf.Truncated) {
 				return;
 			}
