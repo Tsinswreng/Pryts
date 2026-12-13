@@ -28,4 +28,6 @@ public enum ESessEvType{
 	Err,
 	[Doc("子智能體狀態通知。")]
 	Subagent,
+	[Doc("本會話的待辦清單更新。")]
+	Todo,
 }

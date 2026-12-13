@@ -12,6 +12,7 @@ public partial class FakeHttpHandler{
 		ReqBodies.Add(Body);
 		ReqUris.Add(Req.RequestUri?.ToString() ?? "");
 		AuthHeaders.Add(Req.Headers.Authorization?.ToString() ?? "");
+		UserAgents.Add(Req.Headers.UserAgent.ToString());
 
 		// 2: 腳本必須對得上; 對不上就是重試次數與預期不符, 直接讓用例失敗。
 		if(Resps.Count == 0){
@@ -32,7 +33,12 @@ public partial class FakeHttpHandler{
 		} else {
 			Resp.Content = new StringContent(Script.Body, Encoding.UTF8);
 		}
-		Resp.Content.Headers.ContentType = new MediaTypeHeaderValue(Script.ContentType);
+		// 用 Parse 而不是構造子: 內容型別可能帶 charset 參數, 構造子只收裸型別。
+		Resp.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(Script.ContentType);
+		if(!str.IsNullOrWhiteSpace(Script.Location)){
+			// 相對 Location 也照收: 抓取器要驗證「以當前位址為基準還原」。
+			Resp.Headers.Location = new Uri(Script.Location!, UriKind.RelativeOrAbsolute);
+		}
 		return Resp;
 	}
 }

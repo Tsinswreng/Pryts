@@ -1,6 +1,8 @@
 namespace Pryts.Biz.Agent.Tools;
 
 using Microsoft.Extensions.DependencyInjection;
+using Pryts.Core.Agent;
+using Pryts.Core.Session;
 using Pryts.Core.Tools;
 
 // 實現文件：只放 DiTools 的函數實現，聲明見 DiTools.cs。
@@ -19,6 +21,21 @@ public static partial class DiTools {
 		z.AddSingleton<ITool, JobListTool>();
 		z.AddSingleton<ITool, JobOutputTool>();
 		z.AddSingleton<ITool, JobKillTool>();
+
+		// 2.5: 需要會話／提問接縫的工具。用工廠解析並容許 null：
+		//      宿主沒註冊對應服務時，工具收到 null 後回「未就緒」的錯誤，而不是讓整個容器建不起來。
+		z.AddSingleton<ITool>(_ => new SkillTool());
+		z.AddSingleton<ITool>(Sp => new TodoWriteTool(Sp.GetService<ISessionStore>()));
+		z.AddSingleton<ITool>(Sp => new AskUserTool(Sp.GetService<IUserAsk>()));
+		z.AddSingleton<ITool>(Sp => new SubagentTool(
+			Sp.GetService<ISessionStore>()
+			,Sp.GetService<IAgentSvc>()
+		));
+		z.AddSingleton<ITool>(Sp => new ListAgentsTool(Sp.GetService<ISessionStore>()));
+		z.AddSingleton<ITool>(Sp => new InterruptAgentTool(
+			Sp.GetService<IAgentSvc>()
+			,Sp.GetService<ISessionStore>()
+		));
 
 		// 3: 註冊表也註冊成單例，並讓 IToolRegistry 指向同一個實例，
 		//    避免解析兩次拿到兩份清單。

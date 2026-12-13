@@ -22,6 +22,9 @@ public partial class FakeHttpHandler : HttpMessageHandler{
 	[Doc("收到的認證頭, 按到達順序; 沒帶時為空串。")]
 	public IList<str> AuthHeaders {get;} = [];
 
+	[Doc("收到的 User-Agent, 按到達順序; 沒帶時為空串。")]
+	public IList<str> UserAgents {get;} = [];
+
 	[Doc("收一次請求並回一條腳本響應。")]
 	protected override partial Task<HttpResponseMessage> SendAsync(HttpRequestMessage Req, CT Ct);
 }

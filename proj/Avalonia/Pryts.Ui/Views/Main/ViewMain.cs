@@ -3,74 +3,85 @@ namespace Pryts.Ui.Views.Main;
 using Avalonia.Controls;
 using Avalonia.Markup.Declarative;
 using Avalonia.Styling;
-
 using Pryts.Ui.Infra;
+using Pryts.Ui.Views.Chat;
+using Pryts.Ui.Views.SessionList;
 using Tsinswreng.Avln.Grid;
 using Tsinswreng.CsCore;
 
-[Doc(@"主視圖：一個標題、一行狀態文字、一顆「加一」按鈕。
+[Doc("""
+主窗體：頂欄、左側會話清單、右側對話區、底部狀態列。
 
-*寫法*：純 C# 聲明式（`Avalonia.Markup.Declarative`），不建 `.axaml`、不寫 XAML。
-控件樹由 `Build` 的回傳值描述，父子關係用 `.Children(...)`；
-事件用生成的 `.OnClick(...)`，綁定用生成的 `.Text(Vm, x => x.Xxx)`——全程沒有字串路徑。
+*版面*：根容器是縱向的 `StackGrid`，三列分別是頂欄（Auto）、內容（*）、狀態列（Auto）。
+內容區是兩維的 `Grid`：左邊固定寬度放會話清單，右邊放對話區。
 
-*版面*：根節點是 `StackGrid`（Avln.Grid 的順序容器，子項一加進來就自動落號），
-三列＝標題（Auto）｜狀態（Auto）｜按鈕（*）。故不必自己算 Grid 的行號。
-")]
-public partial class ViewMain : AppViewBase<VmMain>{
+*為何頂欄用 `Grid` 而不是 `StackGrid`*：`StackGrid` 的每一列都是 Auto，
+中間需要一條 `*` 把左右兩組按鈕推開；`Grid` 才能表達這件事。
 
-	[Doc(@"唯一的無參構造器。
-View 只能有無參構造器：Declarative 的視圖工廠與依賴注入都依賴它。
-")]
+*按鈕無縫*：全域樣式（`AppTheme`）已把按鈕的圓角歸零、對齊設為 Stretch；
+頂欄各按鈕之間不設 Margin，故點擊判定不會出現不屬於任何按鈕的空隙。
+
+*與對話區的接縫*：`ViewChat` 只暴露 `Vm.OpenSession(str)`，本視圖在選中會話時呼叫它，
+不碰對話區內部的任何控件。
+
+*待辦*：底部狀態列左側有一個只讀的待辦摘要，內容由 `VmMain` 從會話日誌的最後一條
+`Todo` 事件讀出；本視圖不做任何編輯，編輯仍由 `todo_write` 工具負責。
+""")]
+public partial class ViewMain : AppViewBase<VmMain> {
+	[Doc("唯一的無參構造器。")]
 	public partial ViewMain();
 
-	// ── 佈局容器 ──
-
-	[Doc(@"根容器。`IsRow: true` 表示全為行的佈局（子項依加入順序往下排）。
-一個 StackGrid 只能全為行或全為列；需要兩維時就嵌套，不要同時設行與列。
-")]
+	[Doc("根容器：頂欄／內容／狀態列。")]
 	public StackGrid Root = new(IsRow: true);
 
-	// ── 關鍵控件 ──
-	// 頁面中涉及輸入操作、資訊展示的控件都提為 public 成員，方便測試與後續規劃。
+	[Doc("左側會話清單子視圖。")]
+	public ViewSessionList? _ViewSessions;
 
-	[Doc("標題文字。")]
-	public TextBlock? _TxtTitle;
+	[Doc("右側對話區子視圖；切換會話時呼叫它的 `Vm.OpenSession`。")]
+	public ViewChat? _ViewChat;
 
-	[Doc("狀態文字。綁定 `VmMain.StatusText`。")]
+	[Doc("「新建會話」按鈕。")]
+	public Button? _BtnNewSession;
+
+	[Doc("模型下拉。")]
+	public ComboBox? _CmbModel;
+
+	[Doc("權限模式切換按鈕；文字綁定 `VmMain.PermText`。")]
+	public Button? _BtnPerm;
+
+	[Doc("開啟設定面板的按鈕。")]
+	public Button? _BtnSettings;
+
+	[Doc("底部狀態列文字。")]
 	public TextBlock? _TxtStatus;
 
-	[Doc("「加一」按鈕。點擊即呼叫 `VmMain.AddOne`。")]
-	public Button? _BtnAdd;
+	[Doc("底部待辦摘要（只讀）；綁定 `VmMain.TodoText`。")]
+	public TextBlock? _TxtTodo;
 
-	[Doc("版本資訊面板的版本號文字。綁定的值來自 `VmMain.Version`。")]
-	public TextBlock? _TxtVersion;
+	[Doc("建立頂欄。")]
+	public partial Control MkTopBar(VmMain Vm);
 
-	[Doc(@"版本資訊面板：一行版本號，底下逐列明細。
-*為什麼是子區塊而不是獨立的 View*：它純展示、沒有自己的狀態與命令，
-做成 View/Vm 只會多出兩個空殼檔案。故留在主視圖裡，資料由 `VmMain` 提供。
-#Prm[本視圖的 ViewModel]
-#Rtn[面板的控件]
-")]
-	public partial Control MkVerPanel(VmMain Vm);
+	[Doc("建立內容區（左清單、右對話）。")]
+	public partial Control MkContent(VmMain Vm);
 
-	[Doc(@"建立本視圖的樣式。
-樣式只有一條（按鈕的統一間距與最小寬度），故直接在此建立，不另抽方法。
-#Rtn[樣式組；Declarative 會把它併進本視圖的樣式表。]
-")]
-	protected override partial StyleGroup? BuildStyles();
+	[Doc("建立底部狀態列。")]
+	public partial Control MkStatusBar(VmMain Vm);
 
-	[Doc(@"建立控件樹。根控件由回傳值描述，父子關係用 `.Children(...)`。
-#Prm[本視圖的 ViewModel（由基底類別傳入，型別已確定，故不判空）]
-#Rtn[控件樹的根控件]
-")]
+	[Doc("把 `VmMain.Sessions` 同步到左側清單，並保持選中項。")]
+	public partial void SyncSessions();
+
+	[Doc("開啟設定視窗。")]
+	public partial void OpenSettings();
+
+	[Doc("建立控件樹。")]
 	protected override partial obj Build(VmMain Vm);
 
-	[Doc("樣式類名常量。禁止在別處用字串硬編碼類名。")]
-	public static partial class Cls{
+	[Doc("生命週期回調：控件樹建好之後啟動首次載入。")]
+	protected override partial void OnAfterInitialized();
 
-		[Doc("主視圖按鈕的類名。")]
-		public const str MainBtn = nameof(MainBtn);
+	[Doc("樣式類名常量。")]
+	public static partial class Cls {
+		[Doc("頂欄按鈕的類名。")]
+		public const str BarBtn = nameof(BarBtn);
 	}
 }
-

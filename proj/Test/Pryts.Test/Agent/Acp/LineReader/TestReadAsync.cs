@@ -14,6 +14,9 @@ public partial class TestAcpLineReader {
 	[Doc("一次讀到多行時逐行交出。")]
 	public partial Task<obj?> ReadAsync_MultipleLinesInOneChunk(obj? O);
 
+	[Doc("UTF-8 的多位元組字元被切成兩段時不會變成亂碼。")]
+	public partial Task<obj?> ReadAsync_MultibyteSplitAcrossChunks(obj? O);
+
 	[Doc("CRLF 行尾不會把 CR 留在內容裡。")]
 	public partial Task<obj?> ReadAsync_CrLf(obj? O);
 

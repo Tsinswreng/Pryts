@@ -7,7 +7,7 @@ using Tsinswreng.CsCore;
 
 [Doc("{{nameof(FakeAgentSvc)}} 的實現。")]
 public partial class FakeAgentSvc {
-	public partial Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
+	public partial async Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
 		// 1: 每次給一個新的 id; 真實引擎產生 ULID, 測試不需要那個強度。
 		_Seq++;
 		var Meta = new SessMeta {
@@ -16,8 +16,11 @@ public partial class FakeAgentSvc {
 			Title = "",
 			Model = DefaultModel ?? Model,
 		};
-		// 2: 取消令牌不參與: 建會話是瞬時的, 沒有可取消的工作。
-		return Task.FromResult(Meta);
+		// 2: 有持久化層就寫進去——真實引擎也是這樣, 否則 session/list 看不到新會話。
+		if (Store is not null) {
+			Meta = await Store.Create(Meta, Ct).ConfigureAwait(false);
+		}
+		return Meta;
 	}
 
 	public partial Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
@@ -29,12 +32,24 @@ public partial class FakeAgentSvc {
 		return OnPrompt is null ? Task.FromResult(EndTurn) : OnPrompt(Req, Sink, Ct);
 	}
 
+	public partial Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct) {
+		// 1: 造一個有父會話的新會話; ACP 端目前不暴露 fork, 但介面必須成立。
+		_Seq++;
+		var Meta = new SessMeta {
+			Id = $"sess-{_Seq}",
+			Cwd = DefaultCwd,
+			ParentId = SessId,
+			Model = DefaultModel,
+		};
+		return Task.FromResult(Meta);
+	}
+
 	public partial void Cancel(str SessId) {
 		// 1: 只記錄; 真正的取消是測試腳本自己看令牌。
 		CancelledSessIds.Add(SessId);
 	}
 
-	public partial async IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct) {
+	public partial async IAsyncEnumerable<SessEv> Follow(str SessId, [System.Runtime.CompilerServices.EnumeratorCancellation] CT Ct) {
 		// 1: 測試不跟隨會話; 給一個空流讓介面成立。
 		await Task.CompletedTask;
 		yield break;

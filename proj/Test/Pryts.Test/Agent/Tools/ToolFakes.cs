@@ -1,0 +1,171 @@
+namespace Pryts.Test.Agent.Tools;
+
+using System.Runtime.CompilerServices;
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Tsinswreng.CsCore;
+
+[Doc("""
+工具測試用的假會話存儲：只在內存裡保存中繼資料與事件。
+
+*只實作工具會用到的部分*：`Create`／`List`／`Get`／`Append`／`Read`；
+附件兩個方法給最小實現（本組工具不碰圖片）。
+""")]
+public sealed class FakeSessionStore : ISessionStore {
+	[Doc("全部會話；順序即 List 的順序。")]
+	public List<SessMeta> Metas {get;} = [];
+
+	[Doc("按會話 id 的事件日誌。")]
+	public Dictionary<str, List<SessEv>> Evs {get;} = new(StringComparer.Ordinal);
+
+	public Task<SessMeta> Create(SessMeta Meta, CT Ct) {
+		if (str.IsNullOrWhiteSpace(Meta.Id)) {
+			Meta.Id = Guid.NewGuid().ToString("N");
+		}
+		if (Meta.CreatedAt == 0) {
+			Meta.CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+		}
+		Meta.UpdatedAt = Meta.CreatedAt;
+		Metas.Add(Meta);
+		Evs[Meta.Id] = [];
+		return Task.FromResult(Meta);
+	}
+
+	public Task<IList<SessMeta>> List(CT Ct) {
+		return Task.FromResult<IList<SessMeta>>(Metas.ToList());
+	}
+
+	public Task<SessMeta?> Get(str SessId, CT Ct) {
+		return Task.FromResult(Metas.FirstOrDefault(One => One.Id == SessId));
+	}
+
+	public Task UpdateMeta(SessMeta Meta, CT Ct) {
+		var Index = Metas.FindIndex(One => One.Id == Meta.Id);
+		if (Index >= 0) {
+			Metas[Index] = Meta;
+		}
+		return Task.CompletedTask;
+	}
+
+	public Task Append(str SessId, SessEv Ev, CT Ct) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			List = [];
+			Evs[SessId] = List;
+		}
+		List.Add(Ev);
+		var Meta = Metas.FirstOrDefault(One => One.Id == SessId);
+		if (Meta is not null) {
+			Meta.UpdatedAt = Ev.Ts;
+		}
+		return Task.CompletedTask;
+	}
+
+	public async IAsyncEnumerable<SessEv> Read(
+		str SessId
+		,[EnumeratorCancellation] CT Ct
+	) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			yield break;
+		}
+		foreach (var Ev in List) {
+			await Task.Yield();
+			yield return Ev;
+		}
+	}
+
+	public Task<IList<AttachmentRef>> AppendAttachments(
+		str SessId
+		,IList<ImgIn> Images
+		,CT Ct
+	) {
+		return Task.FromResult<IList<AttachmentRef>>([]);
+	}
+
+	public Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct) {
+		throw new FileNotFoundException(Ref.RelPath);
+	}
+}
+
+[Doc("""
+假會話服務：`Prompt` 會往子會話日誌寫一輪最小事件，並回可設定的最終回覆。
+
+*為何要寫事件*：子智能體工具靠「讀子的日誌取最後一條 AssistantMsg」回填，
+只回傳字串而不落事件會讓那條路徑測不到。
+""")]
+public sealed class FakeAgentSvc : IAgentSvc {
+	[Doc("建立子會話時用的存儲。")]
+	public FakeSessionStore Store {get;set;}
+
+	[Doc("子的最終回覆文字。")]
+	public str Reply {get;set;} = "child reply";
+
+	[Doc("為真時 `Prompt` 直接拋，用於測失敗路徑。")]
+	public bool ThrowOnPrompt {get;set;}
+
+	[Doc("收到過的提示請求。")]
+	public List<PromptReq> Prompts {get;} = [];
+
+	[Doc("被要求中斷的會話 id。")]
+	public List<str> Cancelled {get;} = [];
+
+	public FakeAgentSvc(FakeSessionStore Store) {
+		this.Store = Store;
+	}
+
+	public Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
+		return Store.Create(new SessMeta {
+			Cwd = Cwd ?? "",
+			Model = Model,
+			Title = "",
+		}, Ct);
+	}
+
+	public Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
+		Prompts.Add(Req);
+		if (ThrowOnPrompt) {
+			throw new InvalidOperationException("fake prompt failure");
+		}
+
+		var Start = SessEvMk.TurnStart();
+		Store.Append(Req.SessId, Start, Ct).GetAwaiter().GetResult();
+		var Msg = SessEvMk.AssistantMsg(Reply, null, Req.Model);
+		Store.Append(Req.SessId, Msg, Ct).GetAwaiter().GetResult();
+		var End = SessEvMk.TurnEnd("end_turn");
+		Store.Append(Req.SessId, End, Ct).GetAwaiter().GetResult();
+		return Task.FromResult("end_turn");
+	}
+
+	public void Cancel(str SessId) {
+		Cancelled.Add(SessId);
+	}
+
+	public Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct) {
+		var Parent = Store.Metas.FirstOrDefault(One => One.Id == SessId)
+			?? throw new InvalidOperationException($"Session `{SessId}` was not found.");
+		return Store.Create(new SessMeta {
+			Cwd = Parent.Cwd,
+			Model = Parent.Model,
+			Title = Parent.Title,
+			ParentId = Parent.Id,
+		}, Ct);
+	}
+
+	public IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct) {
+		return Store.Read(SessId, Ct);
+	}
+}
+
+[Doc("假提問接縫：回可設定的答案，並記下最後一次請求。")]
+public sealed class FakeUserAsk : IUserAsk {
+	[Doc("要回傳的答案。")]
+	public AskAns Answer {get;set;} = new() { Selected = "A" };
+
+	[Doc("最後一次提問請求。")]
+	public AskReq? Last {get;set;}
+
+	public Task<AskAns> Ask(AskReq Req, CT Ct) {
+		Last = Req;
+		return Task.FromResult(Answer);
+	}
+}

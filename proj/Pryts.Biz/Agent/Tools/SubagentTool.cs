@@ -1,0 +1,76 @@
+namespace Pryts.Biz.Agent.Tools;
+
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Pryts.Core.Tools;
+using Tsinswreng.CsCore;
+
+[Doc($$"""
+派子智能體的工具（{{nameof(ToolNames.Subagent)}}）。
+
+*一次呼叫＝一個獨立的子會話*：用會話存儲建立 `ParentId` 指向本會話的子會話，
+再用 {{nameof(IAgentSvc.Prompt)}} 等它跑完，最後把子的最後一條助手回覆回填給父。
+子有自己完整的上下文，不繼承父的對話歷史。
+
+*為何要有深度上限*：子若也能派子，模型很容易寫出無限遞歸。
+深度由會話的 `ParentId` 鏈數出來；本工具只允許到第 3 層。
+
+*失敗*：子會話建立失敗、提示拋錯、取消，都包成 `ToolOut(IsError=true)` 並帶原因；
+不讓例外穿出工具邊界。
+
+*權限*：只讀模式拒絕——派子會啟動模型請求與工具。
+
+*代價（必須記住）*：本工具為了把 `ParentId` 寫進子會話的中繼資料，
+直連 `ISessionStore.Create`，等於繞過 `IAgentSvc.CreateSess` 的建立流程。
+目前契約沒有帶 `ParentId` 的建立入口，故只能這樣做；
+將來引擎若在 `CreateSess` 裡補上「註冊會話、掛 Hub、初始化權限」之類的動作，
+本工具必須改成走引擎（或它的新 overload），否則子會話會缺那些掛載。
+""")]
+public partial class SubagentTool : ITool {
+	[Doc("允許的最大深度；當前會話已有 3 層祖先時不能再派子。")]
+	public const i32 MaxDepth = 3;
+
+	[Doc("回填給父的最終回覆字符上限。")]
+	public const i32 MaxReplyChars = 64_000;
+
+	[Doc("會話存儲；容器未註冊時為 null。")]
+	public ISessionStore? Store {get;set;}
+
+	[Doc("會話服務；容器未註冊時為 null。")]
+	public IAgentSvc? Agent {get;set;}
+
+	[Doc("構造子；兩個服務都可為 null。")]
+	public partial SubagentTool(ISessionStore? Store, IAgentSvc? Agent);
+
+	[Doc("工具的靜態聲明。")]
+	public ToolDef Def {get;} = new() {
+		Name = ToolNames.Subagent,
+		Description = """
+			Spawn a child agent for an independent task and wait for it to finish. The child gets its own session and context; it does not inherit this conversation's history. `prompt` is the complete task (the child sees only this text). `model` optionally overrides the model; `cwd` optionally sets the child's working directory (defaults to this session's cwd). The child is recorded with `ParentId` pointing at this session. Returns the child session id, its stop reason, and its final assistant text (capped at 64000 characters). Nesting is limited to 3 levels; deeper calls return an error. A child failure or cancellation returns IsError with the reason. Rejected with IsError in read-only permission mode.
+			""",
+		ParamsSchemaJson = """
+			{
+			  "type": "object",
+			  "properties": {
+			    "prompt": {
+			      "type": "string",
+			      "description": "Complete task text for the child; the child does not see this conversation."
+			    },
+			    "model": {
+			      "type": "string",
+			      "description": "Optional model override. Defaults to this session's model."
+			    },
+			    "cwd": {
+			      "type": "string",
+			      "description": "Optional working directory for the child. Defaults to this session's cwd."
+			    }
+			  },
+			  "required": ["prompt"]
+			}
+			""",
+	};
+
+	[Doc("執行一次派子。")]
+	public partial Task<ToolOut> Run(ToolCall Call, IToolCtx Ctx, CT Ct);
+}

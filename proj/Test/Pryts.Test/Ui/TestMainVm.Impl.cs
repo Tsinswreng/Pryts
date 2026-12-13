@@ -1,0 +1,258 @@
+namespace Pryts.Test.Ui;
+
+using System.Runtime.CompilerServices;
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Session;
+using Pryts.Ui.Views.Main;
+using Pryts.Ui.Views.SessionList;
+using Tsinswreng.CsTreeTest;
+
+// 實現文件：只放主窗體與會話清單用例的實現，聲明見 TestMainVm.cs。
+public partial class TestUi {
+	public partial void RegisterMainVm() {
+		this.AddTestCase(nameof(MainVm_Load_PopulatesAndSelectsFirst), MainVm_Load_PopulatesAndSelectsFirst!);
+		this.AddTestCase(nameof(MainVm_NewSession_AddsAndSelects), MainVm_NewSession_AddsAndSelects!);
+		this.AddTestCase(nameof(MainVm_NotReady_ShowsNotReady), MainVm_NotReady_ShowsNotReady!);
+		this.AddTestCase(nameof(MainVm_TogglePerm_UpdatesText), MainVm_TogglePerm_UpdatesText!);
+		this.AddTestCase(nameof(SessionList_SelectSilently_DoesNotOpen), SessionList_SelectSilently_DoesNotOpen!);
+		this.AddTestCase(nameof(MainVm_Load_ReadsLatestTodo), MainVm_Load_ReadsLatestTodo!);
+	}
+
+	public partial async Task<nil> MainVm_Load_PopulatesAndSelectsFirst(obj? O) {
+		var T = Assert.IsTrue;
+
+		// 1: 假存儲預置兩個會話。
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp/a", Title = "第一個" });
+		Store.Metas.Add(new SessMeta { Id = "s2", Cwd = "/tmp/b", Title = "第二個" });
+		var Vm = VmMain.Mk(Store, new FakeAgentSvc(Store));
+
+		// 2: 接上視圖層會用的兩個通知。
+		str? Activated = null;
+		var Changed = false;
+		Vm.SessionActivated = Id => Activated = Id;
+		Vm.SessionsChanged = () => Changed = true;
+
+		await Vm.Load(CancellationToken.None);
+
+		T(Vm.Sessions.Count == 2, $"應載入 2 個會話，實際 {Vm.Sessions.Count}");
+		T(Vm.SelectedSession?.Id == "s1", $"應選中第一個，實際 {Vm.SelectedSession?.Id}");
+		T(Activated == "s1", $"應通知對話區開啟 s1，實際 {Activated}");
+		T(Changed, "應發出清單變更通知");
+		T(Vm.StatusText.Contains("當前會話"), $"狀態列應顯示當前會話，實際：{Vm.StatusText}");
+		return NIL;
+	}
+
+	public partial async Task<nil> MainVm_NewSession_AddsAndSelects(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		var Agent = new FakeAgentSvc(Store);
+		var Vm = VmMain.Mk(Store, Agent);
+		await Vm.Load(CancellationToken.None);
+		Vm.Cwd = "/tmp/base";
+		Vm.SelectedModel = "deepseek-chat";
+
+		await Vm.NewSessionAsync(CancellationToken.None);
+
+		T(Store.Metas.Count == 1, $"存儲應有 1 個會話，實際 {Store.Metas.Count}");
+		T(Vm.Sessions.Count == 1, $"清單應有 1 個會話，實際 {Vm.Sessions.Count}");
+		T(!str.IsNullOrWhiteSpace(Vm.SelectedSession?.Id), "應選中新建的會話");
+		T(Agent.LastCwd == "/tmp/base", $"應使用應用儲存區作為工作目錄，實際 {Agent.LastCwd}");
+		T(Agent.LastModel == "deepseek-chat", $"應帶上選中的模型，實際 {Agent.LastModel}");
+		T(Vm.StatusText.Contains("已新建會話"), $"狀態列應說明已新建，實際：{Vm.StatusText}");
+		return NIL;
+	}
+
+	public partial async Task<nil> MainVm_NotReady_ShowsNotReady(obj? O) {
+		var T = Assert.IsTrue;
+		var Vm = VmMain.Mk(null, null);
+
+		T(!Vm.IsReady, "沒有服務時不該宣稱就緒");
+		T(Vm.StatusText.Contains("未就緒"), $"狀態列應顯示未就緒，實際：{Vm.StatusText}");
+
+		// 沒有存儲時 Load 應是空操作，不得拋出。
+		await Vm.Load(CancellationToken.None);
+		T(Vm.Sessions.Count == 0, "不該憑空生成會話");
+		return NIL;
+	}
+
+	public partial Task<nil> MainVm_TogglePerm_UpdatesText(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		var Vm = VmMain.Mk(Store, new FakeAgentSvc(Store));
+		var Before = Vm.IsReadOnly;
+
+		Vm.TogglePerm();
+
+		T(Vm.IsReadOnly != Before, "權限模式應被翻轉");
+		T(Vm.PermText.Contains(Vm.IsReadOnly ? "只讀" : "完全"), $"顯示文字應跟著變，實際：{Vm.PermText}");
+		return Task.FromResult<nil>(NIL);
+	}
+
+	public partial async Task<nil> MainVm_Load_ReadsLatestTodo(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp" });
+		var V1 = SessEvMk.Mk(ESessEvType.Todo);
+		V1.TodoJson = "[]";
+		V1.Text = "old todo";
+		await Store.Append("s1", V1, CancellationToken.None);
+		var V2 = SessEvMk.Mk(ESessEvType.Todo);
+		V2.TodoJson = "[{\"text\":\"a\",\"done\":false}]";
+		V2.Text = "new todo";
+		await Store.Append("s1", V2, CancellationToken.None);
+
+		var Vm = VmMain.Mk(Store, new FakeAgentSvc(Store));
+		await Vm.Load(CancellationToken.None);
+
+		T(Vm.TodoText == "new todo", $"應取最後一條 Todo 摘要，實際：{Vm.TodoText}");
+		return NIL;
+	}
+
+	public partial Task<nil> SessionList_SelectSilently_DoesNotOpen(obj? O) {
+		var T = Assert.IsTrue;
+		var Vm = VmSessionList.Mk();
+		var First = new SessMeta { Id = "s1", Title = "第一個" };
+		var Second = new SessMeta { Id = "s2", Title = "第二個" };
+		Vm.Sessions.Add(First);
+		Vm.Sessions.Add(Second);
+
+		SessMeta? Opened = null;
+		Vm.OnOpen = Meta => Opened = Meta;
+
+		// 1: 程式化選中不應回呼。
+		Vm.SelectSilently("s1");
+		T(Vm.Selected?.Id == "s1", $"應選中 s1，實際 {Vm.Selected?.Id}");
+		T(Opened is null, "程式化選中不該觸發開啟回呼");
+
+		// 2: 使用者選中（直接設屬性）才回呼。
+		Vm.Selected = Second;
+		T(Opened?.Id == "s2", $"使用者選中應觸發回呼，實際 {Opened?.Id}");
+		return Task.FromResult<nil>(NIL);
+	}
+}
+
+[Doc("內存版會話存儲；只實作 ViewModel 會用到的 List／Create。")]
+public sealed class FakeSessionStore : ISessionStore {
+	[Doc("全部會話。")]
+	public List<SessMeta> Metas {get;} = [];
+
+	[Doc("按 id 的事件日誌；本組測試不驗日誌。")]
+	public Dictionary<str, List<SessEv>> Evs {get;} = new(StringComparer.Ordinal);
+
+	public Task<SessMeta> Create(SessMeta Meta, CT Ct) {
+		if (str.IsNullOrWhiteSpace(Meta.Id)) {
+			Meta.Id = Guid.NewGuid().ToString("N");
+		}
+		Metas.Add(Meta);
+		return Task.FromResult(Meta);
+	}
+
+	public Task<IList<SessMeta>> List(CT Ct) {
+		return Task.FromResult<IList<SessMeta>>(Metas.ToList());
+	}
+
+	public Task<SessMeta?> Get(str SessId, CT Ct) {
+		return Task.FromResult(Metas.FirstOrDefault(One => One.Id == SessId));
+	}
+
+	public Task UpdateMeta(SessMeta Meta, CT Ct) {
+		var Index = Metas.FindIndex(One => One.Id == Meta.Id);
+		if (Index >= 0) {
+			Metas[Index] = Meta;
+		}
+		return Task.CompletedTask;
+	}
+
+	public Task Append(str SessId, SessEv Ev, CT Ct) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			List = [];
+			Evs[SessId] = List;
+		}
+		List.Add(Ev);
+		return Task.CompletedTask;
+	}
+
+	public Task<IList<AttachmentRef>> AppendAttachments(
+		str SessId
+		,IList<ImgIn> Images
+		,CT Ct
+	) {
+		var R = new List<AttachmentRef>(Images.Count);
+		for (var i = 0; i < Images.Count; i++) {
+			R.Add(new AttachmentRef {
+				Id = $"att-{i}",
+				MediaType = Images[i].MediaType,
+				RelPath = $"attachments/att-{i}",
+				SizeBytes = 0,
+			});
+		}
+		return Task.FromResult<IList<AttachmentRef>>(R);
+	}
+
+	public Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct) {
+		throw new FileNotFoundException(Ref.RelPath);
+	}
+
+	public async IAsyncEnumerable<SessEv> Read(
+		str SessId
+		,[EnumeratorCancellation] CT Ct
+	) {
+		if (!Evs.TryGetValue(SessId, out var List)) {
+			yield break;
+		}
+		foreach (var Ev in List) {
+			await Task.Yield();
+			yield return Ev;
+		}
+	}
+}
+
+[Doc("假會話服務；記下 CreateSess 的參數供斷言。")]
+public sealed class FakeAgentSvc : IAgentSvc {
+	[Doc("建立會話時用的存儲。")]
+	public FakeSessionStore Store {get;set;}
+
+	[Doc("最近一次 CreateSess 的工作目錄。")]
+	public str LastCwd {get;set;} = "";
+
+	[Doc("最近一次 CreateSess 的模型。")]
+	public str? LastModel {get;set;}
+
+	public FakeAgentSvc(FakeSessionStore Store) {
+		this.Store = Store;
+	}
+
+	public Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
+		LastCwd = Cwd ?? "";
+		LastModel = Model;
+		return Store.Create(new SessMeta {
+			Cwd = Cwd ?? "",
+			Model = Model,
+			Title = "",
+		}, Ct);
+	}
+
+	public Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
+		return Task.FromResult("end_turn");
+	}
+
+	public void Cancel(str SessId) {
+	}
+
+	public Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct) {
+		var Parent = Store.Metas.FirstOrDefault(One => One.Id == SessId)
+			?? throw new InvalidOperationException($"Session `{SessId}` was not found.");
+		return Store.Create(new SessMeta {
+			Cwd = Parent.Cwd,
+			Model = Parent.Model,
+			Title = Parent.Title,
+			ParentId = Parent.Id,
+		}, Ct);
+	}
+
+	public IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct) {
+		return Store.Read(SessId, Ct);
+	}
+}

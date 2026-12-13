@@ -16,5 +16,8 @@ public partial class TestTools : Tester {
 		RegisterGlobGrep();
 		RegisterBashJobs();
 		RegisterPermission();
+		RegisterSkill();
+		RegisterTodoWrite();
+		RegisterSubagents();
 	}
 }

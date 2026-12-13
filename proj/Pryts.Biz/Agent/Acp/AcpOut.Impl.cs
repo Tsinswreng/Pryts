@@ -27,6 +27,10 @@ public partial class AcpOut {
 		} catch (Exception Ex) when (Ex is IOException or ObjectDisposedException or NotSupportedException) {
 			// 5: 客戶端走了或流已關; 記下狀態, 之後的寫入直接跳過。
 			IsBroken = true;
+		} catch (OperationCanceledException) {
+			// 6: 連線正在關閉, 寫到一半被取消不是錯誤: 這條訊息本來就送不到了。
+			//    吞掉才不會把取消當成引擎的失敗往上拋。
+			IsBroken = true;
 		} finally {
 			_Lock.Release();
 		}

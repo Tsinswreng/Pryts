@@ -1,0 +1,86 @@
+namespace Pryts.Ui.Infra;
+
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Tsinswreng.CsCore;
+
+[Doc("""
+全應用的主題與樣式常量。
+
+*為何集中在這裡*：字號、顏色、圓角、控件內距若散在各個 View 裡，
+換一次深色主題就要逐個檔案找；集中之後「改一處、全域生效」。
+
+*深色為預設*：本產品長期在終端機旁邊使用，淺色背景在夜間過亮。
+主題變體由 {nameof(EnsureApplied)} 設成 {nameof(ThemeVariant.Dark)}。
+
+*全域不用圓角*：設計規範要求；本類對常用控件統一設 `CornerRadius = 0`。
+需要的話可以用圓形（例如頭像），但不用圓角矩形。
+
+*按鈕撐滿父容器*：`Button` 的水平對齊與內容對齊都設為 Stretch，
+相鄰按鈕之間不另加 Margin，點擊判定不會出現空隙。
+
+*本類只碰 {nameof(Application)} 的全域樣式表*：不引用任何視圖，
+故可被任何入口層呼叫，也不阻斷其他平臺。
+""")]
+public static partial class AppTheme {
+	[Doc("主視窗背景色。")]
+	public static readonly IBrush WindowBg = new SolidColorBrush(Color.Parse("#121417"));
+
+	[Doc("面板／工具列背景色。")]
+	public static readonly IBrush PanelBg = new SolidColorBrush(Color.Parse("#1B1F24"));
+
+	[Doc("輸入框背景色。")]
+	public static readonly IBrush InputBg = new SolidColorBrush(Color.Parse("#0E1114"));
+
+	[Doc("分隔線與邊框色。")]
+	public static readonly IBrush BorderColor = new SolidColorBrush(Color.Parse("#2C333B"));
+
+	[Doc("主要文字色。")]
+	public static readonly IBrush TextPrimary = new SolidColorBrush(Color.Parse("#E6E9ED"));
+
+	[Doc("次要文字色（說明、狀態列）。")]
+	public static readonly IBrush TextMuted = new SolidColorBrush(Color.Parse("#98A2B3"));
+
+	[Doc("強調色（主要按鈕、選中項）。")]
+	public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3B82F6"));
+
+	[Doc("標題字號。")]
+	public const f64 FontTitle = 20;
+
+	[Doc("小標題字號。")]
+	public const f64 FontSubTitle = 16;
+
+	[Doc("正文字號。")]
+	public const f64 FontNormal = 14;
+
+	[Doc("輔助文字字號。")]
+	public const f64 FontSmall = 12;
+
+	[Doc("工具列與狀態列的統一高度。")]
+	public const f64 BarHeight = 44;
+
+	[Doc("一般控件的最小高度。")]
+	public const f64 ControlHeight = 32;
+
+	[Doc("是否已套用過；全域樣式只能加一次，重複加會讓同一條 Setter 生效多次。")]
+	static bool _Applied;
+
+	[Doc($$"""
+	套用深色主題與全域樣式；可重複呼叫，只有第一次有效果。
+	#Rtn[無]
+	""")]
+	public static partial void EnsureApplied();
+
+	[Doc("建立「所有按鈕」的全域樣式。")]
+	private static partial Style BuildButtonStyle();
+
+	[Doc("建立「所有輸入類控件」的全域樣式（去圓角、深色底）。")]
+	private static partial Style BuildInputStyle();
+
+	[Doc("建立「下拉框」的全域樣式（去圓角、深色底）。")]
+	private static partial Style BuildComboStyle();
+
+	[Doc("建立「清單項」的全域樣式（去圓角、撐滿寬度）。")]
+	private static partial Style BuildListItemStyle();
+}

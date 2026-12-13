@@ -21,10 +21,14 @@ public static class ToolTestKit {
 		foreach (var (Key, Value) in Pairs) {
 			O[Key] = Value switch {
 				null => null,
+				JsonNode N => N,
 				str S => JsonValue.Create(S),
 				bool B => JsonValue.Create(B),
 				i32 I => JsonValue.Create(I),
 				i64 L => JsonValue.Create(L),
+				IEnumerable<str> A => new JsonArray(
+					A.Select(One => (JsonNode?)JsonValue.Create(One)).ToArray()
+				),
 				_ => throw new ArgumentException(
 					$"Unsupported test argument type: {Value.GetType()}", nameof(Pairs)
 				),

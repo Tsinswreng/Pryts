@@ -198,8 +198,8 @@ public partial class TestAcpServer {
 		var T = Assert.IsTrue;
 		using var Cts = new CancellationTokenSource(CaseTimeout);
 		var Ct = Cts.Token;
-		var Svc = new FakeAgentSvc();
 		var Store = new FakeSessionStore();
+		var Svc = new FakeAgentSvc { Store = Store };
 		// 1: 腳本: 兩段文字、一次工具調用、思考、工具結果、用量。
 		Svc.OnPrompt = async (Req, Sink, Token) => {
 			await Sink!.OnDelta(new AgentDelta { Kind = EAgentDeltaKind.AssistantStart, SessId = Req.SessId }, Token);

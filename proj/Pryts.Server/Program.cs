@@ -16,6 +16,14 @@ using Pryts.Core.Infra.Log;
 using Pryts.Biz.Server.Db.Migrations;
 using Pryts.Server.Http;
 using Pryts.Biz.Server.Infra.Cfg;
+using Pryts.Biz.Agent;
+using Pryts.Biz.Agent.Acp;
+using Pryts.Biz.LocalClient;
+using Pryts.Biz.LocalClient.Infra;
+using Pryts.Biz.LocalClient.Infra.Cfg;
+using Pryts.Core.Agent;
+using Pryts.Core.Session;
+using Microsoft.Extensions.DependencyInjection;
 
 [Doc($$"""
 服務端進程入口。
@@ -28,8 +36,21 @@ using Pryts.Biz.Server.Infra.Cfg;
 `ServerDb` 在容器建立之前取用是刻意的：表元資料必須在 `AddCsSqlPostgres` 之前配好。
 """)]
 public static class Program {
-	[Doc("進程入口。")]
+	[Doc("""
+	進程入口。
+
+	*兩條路徑*:
+	- 帶 `--acp`: 作為 ACP agent 端跑在 stdio 上, 由編輯器或其他 ACP 客戶端驅動。
+	  此路徑不得初始化任何會往標準輸出寫字的日誌器, 否則協議流會被污染。
+	- 其餘: 正常啟動 HTTP 服務。
+	""")]
 	public static async Task Main(str[] Args) {
+		// 0: ACP 模式先於一切。它不建 WebApplication, 也不往 stdout 寫任何非協議內容。
+		if(Args.Contains("--acp", StringComparer.OrdinalIgnoreCase)){
+			await RunAcp(default);
+			return;
+		}
+
 		// 1: 日誌。宿主有終端，故用主控台。
 		AppLog.Inst.InnerLogger = MkrLogger.Console(nameof(Pryts.Server));
 
@@ -77,6 +98,32 @@ public static class Program {
 		AppLog.Info($"服務啟動：http://0.0.0.0:{ServerCfg.Inst.Get(KeysServerCfg.Http.Port)}");
 		await App.RunAsync();
 		return;
+	}
+
+	[Doc("""
+	跑 ACP 模式: 裝配轡的服務, 把 stdin/stdout 交給協議宿主。
+
+	*為何不呼叫 SetupUi*: 這條路徑沒有界面; 裝配只到本地客戶端那一層。
+	*日誌*: 一律走 stderr, 標準輸出只承載 JSON-RPC。
+	""")]
+	static async Task<nil> RunAcp(CT Ct){
+		// 配置是啟動期事實: 先接上配置門面, 引擎與接入器都向它取值。
+		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst);
+
+		var SvcColct = new ServiceCollection();
+		SvcColct.SetupCore();
+		SvcColct.SetupLocalClient();
+		using var Provider = SvcColct.BuildServiceProvider();
+		Di.SvcProvider = Provider;
+
+		var Svc = Provider.GetRequiredService<IAgentSvc>();
+		var Store = Provider.GetRequiredService<ISessionStore>();
+		await AcpStdioHost.Run(
+			Console.OpenStandardInput(),
+			Console.OpenStandardOutput(),
+			Svc, Store, Ct
+		);
+		return NIL;
 	}
 }
 

@@ -1,59 +1,155 @@
 namespace Pryts.Ui.Views.Main;
 
+using System.Collections.ObjectModel;
+using Pryts.Core.Agent;
 using Pryts.Core.Infra;
+using Pryts.Core.Session;
 using Pryts.Ui.Infra;
 using Tsinswreng.CsCore;
 
-[Doc(@"主視圖（`ViewMain`）的 ViewModel。
+[Doc("""
+主窗體的 ViewModel。
 
-職責邊界：只有狀態與命令，不碰任何控件、不做視圖跳轉、不耦合 View 層細節。
-本檔是骨架專案的示範：按鈕按一次就把計數加一並更新狀態文字，
-用來證明「聲明式綁定 ＋ 屬性通知」這條鏈路是通的。
-")]
-public partial class VmMain : AppVmBase, IMk<VmMain>{
+*職責*：持有會話清單、當前會話、模型與權限模式，並提供「重新載入」「新建會話」
+「切換權限」這些命令。視圖只負責顯示與把事件轉成命令。
 
-	[Doc(@"供 `Mk()` 使用的無參構造器。
-本示範沒有依賴，故 `Mk()` 造出來的實例就是完整可用的。
-設為 protected：禁止外部直接 new（一律走依賴注入或 `Mk()`）。
-")]
+*服務拿不到時不崩潰*：容器可能還沒註冊 `ISessionStore`／`IAgentSvc`（例如單獨預覽某個視圖）。
+故解析失敗一律記成 `null`，狀態列顯示「未就緒」，命令變成空操作；等宿主補上註冊即恢復。
+
+*與對話區的接縫*：本類不引用任何視圖型別。選中會話時只丟出 `SessionActivated` 事件，
+由 `ViewMain` 決定要交給哪個子視圖（目前是 `ViewChat.OpenSession`）。
+""")]
+public partial class VmMain : AppVmBase, IMk<VmMain> {
+	[Doc("權限模式「完全」在配置裡的字面值；與 `KeysAppCfg.PermMode` 的約定一致。")]
+	public const str PermFull = "full";
+
+	[Doc("權限模式「只讀」在配置裡的字面值。")]
+	public const str PermReadOnly = "readonly";
+
+	[Doc("模型下拉的預設候選；配置裡的模型若不在其中會補進來。")]
+	static readonly str[] DefaultModelNames = ["deepseek-chat", "deepseek-reasoner"];
+
+	[Doc("供 `Mk()` 與依賴注入使用的無參構造器；解析不到服務時留 null。")]
 	protected partial VmMain();
 
-	[Doc(@"不注入依賴的建立方式。`Di.DiOrMk<VmMain>()` 在容器沒有註冊時會退回它。
-不能定義多個 public 構造器，否則依賴注入無法確定該用哪一個。
-")]
+	[Doc("依賴注入用的構造器；兩個服務都由容器提供。")]
+	public partial VmMain(ISessionStore Store, IAgentSvc Agent);
+
+	[Doc("不注入依賴的建立方式；容器沒有註冊時由 `Di.DiOrMk` 退回它。")]
 	public static partial VmMain Mk();
 
-	[Doc(@"按鈕被按下的次數。
-綁定屬性的 setter 一律寫成 `SetProperty(ref field, value)`，這樣界面才會收到通知。
-")]
-	public i32 Counter{
-		get;
-		set{ SetProperty(ref field, value); }
-	} = 0;
+	[Doc("測試用的建立方式：直接給假服務，不碰全域容器。")]
+	public static partial VmMain Mk(ISessionStore? Store, IAgentSvc? Agent);
 
-	[Doc(@"狀態列文字。UI 顯示的文字一律經過 `Todo.I18n`，不直接硬編碼在視圖裡。
-初始值與按下按鈕後的更新都在 ViewModel 這一側，視圖只負責顯示與呼叫命令。
-")]
-	public str StatusText{
-		get;
-		set{ SetProperty(ref field, value); }
-	} = Todo.I18n("就緒");
+	[Doc("會話存儲；容器未註冊時為 null。")]
+	public ISessionStore? Store {get;set;}
 
+	[Doc("會話服務；容器未註冊時為 null。")]
+	public IAgentSvc? Agent {get;set;}
 
-	[Doc(@"版本號，取自內嵌的 manifest.json；只在建立時算一次，之後不變。
-狀態由 ViewModel 提供、不讓視圖自己去讀：讀檔與格式化的細節留在這一層，
-視圖只負責顯示。")]
-	public str Version{
+	[Doc("兩個服務是否都已就緒。")]
+	public bool IsReady => Store is not null && Agent is not null;
+
+	[Doc("會話清單；由 `Load` 從存儲載入。")]
+	public ObservableCollection<SessMeta> Sessions {get;} = [];
+
+	[Doc("模型下拉的候選。")]
+	public ObservableCollection<str> Models {get;} = [];
+
+	[Doc("當前選中的會話。")]
+	public SessMeta? SelectedSession {
 		get;
+		set { SetProperty(ref field, value); }
+	}
+
+	[Doc("當前選中的模型；變動時寫回配置。")]
+	public str? SelectedModel {
+		get;
+		set {
+			if (SetProperty(ref field, value) && IsInited) {
+				WriteCfg(KeysAppCfg.Model, value ?? "");
+			}
+		}
+	}
+
+	[Doc("當前是否為只讀模式；變動時寫回配置。")]
+	public bool IsReadOnly {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(PermText));
+				if (IsInited) {
+					WriteCfg(KeysAppCfg.PermMode, value ? PermReadOnly : PermFull);
+				}
+			}
+		}
+	}
+
+	[Doc("權限模式的顯示文字；供頂欄按鈕綁定。")]
+	public str PermText => IsReadOnly
+		? Todo.I18n("權限：只讀")
+		: Todo.I18n("權限：完全");
+
+	[Doc("當前會話最新的待辦摘要；沒有待辦時為空串。")]
+	public str TodoText {
+		get;
+		set { SetProperty(ref field, value); }
 	} = "";
 
-	[Doc(@"版本明細，每列是一個「名目：值」的字串。
-順序即顯示順序；空的項目在建表時就剔掉，故這裡不會有空白行。
-同樣只在建立時算一次，沒有通知需求，故是唯讀屬性。")]
-	public IList<str> VerDetails{
+	[Doc("狀態列文字。")]
+	public str StatusText {
 		get;
-	} = [];
+		set { SetProperty(ref field, value); }
+	} = Todo.I18n("未就緒");
 
-	[Doc("計數加一並更新狀態文字。同步、無耗時操作，故可直接給按鈕的點擊事件綁定。")]
-	public partial void AddOne();
+	[Doc("會話工作目錄；新建會話時使用。")]
+	public str Cwd {
+		get;
+		set { SetProperty(ref field, value); }
+	} = "";
+
+	[Doc("會話清單變動後的通知；`ViewMain` 用它把資料同步到左側清單。")]
+	public Action? SessionsChanged {get;set;}
+
+	[Doc("選中會話時的通知；參數是會話 id，由 `ViewMain` 接到對話區。")]
+	public Action<str>? SessionActivated {get;set;}
+
+	[Doc("重新載入會話清單（供按鈕事件調用的同步入口）。")]
+	public partial void Reload();
+
+	[Doc("新建一個會話並選中它。")]
+	public partial void NewSession();
+
+	[Doc("切換權限模式並寫回配置。")]
+	public partial void TogglePerm();
+
+	[Doc("重新讀取配置（設定面板保存後呼叫），同步模型與權限顯示。")]
+	public partial void RefreshCfg();
+
+	[Doc("選中指定會話並通知對話區。")]
+	public partial void ActivateSession(SessMeta Meta);
+
+	[Doc("從存儲載入會話清單。")]
+	public partial Task<nil> Load(CT Ct);
+
+	[Doc("讀取指定會話最新一條 Todo 事件的摘要，供主窗體底部顯示。")]
+	public partial Task<nil> LoadTodoAsync(str SessId, CT Ct);
+
+	[Doc("新建會話的異步實現。")]
+	public partial Task<nil> NewSessionAsync(CT Ct);
+
+	[Doc("從配置載入模型、權限與工作目錄；配置未建立時退回默認值。")]
+	private partial void LoadCfg();
+
+	[Doc("把一個配置值寫回可寫源；沒有可寫源時靜默略過。")]
+	private static partial void WriteCfg<T>(Tsinswreng.CsKeyNode.IKeyNode<T> Key, T Value);
+
+	[Doc("解析新建會話用的工作目錄：配置優先，否則用應用儲存區，最後退回進程目錄。")]
+	private partial str ResolveCwd();
+
+	[Doc("會話的顯示名；沒有標題時用 id。")]
+	private static partial str TitleOf(SessMeta Meta);
+
+	[Doc("錯誤出口：寫進狀態列，不讓例外逃出 UI 回調。")]
+	protected override partial void HandleErr(Exception Ex);
 }

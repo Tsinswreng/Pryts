@@ -38,4 +38,22 @@ public static class ToolNames {
 
 	[Doc("終止背景任務。")]
 	public const str JobKill = "job_kill";
+
+	[Doc("列出技能，或載入指定技能的正文。")]
+	public const str Skill = "skill";
+
+	[Doc("覆蓋本會話的待辦清單。")]
+	public const str TodoWrite = "todo_write";
+
+	[Doc("向人提問並等待回答。")]
+	public const str AskUser = "ask_user";
+
+	[Doc("派一個子智能體做獨立任務。")]
+	public const str Subagent = "subagent";
+
+	[Doc("列出本會話的子智能體。")]
+	public const str ListAgents = "list_agents";
+
+	[Doc("中斷指定子智能體。")]
+	public const str InterruptAgent = "interrupt_agent";
 }

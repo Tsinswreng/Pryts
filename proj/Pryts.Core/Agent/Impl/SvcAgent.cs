@@ -3,6 +3,7 @@ namespace Pryts.Core.Agent;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Pryts.Core.Infra.Json;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
 using Pryts.Core.Tools;
@@ -61,6 +62,19 @@ public class SvcAgent : IAgentSvc {
 	public IAgentCfgSrc Cfg { get; set; }
 
 	[Doc("""
+	會話標題生成器；首輪正常結束後補一次標題。
+	*可為 null*: 測試或無界面嵌入時不需要標題生成，關掉它才不會讓假模型的腳本被額外請求吃掉。
+	""")]
+	public ISvcTitleGen? TitleGen { get; set; }
+
+	[Doc("""
+	最近一次標題生成工作。
+	*為何不對外等待*: 標題是收尾之後的錦上添花，不該讓 `Prompt` 多等一次模型請求；
+	但測試與診斷需要一個把手確認它真的跑完，故留這個屬性。
+	""")]
+	public Task? LastTitleTask { get; set; }
+
+	[Doc("""
 	會話事件的進程內廣播；Follow 用它接上「訂閱之後」發生的事件。
 	默認自建一個，宿主想跨服務共用時可以換掉。
 	""")]
@@ -94,6 +108,8 @@ public class SvcAgent : IAgentSvc {
 		this.Tools = Tools;
 		this.Perm = Perm;
 		this.Cfg = Cfg;
+		// 默認裝上真的生成器；這是「默認行為」，測試要改用固定值時再換掉它。
+		this.TitleGen = new SvcTitleGen(Store, Llm, Cfg);
 	}
 
 	public async Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct) {
@@ -106,6 +122,61 @@ public class SvcAgent : IAgentSvc {
 		};
 		// id 與時間戳由存儲層補；標題留空，等第一條用戶訊息或界面再決定。
 		return await Store.Create(Meta, Ct);
+	}
+
+	public async Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct) {
+		// 1: 來源會話必須存在。不存在就是呼叫方給錯 id，直接拋。
+		var Src = await Store.Get(SessId, Ct)
+			?? throw new ArgumentException(Todo.I18n("會話不存在。"), nameof(SessId));
+
+		// 2: 讀出前綴。FromEvId 為 null 表示全部；否則讀到該事件（含）為止。
+		//    SessMeta 事件不複製：新會話的 Create 會寫一份屬於它自己的中繼資料。
+		var Prefix = new List<SessEv>();
+		var Found = FromEvId is null;
+		await foreach (var Ev in Store.Read(SessId, Ct)) {
+			Ct.ThrowIfCancellationRequested();
+			if (Ev.Type != ESessEvType.SessMeta) {
+				Prefix.Add(Ev);
+			}
+			if (FromEvId is not null && Ev.Id == FromEvId) {
+				Found = true;
+				break;
+			}
+		}
+		if (!Found) {
+			throw new ArgumentException(Todo.I18n("找不到指定的事件，無法分叉。"), nameof(FromEvId));
+		}
+
+		// 3: 建新會話。ParentId 指向來源，故任何時候都看得出它是從哪裡長出來的。
+		var NewMeta = await Store.Create(new SessMeta {
+			Cwd = Src.Cwd,
+			Model = Src.Model,
+			Title = Src.Title,
+			ParentId = SessId,
+		}, Ct);
+
+		// 4: 逐條複製。
+		//    *事件 id 與時間戳原樣保留*：id 是穩定標識（日誌、界面、ACP 都可能引用它），
+		//    重編號會讓「引用某事件」全部失效；時間戳保留才能看出這些事實原本發生在何時。
+		//    新會話的日誌因此與來源共享一段前綴，這是「複製」而不是「重演」的語義。
+		//    *失敗時不刪新會話*：存儲沒有刪除方法；半成品會出現在列表裡，
+		//    但它有自己的 id、ParentId 與日誌，看得出來是哪次分叉失敗留下的。
+		foreach (var Ev in Prefix) {
+			Ct.ThrowIfCancellationRequested();
+			var Copy = CloneEv(Ev);
+
+			// 附件要一併複製：事件只記引用，引用指向來源會話的檔案；
+			// 換機器或清理來源之後，新會話的歷史就會讀不到圖。
+			if (Ev.Attachments is { Count: > 0 }) {
+				var Imgs = new List<ImgIn>(Ev.Attachments.Count);
+				foreach (var Ref in Ev.Attachments) {
+					Imgs.Add(await Store.ReadAttachment(SessId, Ref, Ct));
+				}
+				Copy.Attachments = await Store.AppendAttachments(NewMeta.Id, Imgs, Ct);
+			}
+			await Store.Append(NewMeta.Id, Copy, Ct);
+		}
+		return NewMeta;
 	}
 
 	public async Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
@@ -295,6 +366,13 @@ public class SvcAgent : IAgentSvc {
 			_Running.TryRemove(SessId, out _);
 			Cts.Dispose();
 		}
+
+		// 10: 首輪正常結束後補一次標題。放在 `_Running` 清掉之後、且不等待它：
+		//     標題請求既不該讓會話還被當成「有一輪在跑」，也不該讓 Prompt 多等一次模型。
+		//     失敗只留一條警告，絕不影響本輪的停止原因或日誌。
+		if (StopReason == SvcStopReason.EndTurn && TitleGen is not null) {
+			LastTitleTask = GenTitleSafe(SessId);
+		}
 		return StopReason;
 	}
 
@@ -341,6 +419,35 @@ public class SvcAgent : IAgentSvc {
 		finally {
 			Hub.Unsubscribe(SessId, Ch);
 		}
+	}
+
+	[Doc("""
+	在背景生成標題；任何例外都只記警告。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	""")]
+	async Task GenTitleSafe(str SessId) {
+		var Gen = TitleGen;
+		if (Gen is null) {
+			return;
+		}
+		try {
+			await Gen.GenTitle(SessId, CancellationToken.None);
+		}
+		catch (Exception Ex) {
+			AppLog.Warn($"會話 '{SessId}' 的標題生成失敗（已忽略）：{Ex.Message}");
+		}
+	}
+
+	[Doc("""
+	複製一條事件。
+	*為何用一次序列化而不是逐欄位賦值*: SessEv 的欄位還會跟著協議長（例如 TodoJson 就是後加的）；
+	逐一抄欄位遲早漏掉新欄位，而漏掉的欄位在分叉後會靜默消失。走源生成的 JSON 上下文
+	既不會漏，也仍是 AOT 安全的路徑。
+	""")]
+	static SessEv CloneEv(SessEv Ev) {
+		var Json = AppJson.Inst.Serialize(Ev, AppJsonCtx.Default.SessEv);
+		return AppJson.Inst.Deserialize(Json, AppJsonCtx.Default.SessEv)
+			?? throw new InvalidOperationException(Todo.I18n("複製會話事件失敗。"));
 	}
 
 	[Doc("決定本次請求用的模型；會話級設定優先於全局默認，單輪覆蓋又在兩者之上。")]

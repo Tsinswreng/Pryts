@@ -1,0 +1,195 @@
+//Impl: 聲明見 TestWebFetch.cs。
+namespace Pryts.Test.Agent.Web;
+
+using System.Net;
+using System.Net.Http;
+using Pryts.Biz.Agent.Web;
+using Pryts.Core.Agent;
+using Pryts.Core.Llm;
+using Pryts.Core.Tools;
+using Pryts.Test.Agent.Llm;
+using Tsinswreng.CsTreeTest;
+
+public partial class TestWebTools{
+	[Doc("範例頁面: 同時含標題、粗體、實體、連結與 script／style。")]
+	private const str SampleHtml = """
+		<html><head><title>T</title><style>.x{color:red}</style></head>
+		<body><h1>標題</h1><p>Hello <b>world</b> &amp; <a href="https://example.com/x">連結</a></p>
+		<script>bad()</script></body></html>
+		""";
+
+	public partial void RegisterFetch(){
+		this.AddTestCase(nameof(Fetch_Html_ConvertsToText), Fetch_Html_ConvertsToText!);
+		this.AddTestCase(nameof(Fetch_FollowsRedirect_FinalUrl), Fetch_FollowsRedirect_FinalUrl!);
+		this.AddTestCase(nameof(Fetch_Non2xx_HttpStatus), Fetch_Non2xx_HttpStatus!);
+		this.AddTestCase(nameof(Fetch_NonText_NotText), Fetch_NonText_NotText!);
+		this.AddTestCase(nameof(Fetch_TooLarge_TooLarge), Fetch_TooLarge_TooLarge!);
+		this.AddTestCase(nameof(Fetch_Timeout_Timeout), Fetch_Timeout_Timeout!);
+		this.AddTestCase(nameof(Fetch_Dns_Dns), Fetch_Dns_Dns!);
+		this.AddTestCase(nameof(Fetch_InvalidUrl), Fetch_InvalidUrl!);
+		this.AddTestCase(nameof(Tool_ReadOnly_Allowed), Tool_ReadOnly_Allowed!);
+		this.AddTestCase(nameof(Tool_MissingUrl_ArgErr), Tool_MissingUrl_ArgErr!);
+	}
+
+	public partial async Task<nil> Fetch_Html_ConvertsToText(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			ContentType = "text/html; charset=utf-8",
+			Body = SampleHtml,
+		});
+		var Tool = new ToolWebFetch(MkSvc(Handler));
+
+		var Out = await Tool.Run(
+			new ToolCall{ Name = WebToolNames.Fetch, ArgsJson = """{"url":"http://fake.local/page"}""" }
+			,new FakeToolCtx()
+			,default
+		);
+
+		T(!Out.IsError, $"抓取不該失敗：{Out.Content}");
+		T(Out.Content.Contains("[url] http://fake.local/page"), $"應附最終位址：{Out.Content}");
+		T(Out.Content.Contains("[status] 200"), "應附狀態碼");
+		T(Out.Content.Contains("[content-type] text/html"), "應附內容型別");
+		T(Out.Content.Contains("標題"), "應保留標題文字");
+		T(Out.Content.Contains("Hello world & 連結 (https://example.com/x)"), $"應保留段落並展開連結：{Out.Content}");
+		T(!Out.Content.Contains("bad()"), "script 內容必須丟棄");
+		T(!Out.Content.Contains("color:red"), "style 內容必須丟棄");
+		T(Handler.UserAgents[0].StartsWith("Pryts/", StringComparison.Ordinal), $"必須帶 User-Agent：{Handler.UserAgents[0]}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_FollowsRedirect_FinalUrl(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ Status = 302, Location = "/next" });
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "text/html", Body = "<p>ok</p>" });
+		var Svc = MkSvc(Handler);
+
+		var R = await Svc.FetchAsync("http://fake.local/start", default);
+
+		T(R.Ok, $"應跟隨重定向：{R.ErrMsg}");
+		T(R.Page!.FinalUrl == "http://fake.local/next", $"最終位址應為 /next，實際 {R.Page.FinalUrl}");
+		T(R.Page.Status == 200, $"最終狀態碼應為 200，實際 {R.Page.Status}");
+		T(Handler.ReqUris.Count == 2, $"應發兩次請求，實際 {Handler.ReqUris.Count} 次");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_Non2xx_HttpStatus(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ Status = 404, Body = "missing" });
+
+		var R = await MkSvc(Handler).FetchAsync("http://fake.local/gone", default);
+
+		T(!R.Ok, "404 不該當成功");
+		T(R.Err == EWebErr.HttpStatus, $"分類應為 HttpStatus，實際 {R.Err}");
+		T(R.ErrMsg?.Contains("404") == true, $"訊息應帶狀態碼，實際 {R.ErrMsg}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_NonText_NotText(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "application/json", Body = "{}" });
+
+		var R = await MkSvc(Handler).FetchAsync("http://fake.local/api", default);
+
+		T(!R.Ok, "非文本型別不該當成功");
+		T(R.Err == EWebErr.NotText, $"分類應為 NotText，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_TooLarge_TooLarge(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			ContentType = "text/plain",
+			Body = new str('a', 200),
+		});
+
+		var R = await MkSvc(Handler, new OptWeb{ MaxBytes = 16 }).FetchAsync("http://fake.local/big", default);
+
+		T(!R.Ok, "超限不該當成功");
+		T(R.Err == EWebErr.TooLarge, $"分類應為 TooLarge，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_Timeout_Timeout(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		// 永遠不來資料; 只有逾時能讓它結束。
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			ContentType = "text/html",
+			ContentStream = new FakeStream{ Block = true },
+		});
+
+		var R = await MkSvc(Handler, new OptWeb{ Timeout = TimeSpan.FromMilliseconds(100) })
+			.FetchAsync("http://fake.local/slow", default);
+
+		T(!R.Ok, "逾時不該當成功");
+		T(R.Err == EWebErr.Timeout, $"分類應為 Timeout，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_Dns_Dns(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			Throw = new HttpRequestException(HttpRequestError.NameResolutionError, "dns boom"),
+		});
+
+		var R = await MkSvc(Handler).FetchAsync("http://no-such-host.invalid/", default);
+
+		T(!R.Ok, "DNS 失敗不該當成功");
+		T(R.Err == EWebErr.Dns, $"分類應為 Dns，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_InvalidUrl(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+
+		var R = await MkSvc(Handler).FetchAsync("not a url", default);
+
+		T(!R.Ok, "非法位址不該當成功");
+		T(R.Err == EWebErr.InvalidUrl, $"分類應為 InvalidUrl，實際 {R.Err}");
+		T(Handler.ReqBodies.Count == 0, "非法位址不該發出請求");
+		return NIL;
+	}
+
+	public partial async Task<nil> Tool_ReadOnly_Allowed(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "text/html", Body = "<p>ok</p>" });
+		var Tool = new ToolWebFetch(MkSvc(Handler));
+		var Ctx = new FakeToolCtx{ Perm = EPermMode.ReadOnly };
+
+		var Out = await Tool.Run(
+			new ToolCall{ Name = WebToolNames.Fetch, ArgsJson = """{"url":"http://fake.local/ro"}""" }
+			,Ctx
+			,default
+		);
+
+		T(!Out.IsError, $"只讀模式應放行 web_fetch：{Out.Content}");
+		T(Out.Content.Contains("ok"), "應回頁面正文");
+		return NIL;
+	}
+
+	public partial async Task<nil> Tool_MissingUrl_ArgErr(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		var Tool = new ToolWebFetch(MkSvc(Handler));
+
+		var Out = await Tool.Run(new ToolCall{ Name = WebToolNames.Fetch, ArgsJson = "{}" }, new FakeToolCtx(), default);
+
+		T(Out.IsError, "缺參數應為工具錯誤");
+		T(Out.Content.Contains("url"), $"錯誤訊息應指出參數名：{Out.Content}");
+		return NIL;
+	}
+
+	private static partial SvcWebFetch MkSvc(FakeHttpHandler Handler, OptWeb? Opt){
+		var Svc = new SvcWebFetch(Handler);
+		Svc.Opt = Opt ?? new OptWeb{ Timeout = TimeSpan.FromSeconds(5) };
+		return Svc;
+	}
+}

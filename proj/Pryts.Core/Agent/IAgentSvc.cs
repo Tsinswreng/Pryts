@@ -86,6 +86,15 @@ public interface IAgentSvc{
 	""")]
 	Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct);
 
+	[Doc($$"""
+	從既有會話的某個事件點複製出新會話。
+	*用途*: 重新生成、分支嘗試、子智能體帶上下文。
+	#Prm[{{nameof(SessId)}}][來源會話。]
+	#Prm[{{nameof(FromEvId)}}][截止事件 id(含); 給 null 表示複製全部。]
+	#Rtn[新會話的中繼資料; 其 {{nameof(SessMeta.ParentId)}} 指向來源會話。]
+	""")]
+	Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct);
+
 	[Doc("中止該會話正在進行的一輪。沒有進行中的輪時為空操作。")]
 	void Cancel(str SessId);
 

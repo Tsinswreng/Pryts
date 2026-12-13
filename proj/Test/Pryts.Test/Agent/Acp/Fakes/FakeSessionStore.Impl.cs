@@ -29,6 +29,18 @@ public partial class FakeSessionStore {
 		return Task.FromResult<SessMeta?>(null);
 	}
 
+	public partial Task UpdateMeta(SessMeta Meta, CT Ct) {
+		// 1: 原地換掉同一個 id 的那一筆; 找不到就補進去, 測試不在意嚴格性。
+		for (var I = 0; I < Metas.Count; I++) {
+			if (Metas[I].Id == Meta.Id) {
+				Metas[I] = Meta;
+				return Task.CompletedTask;
+			}
+		}
+		Metas.Insert(0, Meta);
+		return Task.CompletedTask;
+	}
+
 	public partial Task Append(str SessId, SessEv Ev, CT Ct) {
 		// 1: 不存在的會話直接建一份日誌; 測試不在意嚴格性。
 		if (!Evs.TryGetValue(SessId, out var Log)) {

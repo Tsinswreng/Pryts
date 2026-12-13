@@ -55,4 +55,7 @@ public class SessEv : IAppSerializable{
 
 	[Doc("本事件的附件(圖片等)。UserMsg 用; 檔案落在會話目錄, 事件只記引用。")]
 	public IList<AttachmentRef>? Attachments {get;set;}
+
+	[Doc("待辦清單的 JSON 陣列。Todo 用; 每項是 {text, done}。")]
+	public str? TodoJson {get;set;}
 }

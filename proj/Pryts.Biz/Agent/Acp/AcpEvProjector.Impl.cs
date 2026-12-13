@@ -165,7 +165,7 @@ public partial class AcpEvProjector {
 	#Prm[W][目標寫入器]
 	#Prm[Text][文字]
 	""")]
-	static void WriteTextContent(Utf8JsonWriter W, str Text) {
+	private static partial void WriteTextContent(Utf8JsonWriter W, str Text) {
 		// 1: 外層是工具內容的包裝 type=content, 內層才是標準的 ContentBlock。
 		W.WriteStartObject();
 		W.WriteString(AcpWire.ContentType, AcpUpdateKinds.ContentWrapper);

@@ -1,0 +1,136 @@
+namespace Pryts.Ui.Views.Chat;
+
+using Avalonia.Controls;
+using Pryts.Ui.Infra;
+using Tsinswreng.Avln.Grid;
+using Tsinswreng.CsCore;
+
+using Vm = VmChat;
+
+[Doc("""
+對話區視圖：消息流、工具卡片、輸入區。
+
+*版面*：上列是可虛擬化的消息清單（吃掉剩餘高度），下列是固定高度感的輸入區。
+清單本身用 `ListBox`，它的內部 `ScrollViewer` 就是虛擬化的滾動容器；
+工具卡片的參數／結果與多行輸入框各自再套一層 `ScrollViewer`，
+故「內容再長」與「卡片內再長」都有得滾，不會出現看得到卻捲不動的區塊。
+
+*串流*：文字增量只改助手氣泡的 `Text`，不重建控件樹；消息清單只在新增一項時變動，
+虛擬化容器會回收，長對話不會把整個控件樹撐大。
+
+*與 Vm 的分工*：視圖只做「控件、事件、把 UI 線程調度器交給 Vm」；
+哪些事件變成哪種氣泡、什麼時候可以發送，全在 `VmChat` 裡。
+""")]
+public partial class ViewChat : AppViewBase<Vm> {
+
+	[Doc("唯一的無參構造器。")]
+	public partial ViewChat();
+
+	[Doc("根容器：消息流／輸入區。")]
+	public StackGrid Root = new(IsRow: true);
+
+	[Doc("消息流清單；虛擬化由它的內部 ScrollViewer 提供。")]
+	public ListBox? _ListTranscript;
+
+	[Doc("多行輸入框；Enter 發送、Shift+Enter 換行。")]
+	public TextBox? _InputBox;
+
+	[Doc("發送按鈕。")]
+	public Button? _BtnSend;
+
+	[Doc("停止按鈕；執行中才可用。")]
+	public Button? _BtnStop;
+
+	[Doc("重新生成按鈕。")]
+	public Button? _BtnRegenerate;
+
+	[Doc("附加圖片按鈕；開啟系統選檔。")]
+	public Button? _BtnAttach;
+
+	[Doc("清除已附加圖片的按鈕。")]
+	public Button? _BtnClearImages;
+
+	[Doc("已附加圖片的說明文字。")]
+	public TextBlock? _TxtImages;
+
+	[Doc("狀態列文字。")]
+	public TextBlock? _TxtStatus;
+
+	[Doc("用量文字。")]
+	public TextBlock? _TxtUsage;
+
+	[Doc("建立控件樹。")]
+	protected override partial obj Build(Vm Vm);
+
+	[Doc("生命週期回調：控件樹建好之後把首次焦點放到輸入框。")]
+	protected override partial void OnAfterInitialized();
+
+	[Doc("建立消息流區塊。")]
+	public partial Control MkTranscript(Vm Vm);
+
+	[Doc("建立待辦區塊：可折疊、唯讀，顯示本會話最後一份待辦清單。")]
+	public partial Control MkTodoPanel(Vm Vm);
+
+	[Doc("建立輸入區塊。")]
+	public partial Control MkInputArea(Vm Vm);
+
+	[Doc("已附加圖片的說明列。")]
+	public partial Control MkImageRow(Vm Vm);
+
+	[Doc("多行輸入框。")]
+	public partial Control MkEditor(Vm Vm);
+
+	[Doc("按鈕列：附圖／發送／停止／重新生成，四顆等寬且無縫。")]
+	public partial Control MkButtonBar(Vm Vm);
+
+	[Doc("狀態列：左邊狀態文字、右邊用量。")]
+	public partial Control MkStatusRow(Vm Vm);
+
+	[Doc("輸入框的按鍵處理：Enter 發送、Shift+Enter 換行、Ctrl+V 嘗試貼上圖片。")]
+	public partial void OnInputKeyDown(Avalonia.Input.KeyEventArgs E);
+
+	[Doc("依項目種類建立對應控件。")]
+	public partial Control MkItem(VmChatItem Item);
+
+	[Doc("用戶氣泡：靠右、藍底。")]
+	public partial Control MkUserBubble(VmChatUserItem Item);
+
+	[Doc("助手氣泡：靠左、含思考內容與串流游標。")]
+	public partial Control MkAssistantBubble(VmChatAssistantItem Item);
+
+	[Doc("工具卡片：名稱、狀態、可折疊的參數與結果。")]
+	public partial Control MkToolCard(VmChatToolItem Item);
+
+	[Doc("錯誤氣泡。")]
+	public partial Control MkErrBox(VmChatErrItem Item);
+
+	[Doc("系統提示行。")]
+	public partial Control MkInfoLine(VmChatInfoItem Item);
+
+	[Doc("把消息清單滾到最新一項。")]
+	public partial void ScrollToEnd();
+
+	[Doc("開啟選檔對話框，把選中的圖片轉成 `ImgIn` 加進待送清單。")]
+	public partial void PickImages();
+
+	[Doc("選檔的異步本體；例外一律轉成畫面提示，不讓它變成未觀察的例外。")]
+	public partial Task<nil> PickImagesAsync(CT Ct);
+
+	[Doc("嘗試從剪貼板貼上一張圖片（先找檔案，再找位圖）。")]
+	public partial Task<nil> TryPasteImageAsync(CT Ct);
+
+	[Doc("由副檔名推 MIME 型別；認不出時用 image/png，至少不會讓後端直接拒絕。")]
+	public static partial str MediaTypeOf(str Path);
+
+	[Doc("樣式類名常量；禁止在代碼裡寫裸字串。")]
+	public static partial class Cls {
+		[Doc("消息流清單的類名。")]
+		public const str Transcript = nameof(Transcript);
+
+		[Doc("輸入區容器。")]
+		public const str InputArea = nameof(InputArea);
+
+		[Doc("輸入區按鈕列。")]
+		public const str InputBar = nameof(InputBar);
+	}
+}

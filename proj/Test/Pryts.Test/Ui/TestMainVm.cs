@@ -1,0 +1,29 @@
+namespace Pryts.Test.Ui;
+
+using Tsinswreng.CsTreeTest;
+
+[Doc("""
+本文件只測主窗體與會話清單的 ViewModel，且只有聲明；實現見 `TestMainVm.Impl.cs`。
+""")]
+public partial class TestUi {
+	[Doc("把本分片的用例掛到測試類的節點上。")]
+	public partial void RegisterMainVm();
+
+	[Doc("載入會話清單要填入集合、選中第一個，並發出通知。")]
+	public partial Task<nil> MainVm_Load_PopulatesAndSelectsFirst(obj? O);
+
+	[Doc("新建會話要建立、重讀清單並選中新建的那一個。")]
+	public partial Task<nil> MainVm_NewSession_AddsAndSelects(obj? O);
+
+	[Doc("服務未註冊時要顯示「未就緒」而不是崩潰。")]
+	public partial Task<nil> MainVm_NotReady_ShowsNotReady(obj? O);
+
+	[Doc("切換權限要翻轉狀態並更新顯示文字。")]
+	public partial Task<nil> MainVm_TogglePerm_UpdatesText(obj? O);
+
+	[Doc("程式化選中會話不該觸發開啟回呼；使用者選中才觸發。")]
+	public partial Task<nil> SessionList_SelectSilently_DoesNotOpen(obj? O);
+
+	[Doc("載入會話時要讀出最新一條 Todo 事件的摘要。")]
+	public partial Task<nil> MainVm_Load_ReadsLatestTodo(obj? O);
+}

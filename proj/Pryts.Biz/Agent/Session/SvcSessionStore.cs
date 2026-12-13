@@ -145,6 +145,34 @@ public class SvcSessionStore : ISessionStore {
 		return await ReadMeta(SessId, Ct);
 	}
 
+	public async Task UpdateMeta(SessMeta Meta, CT Ct) {
+		// 1: 前置校驗。沒有 id 就無從定位，這是呼叫方的錯，直接拋。
+		if (str.IsNullOrWhiteSpace(Meta.Id)) {
+			throw new ArgumentException(Todo.I18n("會話 id 不能為空。"), nameof(Meta));
+		}
+
+		await WriteLock.WaitAsync(Ct);
+		try {
+			// 2: 讀舊值。會話不存在時明確失敗：默默建一份 meta 會讓列表出現沒有日誌的幽靈會話。
+			var Existing = await ReadMeta(Meta.Id, Ct)
+				?? throw new InvalidOperationException(Todo.I18n("會話不存在，無法更新中繼資料。"));
+
+			// 3: 只覆蓋有語義的欄位。id 與建立時間屬於存儲層，呼叫方改不動。
+			Existing.Cwd = Meta.Cwd;
+			Existing.Title = Meta.Title;
+			Existing.Model = Meta.Model;
+			Existing.ParentId = Meta.ParentId;
+			// UpdatedAt 刻意不動：改標題不是「會話有活動」，
+			// 否則只是自動取了個標題就會把會話跳到列表最前面。
+
+			// 4: 原子換名寫回。
+			await WriteMetaUnlocked(Existing, Ct);
+		}
+		finally {
+			WriteLock.Release();
+		}
+	}
+
 	public async Task Append(str SessId, SessEv Ev, CT Ct) {
 		await WriteLock.WaitAsync(Ct);
 		try {

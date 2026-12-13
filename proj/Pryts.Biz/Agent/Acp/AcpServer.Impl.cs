@@ -194,7 +194,7 @@ public partial class AcpServer {
 	#Prm[Method][方法名]
 	#Rtn[data 物件 JSON]
 	""")]
-	static str MkErrData(str Method) {
+	private static partial str MkErrData(str Method) {
 		return AcpJson.Write(W => {
 			W.WriteStartObject();
 			W.WriteString(AcpWire.Method, Method);

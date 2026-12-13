@@ -33,6 +33,11 @@ public partial class FakeSessionStore : ISessionStore {
 	public partial Task<SessMeta?> Get(str SessId, CT Ct);
 
 	[Doc("""
+	#See[{{nameof(ISessionStore.UpdateMeta)}}]
+	""")]
+	public partial Task UpdateMeta(SessMeta Meta, CT Ct);
+
+	[Doc("""
 	#See[{{nameof(ISessionStore.Append)}}]
 	""")]
 	public partial Task Append(str SessId, SessEv Ev, CT Ct);

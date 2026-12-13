@@ -114,6 +114,57 @@ public sealed partial class ToolArgs {
 		return false;
 	}
 
+	public partial bool TryGetArray(str Name, out JsonElement Value, out str? Err) {
+		Value = default;
+		if (!TryGetPresent(Name, out var E, out Err)) {
+			return false;
+		}
+		if (E.ValueKind != JsonValueKind.Array) {
+			Err = ArgTypeErr(Name, "an array", E);
+			return false;
+		}
+		Value = E;
+		return true;
+	}
+
+	public partial bool TryGetOptArray(str Name, out JsonElement? Value, out str? Err) {
+		Value = null;
+		Err = null;
+		if (!_Root.TryGetProperty(Name, out var E) || E.ValueKind == JsonValueKind.Null) {
+			return true;
+		}
+		if (E.ValueKind != JsonValueKind.Array) {
+			Err = ArgTypeErr(Name, "an array", E);
+			return false;
+		}
+		Value = E;
+		return true;
+	}
+
+	public partial bool TryGetOptStrList(str Name, out IList<str> Value, out str? Err) {
+		Value = [];
+		Err = null;
+		if (!_Root.TryGetProperty(Name, out var E) || E.ValueKind == JsonValueKind.Null) {
+			return true;
+		}
+		if (E.ValueKind != JsonValueKind.Array) {
+			Err = ArgTypeErr(Name, "an array of strings", E);
+			return false;
+		}
+		var R = new List<str>();
+		var Index = 0;
+		foreach (var Item in E.EnumerateArray()) {
+			if (Item.ValueKind != JsonValueKind.String) {
+				Err = $"Argument `{Name}[{Index}]` must be a string, but got {Item.ValueKind}.";
+				return false;
+			}
+			R.Add(Item.GetString()!);
+			Index++;
+		}
+		Value = R;
+		return true;
+	}
+
 	public partial void Dispose() {
 		_Doc?.Dispose();
 		_Doc = null;

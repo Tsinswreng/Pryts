@@ -18,26 +18,33 @@ public partial class AcpTestClient {
 	}
 
 	public partial async Task<str?> ReadLine(CT Ct) {
-		var Text = new StringBuilder();
-		var HasData = false;
+		// 1: 累積位元組而不是字元: UTF-8 的一個字可能被切成多段,
+		//    逐位元組轉字元會把中文變成亂碼。
+		var Bytes = new List<u8>();
 		while (true) {
-			// 1: 一次要一個位元組就夠; 本測試的訊息不大, 不必為效率做複雜緩衝。
 			var N = await Out.ReadAsync(_ReadBuf.AsMemory(0, 1), Ct).ConfigureAwait(false);
 			if (N == 0) {
-				// 2: EOF 前若還有殘餘(理論上不會, 因為伺服器每條都補換行), 當最後一行交出去。
-				return HasData ? Text.ToString() : null;
+				// 2: EOF。殘餘若有(伺服器每條都會補換行, 正常不會)也照樣交出。
+				return Bytes.Count > 0 ? Decode(Bytes) : null;
 			}
-			HasData = true;
-			var Ch = (char)_ReadBuf[0];
-			if (Ch == '\n') {
-				// 3: 去掉行尾的 CR, 容忍 CRLF。
-				if (Text.Length > 0 && Text[^1] == '\r') {
-					Text.Length--;
-				}
-				return Text.ToString();
+			if (_ReadBuf[0] == (u8)'\n') {
+				return Decode(Bytes);
 			}
-			Text.Append(Ch);
+			Bytes.Add(_ReadBuf[0]);
 		}
+	}
+
+	[Doc("""
+	把累積的位元組解成一行文字, 並去掉可能的行尾 CR。
+
+	#Prm[Bytes][一行的位元組]
+	#Rtn[文字]
+	""")]
+	static str Decode(IList<u8> Bytes) {
+		// 1: 一次解碼才不會把多位元組字元拆壞。
+		var Text = Encoding.UTF8.GetString([.. Bytes]);
+		// 2: 容忍 CRLF。
+		return Text.EndsWith('\r') ? Text[..^1] : Text;
 	}
 
 	public partial async Task<str> ReadUntilId(str Id, IList<str> Seen, CT Ct) {

@@ -1,0 +1,220 @@
+namespace Pryts.Test.Agent.Tools;
+
+using System.Text.Json.Nodes;
+using Pryts.Biz.Agent.Tools;
+using Pryts.Core.Agent;
+using Pryts.Core.Session;
+using Tsinswreng.CsTreeTest;
+
+// 實現文件：只放子智能體系列用例的實現，聲明見 TestSubagents.cs。
+public partial class TestTools {
+	public partial void RegisterSubagents() {
+		this.AddTestCase(nameof(Subagent_CreatesChildAndReturnsReply), Subagent_CreatesChildAndReturnsReply!);
+		this.AddTestCase(nameof(Subagent_DepthLimit_Rejected), Subagent_DepthLimit_Rejected!);
+		this.AddTestCase(nameof(Subagent_ReadOnly_Rejected), Subagent_ReadOnly_Rejected!);
+		this.AddTestCase(nameof(Subagent_Failure_ReturnsError), Subagent_Failure_ReturnsError!);
+		this.AddTestCase(nameof(ListAgents_FiltersChildren), ListAgents_FiltersChildren!);
+		this.AddTestCase(nameof(InterruptAgent_CancelsChild), InterruptAgent_CancelsChild!);
+		this.AddTestCase(nameof(InterruptAgent_NotChild_Rejected), InterruptAgent_NotChild_Rejected!);
+		this.AddTestCase(nameof(AskUser_NullHost_Skipped), AskUser_NullHost_Skipped!);
+		this.AddTestCase(nameof(AskUser_ReturnsAnswer), AskUser_ReturnsAnswer!);
+	}
+
+	public partial async Task<nil> Subagent_CreatesChildAndReturnsReply(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta {
+			Id = "p1",
+			Cwd = Tmp.Path,
+			Model = "parent-model",
+		});
+		var Agent = new FakeAgentSvc(Store) { Reply = "child final text" };
+		var Tool = new SubagentTool(Store, Agent);
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "do the thing"))
+			,Tmp.Path
+			,SessId: "p1"
+		);
+
+		T(!Out.IsError, $"派子不該失敗：{Out.Content}");
+		T(Out.Content.Contains("child final text"), $"應回填子的最終回覆，實際：{Out.Content}");
+		T(Out.Content.Contains("end_turn"), $"應帶停止原因，實際：{Out.Content}");
+		T(Store.Metas.Count == 2, $"存儲應多出一個子會話，實際 {Store.Metas.Count}");
+
+		var Child = Store.Metas[1];
+		T(Child.ParentId == "p1", $"子的 ParentId 應為父會話，實際 {Child.ParentId}");
+		T(Child.Cwd == Tmp.Path, $"子應沿用父的工作目錄，實際 {Child.Cwd}");
+		T(Child.Model == "parent-model", $"子應沿用父的模型，實際 {Child.Model}");
+		T(Agent.Prompts.Count == 1, $"應發一輪提示，實際 {Agent.Prompts.Count}");
+		T(Agent.Prompts[0].SessId == Child.Id, "提示應發給子會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_DepthLimit_Rejected(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		Store.Metas.Add(new SessMeta { Id = "p2", Cwd = Tmp.Path, ParentId = "p1" });
+		Store.Metas.Add(new SessMeta { Id = "p3", Cwd = Tmp.Path, ParentId = "p2" });
+		Store.Metas.Add(new SessMeta { Id = "p4", Cwd = Tmp.Path, ParentId = "p3" });
+		var Agent = new FakeAgentSvc(Store);
+		var Tool = new SubagentTool(Store, Agent);
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "too deep"))
+			,Tmp.Path
+			,SessId: "p4"
+		);
+
+		T(Out.IsError, "達到深度上限應為錯誤");
+		T(Out.Content.Contains("depth limit"), $"應說明深度上限，實際：{Out.Content}");
+		T(Store.Metas.Count == 4, "不該建立新會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_ReadOnly_Rejected(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		var Tool = new SubagentTool(Store, new FakeAgentSvc(Store));
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "x"))
+			,Tmp.Path
+			,EPermMode.ReadOnly
+			,"p1"
+		);
+
+		T(Out.IsError, "只讀模式應拒絕派子");
+		T(Out.Content.Contains("ReadOnly"), $"應說明權限模式，實際：{Out.Content}");
+		T(Store.Metas.Count == 1, "不該建立新會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_Failure_ReturnsError(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		var Agent = new FakeAgentSvc(Store) { ThrowOnPrompt = true };
+		var Tool = new SubagentTool(Store, Agent);
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "x"))
+			,Tmp.Path
+			,SessId: "p1"
+		);
+
+		T(Out.IsError, "子的提示失敗應為錯誤");
+		T(Out.Content.Contains("failed"), $"應帶失敗原因，實際：{Out.Content}");
+		T(Store.Metas.Count == 2, "子會話已建立");
+		T(Agent.Cancelled.Contains(Store.Metas[1].Id), "應順手終止失敗的子會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> ListAgents_FiltersChildren(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = "/tmp", Title = "父" });
+		Store.Metas.Add(new SessMeta {
+			Id = "c1", Cwd = "/tmp", Title = "子一", ParentId = "p1",
+		});
+		Store.Metas.Add(new SessMeta {
+			Id = "c2", Cwd = "/tmp", Title = "別人的子", ParentId = "other",
+		});
+		await Store.Append("c1", SessEvMk.TurnStart(), CancellationToken.None);
+
+		var Out = await ToolTestKit.Run(
+			new ListAgentsTool(Store)
+			,"{}"
+			,"/tmp"
+			,SessId: "p1"
+		);
+
+		T(!Out.IsError, $"列子智能體不該失敗：{Out.Content}");
+		T(Out.Content.Contains("c1"), $"應列出 c1，實際：{Out.Content}");
+		T(Out.Content.Contains("running"), $"應推導為 running，實際：{Out.Content}");
+		T(!Out.Content.Contains("c2"), "不該列出別人的子");
+		return NIL;
+	}
+
+	public partial async Task<nil> InterruptAgent_CancelsChild(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "c1", Cwd = "/tmp", ParentId = "p1" });
+		var Agent = new FakeAgentSvc(Store);
+		var Tool = new InterruptAgentTool(Agent, Store);
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("agent_id", "c1"), ("reason", "test"))
+			,"/tmp"
+			,SessId: "p1"
+		);
+
+		T(!Out.IsError, $"中斷子智能體不該失敗：{Out.Content}");
+		T(Agent.Cancelled.Contains("c1"), "應對子會話呼叫 Cancel");
+		T(Out.Content.Contains("test"), $"應回傳原因，實際：{Out.Content}");
+		return NIL;
+	}
+
+	public partial async Task<nil> InterruptAgent_NotChild_Rejected(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "c1", Cwd = "/tmp", ParentId = "other" });
+		var Agent = new FakeAgentSvc(Store);
+
+		var Out = await ToolTestKit.Run(
+			new InterruptAgentTool(Agent, Store)
+			,ToolTestKit.J(("agent_id", "c1"))
+			,"/tmp"
+			,SessId: "p1"
+		);
+
+		T(Out.IsError, "非直接子應被拒絕");
+		T(Agent.Cancelled.Count == 0, "不該呼叫 Cancel");
+		return NIL;
+	}
+
+	public partial async Task<nil> AskUser_NullHost_Skipped(obj? O) {
+		var T = Assert.IsTrue;
+		var Out = await ToolTestKit.Run(
+			new AskUserTool(null)
+			,ToolTestKit.J(("question", "continue?"))
+			,"/tmp"
+		);
+
+		T(!Out.IsError, $"沒有提問能力不該是錯誤：{Out.Content}");
+		T(Out.Content.Contains("Skipped"), $"應回 Skipped，實際：{Out.Content}");
+		return NIL;
+	}
+
+	public partial async Task<nil> AskUser_ReturnsAnswer(obj? O) {
+		var T = Assert.IsTrue;
+		var UserAsk = new FakeUserAsk {
+			Answer = new AskAns { Selected = "A" },
+		};
+		var Args = new JsonObject {
+			["question"] = "pick one",
+			["options"] = new JsonArray("A", "B"),
+		}.ToJsonString();
+
+		var Out = await ToolTestKit.Run(new AskUserTool(UserAsk), Args, "/tmp");
+
+		T(!Out.IsError, $"提問不該失敗：{Out.Content}");
+		T(Out.Content.Contains("Selected: A"), $"應回傳選中項，實際：{Out.Content}");
+		T(UserAsk.Last is not null, "應收到提問請求");
+		T(UserAsk.Last!.Options.Count == 2, $"應帶兩個選項，實際 {UserAsk.Last.Options.Count}");
+		return NIL;
+	}
+}

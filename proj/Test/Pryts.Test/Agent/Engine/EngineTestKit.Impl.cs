@@ -44,6 +44,9 @@ public static partial class EngineTestKit {
 			new SvcPerm(Env.Cfg),
 			Env.Cfg
 		);
+		// 標題生成默認關掉：它會在每輪結束後多打一次模型，
+		// 讓各用例的假模型腳本與請求計數變得難以預測。標題本身由 TestFork 單獨覆蓋。
+		Env.Agent.TitleGen = null;
 		return Env;
 	}
 

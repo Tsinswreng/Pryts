@@ -94,6 +94,14 @@ public partial class AcpEvProjector {
 	private partial IList<str> ProjectToolResult(SessEv Ev);
 
 	[Doc("""
+	在目前位置寫一個「文字內容」的工具內容塊。
+
+	#Prm[W][目標寫入器]
+	#Prm[Text][文字]
+	""")]
+	private static partial void WriteTextContent(System.Text.Json.Utf8JsonWriter W, str Text);
+
+	[Doc("""
 	投影一次用量結算。
 
 	#Prm[Ev][{{nameof(ESessEvType.Usage)}} 事件]

@@ -1,7 +1,12 @@
 using Pryts.Test.Agent.Tools;
 using Pryts.Test.Domains.Calculator;
 using Pryts.Test.Agent.Llm;
+using Pryts.Test.Ui;
+using Pryts.Test.Ui.Chat;
+using Pryts.Test.Agent.Web;
+using Pryts.Test.Agent.Mcp;
 using Pryts.Test.Agent.Engine;
+using Pryts.Test.Agent.Acp;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test;
@@ -46,7 +51,20 @@ public class PrytsTester : Tester{
 		this.AddTester<TestTools>();
 		// 模型接入層的用例；測試類自己建假的 HTTP 處理器，不碰真網路。
 		this.AddTester<TestLlmOpenAi>();
+		this.AddTester<TestUi>();
+		this.AddTester<TestVmChat>();
+		this.AddTester<TestWebTools>();
+		this.AddTester<TestMcpTools>();
 		// 循環與會話引擎的用例；每個用例自建臨時目錄與假模型，不共用狀態。
 		this.AddTester<TestAgentEngine>();
+		// ACP 協議端：編解碼、行讀取、事件投影與整條連線的端到端用例。
+		this.AddTester<TestAcpCodec>();
+		this.AddTester<TestAcpLineReader>();
+		this.AddTester<TestAcpEvProjector>();
+		this.AddTester<TestAcpToolKinds>();
+		this.AddTester<TestAcpPermPolicy>();
+		this.AddTester<TestAcpStopReason>();
+		this.AddTester<TestAcpPromptContent>();
+		this.AddTester<TestAcpServer>();
 	}
 }

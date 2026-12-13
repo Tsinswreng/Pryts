@@ -10,6 +10,7 @@ public partial class TestAcpLineReader {
 	public partial void RegisterReadAsync() {
 		this.AddTestCase(nameof(ReadAsync_ChunkedArrival), ReadAsync_ChunkedArrival!);
 		this.AddTestCase(nameof(ReadAsync_MultipleLinesInOneChunk), ReadAsync_MultipleLinesInOneChunk!);
+		this.AddTestCase(nameof(ReadAsync_MultibyteSplitAcrossChunks), ReadAsync_MultibyteSplitAcrossChunks!);
 		this.AddTestCase(nameof(ReadAsync_CrLf), ReadAsync_CrLf!);
 		this.AddTestCase(nameof(ReadAsync_LongLineWithinLimit), ReadAsync_LongLineWithinLimit!);
 		this.AddTestCase(nameof(ReadAsync_TooLongThenNextLine), ReadAsync_TooLongThenNextLine!);
@@ -47,6 +48,20 @@ public partial class TestAcpLineReader {
 		T((await Reader.ReadAsync(default))?.Text == "l1", "the first line comes first");
 		T((await Reader.ReadAsync(default))?.Text == "l2", "the second line was buffered, not lost");
 		T(await Reader.ReadAsync(default) is null, "then EOF");
+		return NIL;
+	}
+
+	public partial async Task<obj?> ReadAsync_MultibyteSplitAcrossChunks(obj? O) {
+		var T = Assert.IsTrue;
+		// 1: 「中」的 UTF-8 是三個位元組; 故意在第二個位元組後切開。
+		var Bytes = Encoding.UTF8.GetBytes("中\n");
+		var Stream = new ChannelStream();
+		Stream.Write(Bytes, 0, 2);
+		Stream.Write(Bytes, 2, Bytes.Length - 2);
+		Stream.CompleteWriting();
+
+		var Line = await new AcpLineReader(Stream, 64).ReadAsync(default);
+		T(Line?.Text == "中", $"a split multibyte character must survive, got {Line?.Text}");
 		return NIL;
 	}
 

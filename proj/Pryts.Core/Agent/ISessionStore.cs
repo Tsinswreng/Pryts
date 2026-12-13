@@ -18,6 +18,13 @@ public interface ISessionStore{
 	[Doc("取單個會話的中繼資料; 不存在回 null。")]
 	Task<SessMeta?> Get(str SessId, CT Ct);
 
+	[Doc($$"""
+	更新會話的中繼資料(標題、模型選擇等)。
+	*只改元資料不追加事件*: 標題不是模型可見的事實, 不必進日誌。
+	#Prm[{{nameof(Meta)}}][新的中繼資料; 以 {{nameof(SessMeta.Id)}} 定位。]
+	""")]
+	Task UpdateMeta(SessMeta Meta, CT Ct);
+
 	[Doc("追加一條事件, 並更新會話的活動時刻。")]
 	Task Append(str SessId, SessEv Ev, CT Ct);
 

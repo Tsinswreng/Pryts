@@ -55,6 +55,15 @@ public sealed partial class ToolArgs : IDisposable {
 	[Doc("讀布林；缺省時用調用方給的默認值。")]
 	public partial bool TryGetBool(str Name, bool Dflt, out bool Value, out str? Err);
 
+	[Doc("讀必填的 JSON 陣列；元素由調用方自行解析。")]
+	public partial bool TryGetArray(str Name, out JsonElement Value, out str? Err);
+
+	[Doc("讀可選的 JSON 陣列；缺省或 JSON null 時回 null 且不報錯。")]
+	public partial bool TryGetOptArray(str Name, out JsonElement? Value, out str? Err);
+
+	[Doc("讀可選的字串陣列；缺省或 JSON null 時回空清單。")]
+	public partial bool TryGetOptStrList(str Name, out IList<str> Value, out str? Err);
+
 	[Doc("釋放底層的 JSON 文件。")]
 	public partial void Dispose();
 }

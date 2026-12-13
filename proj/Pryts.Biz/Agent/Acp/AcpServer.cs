@@ -101,6 +101,14 @@ public partial class AcpServer {
 	private static partial Task SendErr(IAcpOut Out, JsonElement Id, i32 Code, str Msg, CT Ct);
 
 	[Doc("""
+	成形錯誤回應的 data: 帶上是哪個方法不支援。
+
+	#Prm[Method][方法名]
+	#Rtn[data 物件 JSON]
+	""")]
+	private static partial str MkErrData(str Method);
+
+	[Doc("""
 	停機收尾: 取消所有在跑的輪, 等在飛的請求寫完回應。
 
 	#Prm[Ct][這個令牌只用来判斷是否已經被取消, 不用來中斷等待]

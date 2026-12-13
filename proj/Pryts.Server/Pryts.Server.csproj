@@ -21,6 +21,9 @@
 		<ProjectReference Include="../Pryts.Biz.Server/Pryts.Biz.Server.csproj" />
 		<!-- ACP stdio 入口要直接裝配轡的引擎; 協議實作在 Biz。 -->
 		<ProjectReference Include="../Pryts.Biz/Pryts.Biz.csproj" />
+		<!-- 無界面入口是「沒有界面的本地客戶端」, 故裝配與桌面一致。 -->
+		<ProjectReference Include="../Pryts.Biz.LocalClient/Pryts.Biz.LocalClient.csproj" />
+		<ProjectReference Include="../Pryts.Client.Net/Pryts.Client.Net.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

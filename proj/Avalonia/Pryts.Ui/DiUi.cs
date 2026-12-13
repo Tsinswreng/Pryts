@@ -61,6 +61,11 @@ public static class DiUi {
 		//    交給 DiOrMk 走 Mk() 即可。
 		z.AddTransient<VmAccount>();
 
+		// 轡的視圖模型: 有依賴, 必須由容器建, 不能走 Mk() 退回。
+		// 主窗體要會話存儲與引擎; 對話區要引擎。
+		z.AddTransient<Pryts.Ui.Views.Main.VmMain>();
+		z.AddTransient<Pryts.Ui.Views.Chat.VmChat>();
+
 		return z;
 	}
 }

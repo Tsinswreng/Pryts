@@ -175,9 +175,14 @@ public partial class TestAcpServer {
 		var Svc = new FakeAgentSvc();
 		var Store = new FakeSessionStore();
 		// 1: 先放一個已持久化的會話, 假裝是上一個行程留下的。
+		//    工作目錄取平台的暫存目錄: ACP 要求絕對路徑, 而「絕對」的形狀各平臺不同。
+		var OldCwd = System.IO.Path.TrimEndingDirectorySeparator(
+			System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pryts-old")
+		);
+		var OtherCwd = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pryts-other");
 		Store.Metas.Add(new SessMeta {
 			Id = "sess-old",
-			Cwd = "/tmp/pryts-old",
+			Cwd = OldCwd,
 			Title = "Old",
 			CreatedAt = 1_700_000_000_000,
 			UpdatedAt = 1_700_000_100_000,
@@ -193,13 +198,13 @@ public partial class TestAcpServer {
 			var ResumeParams = AcpJson.Write(W => {
 				W.WriteStartObject();
 				W.WriteString(AcpWire.SessionId, "sess-old");
-				W.WriteString(AcpWire.Cwd, "/tmp/pryts-old");
+				W.WriteString(AcpWire.Cwd, OldCwd);
 				W.WriteEndObject();
 			});
 			await Client.Send(AcpTestClient.MkRequest(1, AcpMethods.SessionResume, ResumeParams), Ct);
 			var ResumeLine = await Client.ReadUntilId("1", [], Ct);
 			using (var ResumeDoc = JsonDocument.Parse(ResumeLine)) {
-				T(ErrCodeOf(ResumeLine) == 0, "resuming a persisted session succeeds");
+				T(ErrCodeOf(ResumeLine) == 0, $"resuming a persisted session succeeds, got {ResumeLine}");
 				T(
 					ResumeDoc.RootElement.GetProperty(AcpWire.Result).GetProperty(AcpWire.ConfigOptions)[0]
 						.GetProperty(AcpWire.CurrentValue).GetString() == "m1"
@@ -211,7 +216,7 @@ public partial class TestAcpServer {
 			var WrongCwd = AcpJson.Write(W => {
 				W.WriteStartObject();
 				W.WriteString(AcpWire.SessionId, "sess-old");
-				W.WriteString(AcpWire.Cwd, "/tmp/other");
+				W.WriteString(AcpWire.Cwd, OtherCwd);
 				W.WriteEndObject();
 			});
 			await Client.Send(AcpTestClient.MkRequest(2, AcpMethods.SessionResume, WrongCwd), Ct);
@@ -221,7 +226,7 @@ public partial class TestAcpServer {
 			var Missing = AcpJson.Write(W => {
 				W.WriteStartObject();
 				W.WriteString(AcpWire.SessionId, "sess-missing");
-				W.WriteString(AcpWire.Cwd, "/tmp/pryts-old");
+				W.WriteString(AcpWire.Cwd, OldCwd);
 				W.WriteEndObject();
 			});
 			await Client.Send(AcpTestClient.MkRequest(3, AcpMethods.SessionResume, Missing), Ct);
@@ -240,7 +245,7 @@ public partial class TestAcpServer {
 			// 6: 可按 cwd 過濾; 不符的 cwd 要回空清單。
 			var ListByCwd = AcpJson.Write(W => {
 				W.WriteStartObject();
-				W.WriteString(AcpWire.Cwd, "/tmp/nowhere");
+				W.WriteString(AcpWire.Cwd, System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pryts-nowhere"));
 				W.WriteEndObject();
 			});
 			await Client.Send(AcpTestClient.MkRequest(5, AcpMethods.SessionList, ListByCwd), Ct);

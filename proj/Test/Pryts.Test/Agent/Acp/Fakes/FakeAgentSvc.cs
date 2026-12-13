@@ -43,6 +43,14 @@ public partial class FakeAgentSvc : IAgentSvc {
 	[Doc("下一個會話 id 的序號; 每次 CreateSess 加一, 讓 id 不重複。")]
 	i64 _Seq;
 
+	[Doc("""
+	可選的持久化層; 有值時建會話會順手寫進去。
+
+	*為何要有*: 真實引擎在 CreateSess 裡就會持久化中繼資料, `session/list` 才看得到;
+	假引擎若不做這件事, ACP 的 list／resume 就永遠測不到真實路徑。
+	""")]
+	public ISessionStore? Store { get; set; }
+
 	[Doc("本次回傳的預設停止原因。")]
 	public str EndTurn { get; set; } = AcpStopReason.EngineEndTurn;
 
@@ -55,6 +63,11 @@ public partial class FakeAgentSvc : IAgentSvc {
 	#See[{{nameof(IAgentSvc.Prompt)}}]
 	""")]
 	public partial Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct);
+
+	[Doc("""
+	#See[{{nameof(IAgentSvc.Fork)}}]
+	""")]
+	public partial Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct);
 
 	[Doc("""
 	#See[{{nameof(IAgentSvc.Cancel)}}]

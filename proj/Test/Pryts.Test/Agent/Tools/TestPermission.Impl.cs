@@ -120,6 +120,9 @@ public partial class TestTools {
 	public partial Task<nil> Registry_FindsAllTools(obj? O) {
 		var T = Assert.IsTrue;
 		var Jobs = new SvcJobs();
+		var Store = new FakeSessionStore();
+		var Agent = new FakeAgentSvc(Store);
+		var UserAsk = new FakeUserAsk();
 		try {
 			var Registry = new SvcToolRegistry([
 				new ReadFileTool(),
@@ -131,9 +134,15 @@ public partial class TestTools {
 				new JobListTool(Jobs),
 				new JobOutputTool(Jobs),
 				new JobKillTool(Jobs),
+				new SkillTool(),
+				new TodoWriteTool(Store),
+				new AskUserTool(UserAsk),
+				new SubagentTool(Store, Agent),
+				new ListAgentsTool(Store),
+				new InterruptAgentTool(Agent, Store),
 			]);
 
-			T(Registry.All.Count == 9, $"應註冊 9 個工具，實際 {Registry.All.Count}");
+			T(Registry.All.Count == 15, $"應註冊 15 個工具，實際 {Registry.All.Count}");
 			T(Registry.Find(ToolNames.Read) is ReadFileTool, "read 應解析成 ReadFileTool");
 			T(Registry.Find(ToolNames.Write) is WriteFileTool, "write 應解析成 WriteFileTool");
 			T(Registry.Find(ToolNames.Edit) is EditFileTool, "edit 應解析成 EditFileTool");
@@ -143,6 +152,12 @@ public partial class TestTools {
 			T(Registry.Find(ToolNames.JobList) is JobListTool, "job_list 應解析成 JobListTool");
 			T(Registry.Find(ToolNames.JobOutput) is JobOutputTool, "job_output 應解析成 JobOutputTool");
 			T(Registry.Find(ToolNames.JobKill) is JobKillTool, "job_kill 應解析成 JobKillTool");
+			T(Registry.Find(ToolNames.Skill) is SkillTool, "skill 應解析成 SkillTool");
+			T(Registry.Find(ToolNames.TodoWrite) is TodoWriteTool, "todo_write 應解析成 TodoWriteTool");
+			T(Registry.Find(ToolNames.AskUser) is AskUserTool, "ask_user 應解析成 AskUserTool");
+			T(Registry.Find(ToolNames.Subagent) is SubagentTool, "subagent 應解析成 SubagentTool");
+			T(Registry.Find(ToolNames.ListAgents) is ListAgentsTool, "list_agents 應解析成 ListAgentsTool");
+			T(Registry.Find(ToolNames.InterruptAgent) is InterruptAgentTool, "interrupt_agent 應解析成 InterruptAgentTool");
 			T(Registry.Find("no-such-tool") is null, "未知工具應回 null");
 			AssertDefsValid(Registry.All);
 		} finally {

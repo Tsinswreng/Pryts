@@ -60,10 +60,8 @@
 		<!-- ObservableObject／SetProperty：Vm 的屬性通知。 -->
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 
-		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.8" />
-		<PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.1" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.0" />
+		<!-- Microsoft.Extensions.* 由上層 proj/Directory.Build.props 統一宣告;
+			 本檔再寫一次會產生 NU1504 重複參考。 -->
 	</ItemGroup>
 
 	<!-- 業務程序集不在這裡引用。

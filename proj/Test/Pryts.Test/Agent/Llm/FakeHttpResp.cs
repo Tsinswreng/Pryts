@@ -23,4 +23,7 @@ public class FakeHttpResp{
 
 	[Doc("自訂的響應內容流; 非空時優先於 `Body`, 用來模擬串流中斷與阻塞。")]
 	public Stream? ContentStream {get;set;}
+
+	[Doc("重定向的 Location; 3xx 時用, 可為相對路徑。")]
+	public str? Location {get;set;}
 }
