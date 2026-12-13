@@ -32,4 +32,7 @@ public partial class HeadlessRunner {
 
 	[Doc("列出會話；每行一個。")]
 	public partial Task<i32> ListAsync(HeadlessArgs Args, CT Ct);
+
+	[Doc("刪除一個會話；不存在回退出碼 2。")]
+	public partial Task<i32> DeleteAsync(HeadlessArgs Args, CT Ct);
 }

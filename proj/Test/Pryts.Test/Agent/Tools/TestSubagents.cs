@@ -19,6 +19,15 @@ public partial class TestTools {
 	[Doc("只讀模式要拒絕派子。")]
 	public partial Task<nil> Subagent_ReadOnly_Rejected(obj? O);
 
+	[Doc("會話級 running 子數量到頂時要拒絕並列出目前子智能體。")]
+	public partial Task<nil> Subagent_Limit_Rejected(obj? O);
+
+	[Doc("未到上限時要放行。")]
+	public partial Task<nil> Subagent_Limit_Below_Allows(obj? O);
+
+	[Doc("上限為 0 時不限制。")]
+	public partial Task<nil> Subagent_Limit_Zero_Unlimited(obj? O);
+
 	[Doc("子的提示失敗要回錯，並順手終止子會話。")]
 	public partial Task<nil> Subagent_Failure_ReturnsError(obj? O);
 

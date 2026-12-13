@@ -48,9 +48,18 @@ public class SvcPromptBuilder : IPromptBuilder {
 	}
 
 	public async Task<str> BuildSystem(str SessId, str Cwd, CT Ct) {
+		// 0: 會話級系統提示覆寫只取代「基礎指令」那一段。
+		//    環境事實、說明檔、工具清單、技能清單都是模型行動所需的事實；
+		//    若連它們一起被覆寫，模型就看不到當前時間、工作目錄或有哪些工具可用。
+		//    故覆寫是「換掉人設與規則」，不是「換掉整個系統提示」。
+		var Meta = await Store.Get(SessId, Ct);
+		var BaseSec = str.IsNullOrWhiteSpace(Meta?.SystemPrompt)
+			? SecBase()
+			: Meta!.SystemPrompt!;
+
 		// 各段獨立求值：哪一段失敗或變慢不必牽連其他段；順序固定，方便測試與人工核對。
 		var Secs = new List<str> {
-			SecBase(),
+			BaseSec,
 			SecEnv(Cwd),
 			await SecAgentDocs(Cwd, Ct),
 			SecTools(),

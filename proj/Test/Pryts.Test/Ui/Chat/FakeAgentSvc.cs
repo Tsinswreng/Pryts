@@ -128,6 +128,13 @@ public class FakeSessionStore : ISessionStore {
 		return Task.FromResult(M);
 	}
 
+	public Task Delete(str SessId, CT Ct) {
+		Metas.Remove(SessId);
+		Evs.Remove(SessId);
+		Attachments.Remove(SessId);
+		return Task.CompletedTask;
+	}
+
 	public Task UpdateMeta(SessMeta Meta, CT Ct) {
 		if (!Metas.TryGetValue(Meta.Id, out var M)) {
 			throw new InvalidOperationException($"會話不存在：{Meta.Id}");

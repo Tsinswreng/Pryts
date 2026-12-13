@@ -20,5 +20,6 @@ public partial class TestTools : Tester {
 		RegisterTodoWrite();
 		RegisterSubagents();
 		RegisterSpill();
+		RegisterBashGate();
 	}
 }

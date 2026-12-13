@@ -12,6 +12,8 @@ public partial class TestLlmOpenAi{
 		this.AddTestCase(nameof(ToolCalls_ParallelAccumulate), ToolCalls_ParallelAccumulate!);
 		this.AddTestCase(nameof(Usage_ReportedBeforeDone), Usage_ReportedBeforeDone!);
 		this.AddTestCase(nameof(Done_WithoutFinishReason), Done_WithoutFinishReason!);
+		this.AddTestCase(nameof(Usage_CacheHit_DeepSeekStyle), Usage_CacheHit_DeepSeekStyle!);
+		this.AddTestCase(nameof(Usage_CacheHit_OpenAiStyleDetails), Usage_CacheHit_OpenAiStyleDetails!);
 	}
 
 	public partial async Task<nil> Text_ChunksInOrder(obj? O){
@@ -154,6 +156,39 @@ public partial class TestLlmOpenAi{
 		// 沒收到 finish_reason 就留 null, 由引擎決定映射成甚麼; 本層不編造。
 		T(Done.StopReason is null, $"沒收到 finish_reason 時 StopReason 應為 null，實際 {Done.StopReason}");
 		T(Chunks[^1].Kind == ELlmChunk.Done, "Done 必須是最後一條片段");
+		return NIL;
+	}
+
+	public partial async Task<nil> Usage_CacheHit_DeepSeekStyle(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			Body = LlmTestKit.MkSse(
+				"""{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_cache_hit_tokens":7}}"""
+			),
+		});
+		var Svc = LlmTestKit.MkSvc(Handler);
+		var Chunks = await LlmTestKit.Collect(Svc.Stream(MkUserReq("cache"), default), default);
+
+		var Usage = LlmTestKit.FirstOf(Chunks, ELlmChunk.Usage) ?? throw new Exception("缺少 Usage 片段");
+		T(Usage.CacheHitTokens == 7, $"快取命中應為 7，實際 {Usage.CacheHitTokens}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Usage_CacheHit_OpenAiStyleDetails(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			// 網關(nextco 等)用的是 OpenAI 的巢狀形狀; 這條路徑以前會讓命中數永遠是 null。
+			Body = LlmTestKit.MkSse(
+				"""{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":6}}}"""
+			),
+		});
+		var Svc = LlmTestKit.MkSvc(Handler);
+		var Chunks = await LlmTestKit.Collect(Svc.Stream(MkUserReq("cache2"), default), default);
+
+		var Usage = LlmTestKit.FirstOf(Chunks, ELlmChunk.Usage) ?? throw new Exception("缺少 Usage 片段");
+		T(Usage.CacheHitTokens == 6, $"巢狀快取命中應為 6，實際 {Usage.CacheHitTokens}");
 		return NIL;
 	}
 

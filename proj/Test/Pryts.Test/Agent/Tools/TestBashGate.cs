@@ -1,0 +1,23 @@
+namespace Pryts.Test.Agent.Tools;
+
+using Tsinswreng.CsTreeTest;
+
+[Doc("""
+本文件只測 bash 命令閘門，且只有聲明；實現見 `TestBashGate.Impl.cs`。
+""")]
+public partial class TestTools {
+	[Doc("把本分片的用例掛到測試類的節點上。")]
+	public partial void RegisterBashGate();
+
+	[Doc("危險的 git 寫操作要被閘門拒絕，且不執行。")]
+	public partial Task<nil> Bash_Gate_BlocksGitWrite(obj? O);
+
+	[Doc("讀取類命令要放行。")]
+	public partial Task<nil> Bash_Gate_AllowsReadOnly(obj? O);
+
+	[Doc("`allow_dangerous: true` 要放行並在結果標明已繞過。")]
+	public partial Task<nil> Bash_Gate_AllowDangerous_Bypasses(obj? O);
+
+	[Doc("自訂規則 JSON 要覆蓋內建規則。")]
+	public partial Task<nil> Bash_Gate_CustomRules(obj? O);
+}

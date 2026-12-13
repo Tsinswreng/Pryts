@@ -29,6 +29,8 @@ public static partial class AppTheme {
 		App.Styles.Add(BuildInputStyle());
 		App.Styles.Add(BuildComboStyle());
 		App.Styles.Add(BuildListItemStyle());
+		App.Styles.Add(BuildListItemSelectedStyle());
+		App.Styles.Add(BuildListItemHoverStyle());
 	}
 
 	private static partial Style BuildButtonStyle() {
@@ -82,6 +84,25 @@ public static partial class AppTheme {
 				new Setter(ListBoxItem.PaddingProperty, new Thickness(4)),
 				new Setter(ListBoxItem.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch),
 				new Setter(ListBoxItem.BackgroundProperty, Brushes.Transparent),
+			},
+		};
+	}
+
+	private static partial Style BuildListItemSelectedStyle() {
+		return new Style(Selector => Selector.OfType<ListBoxItem>().Class(":selected")) {
+			Setters = {
+				new Setter(ListBoxItem.BackgroundProperty, SelectedBg),
+				new Setter(ListBoxItem.ForegroundProperty, TextPrimary),
+				new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(0)),
+			},
+		};
+	}
+
+	private static partial Style BuildListItemHoverStyle() {
+		return new Style(Selector => Selector.OfType<ListBoxItem>().Class(":pointerover")) {
+			Setters = {
+				new Setter(ListBoxItem.BackgroundProperty, HoverBg),
+				new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(0)),
 			},
 		};
 	}

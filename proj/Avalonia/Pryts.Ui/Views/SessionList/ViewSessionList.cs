@@ -1,5 +1,6 @@
 namespace Pryts.Ui.Views.SessionList;
 
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -35,6 +36,15 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	[Doc("會話清單。")]
 	public ListBox? _ListSessions;
 
+	[Doc("每列的刪除按鈕；選中／hover 時才顯示，故需要按 id 找回。")]
+	readonly Dictionary<str, Button> _DeleteButtons = new(StringComparer.Ordinal);
+
 	[Doc("建立控件樹。")]
 	protected override partial obj Build(VmSessionList Vm);
+
+	[Doc("把 Unix 毫秒格式化成兩行佈局用的本地時間；0 或非法值回空串。")]
+	private static partial str FormatTime(i64 Ms);
+
+	[Doc("依當前選中項更新每列刪除按鈕的可見性。")]
+	private partial void UpdateDeleteButtons(VmSessionList Vm);
 }

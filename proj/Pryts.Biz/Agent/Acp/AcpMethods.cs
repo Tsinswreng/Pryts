@@ -34,6 +34,8 @@ public static class AcpMethods {
 	public const str SessionResume = "session/resume";
 	[Doc("關閉會話, 釋放本連線對它的所有權。")]
 	public const str SessionClose = "session/close";
+	[Doc("刪除一個已持久化的會話; 不可逆, 日誌與附件一併移除。")]
+	public const str SessionDelete = "session/delete";
 	[Doc("切換會話的配置選項; 本端只提供 model。")]
 	public const str SessionSetConfigOption = "session/set_config_option";
 

@@ -17,6 +17,9 @@ public class SessMeta : IAppSerializable{
 	public i64 UpdatedAt {get;set;}
 	[Doc("會話級選定的模型; null 表示用預設。")]
 	public str? Model {get;set;}
+	[Doc("會話級的系統提示覆寫; null 表示用引擎的預設組裝。")]
+	public str? SystemPrompt {get;set;}
+
 	[Doc("父會話 id; 子智能體與 fork 出來的會話有值。")]
 	public str? ParentId {get;set;}
 }

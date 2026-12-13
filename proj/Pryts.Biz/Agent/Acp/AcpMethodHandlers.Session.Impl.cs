@@ -29,7 +29,8 @@ public partial class AcpMethodHandlers {
 			SessId = Meta.Id,
 			Cwd = Meta.Cwd.Length > 0 ? Meta.Cwd : Cwd,
 			Title = Meta.Title,
-			Model = Meta.Model,
+			// 會話沒有自己的模型時, 公布宿主配置的默認模型; 客戶端才不會看到空下拉。
+			Model = Meta.Model ?? Cfg.DefaultModel,
 		};
 		Sessions.Add(Sess);
 
@@ -130,7 +131,7 @@ public partial class AcpMethodHandlers {
 			SessId = Meta.Id,
 			Cwd = Meta.Cwd.Length > 0 ? Meta.Cwd : Cwd,
 			Title = Meta.Title,
-			Model = Meta.Model,
+			Model = Meta.Model ?? Cfg.DefaultModel,
 		};
 		Sessions.Add(Sess);
 
@@ -164,6 +165,31 @@ public partial class AcpMethodHandlers {
 		Sess.TurnCts?.Cancel();
 		Svc.Cancel(SessId);
 		return Task.FromResult(AcpMethodRtn.Ok());
+	}
+
+	private partial async Task<AcpMethodRtn> HandleSessionDelete(AcpCall Call, CT Ct) {
+		var P = new AcpParams(Call.Params);
+		if (!P.TryStr(AcpWire.SessionId, out var SessId) || SessId.Length == 0) {
+			return AcpMethodRtn.BadParams("\"sessionId\" must be a non-empty string.");
+		}
+
+		// 1: 先確認它真的存在; 不存在就是 -32002, 不假裝刪過。
+		var Meta = await Store.Get(SessId, Ct).ConfigureAwait(false);
+		if (Meta is null) {
+			return AcpMethodRtn.Err(AcpErrCode.ResourceNotFound, $"Session \"{SessId}\" was not found.");
+		}
+
+		// 2: 若本連線正持有它: 先取消在跑的輪、再釋放所有權, 最後才刪檔。
+		//    順序不可顛倒: 刪完再取消, 收尾的 TurnEnd 會把剛刪掉的會話目錄又寫回來。
+		var Held = Sessions.Remove(SessId);
+		if (Held is not null) {
+			Held.TurnCts?.Cancel();
+			Svc.Cancel(SessId);
+		}
+
+		// 3: 刪持久化層。檔案被佔用或權限不足時存儲層會拋, 由伺服器轉成 -32603。
+		await Store.Delete(SessId, Ct).ConfigureAwait(false);
+		return AcpMethodRtn.Ok();
 	}
 
 	private partial Task<AcpMethodRtn> HandleSessionSetConfigOption(AcpCall Call, CT Ct) {

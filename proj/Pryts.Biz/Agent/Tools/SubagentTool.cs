@@ -40,6 +40,9 @@ public partial class SubagentTool : ITool {
 	[Doc("會話服務；容器未註冊時為 null。")]
 	public IAgentSvc? Agent {get;set;}
 
+	[Doc("引擎配置；子智能體數量上限從這裡取。容器未註冊時為 null，視為 4。")]
+	public IAgentCfgSrc? Cfg {get;set;}
+
 	[Doc("構造子；兩個服務都可為 null。")]
 	public partial SubagentTool(ISessionStore? Store, IAgentSvc? Agent);
 

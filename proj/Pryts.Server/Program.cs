@@ -22,6 +22,7 @@ using Pryts.Biz.Agent.Mcp;
 using Pryts.Biz.LocalClient;
 using Pryts.Biz.LocalClient.Infra;
 using Pryts.Biz.LocalClient.Infra.Cfg;
+using Pryts.Client.Infra.Cfg;
 using Pryts.Server.Headless;
 using Pryts.Core.Agent;
 using Pryts.Core.Session;
@@ -49,7 +50,7 @@ public static class Program {
 	public static async Task Main(str[] Args) {
 		// 0: ACP 模式先於一切。它不建 WebApplication, 也不往 stdout 寫任何非協議內容。
 		if(Args.Contains("--acp", StringComparer.OrdinalIgnoreCase)){
-			await RunAcp(default);
+			await RunAcp(Args, default);
 			return;
 		}
 
@@ -116,7 +117,7 @@ public static class Program {
 	*為何不呼叫 SetupUi*: 這條路徑沒有界面; 裝配只到本地客戶端那一層。
 	*日誌*: 一律走 stderr, 標準輸出只承載 JSON-RPC。
 	""")]
-	static async Task<nil> RunAcp(CT Ct){
+	static async Task<nil> RunAcp(IList<str> Args, CT Ct){
 		// 日誌只能去 stderr: 標準輸出整個留給 JSON-RPC。
 		// 把 Console.Out 導向 stderr, 任何走主控台日誌的元件都不會污染協議流;
 		// AcpStdioHost 用 Console.OpenStandardOutput() 直接拿作業系統句柄, 不受這一行影響。
@@ -124,12 +125,14 @@ public static class Program {
 		AppLog.Inst.InnerLogger = MkrLogger.Console(nameof(Pryts.Server));
 
 		// 配置是啟動期事實: 先接上配置門面, 引擎與接入器都向它取值。
-		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst);
+		// `--cfg <路徑>` 指定只讀那份; 沒給時用應用儲存區下的 App.jsonc。
+		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst, AppCfg.ParseRoCfgPath(Args));
 
 		var SvcColct = new ServiceCollection();
 		SvcColct.SetupCore();
 		SvcColct.SetupLocalClient();
-		using var Provider = SvcColct.BuildServiceProvider();
+		// MCP 宿主只實作 IAsyncDisposable, 容器必須異步釋放, 否則退出時會在 Dispose 拋例外。
+		await using var Provider = SvcColct.BuildServiceProvider();
 		Di.SvcProvider = Provider;
 
 		var Svc = Provider.GetRequiredService<IAgentSvc>();
@@ -139,10 +142,17 @@ public static class Program {
 		var McpHost = Provider.GetRequiredService<IMcpHost>();
 		try{
 			await LocalClientBoot.Start(McpHost, Ct);
+			// 把配置裡的模型帶進 ACP 的行為設定: 客戶端的 model 下拉才有當前值與可選值,
+			// 而不是一個空的下拉。模型清單目前只有一個鍵(config.Model), 故清單也只有它。
+			var Model = AppCfg.Inst.Get(KeysAppCfg.Model);
+			var AcpCfg = new AcpServerCfg {
+				DefaultModel = str.IsNullOrWhiteSpace(Model) ? null : Model,
+				ModelOptions = str.IsNullOrWhiteSpace(Model) ? [] : [Model],
+			};
 			await AcpStdioHost.Run(
 				Console.OpenStandardInput(),
 				Console.OpenStandardOutput(),
-				Svc, Store, Ct
+				Svc, Store, AcpCfg, Ct
 			);
 		} finally{
 			// 不論協議正常結束或被中斷, 子進程都要收掉, 否則會留下孤兒。

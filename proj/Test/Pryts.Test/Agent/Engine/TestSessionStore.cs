@@ -17,4 +17,13 @@ public partial class TestAgentEngine {
 
 	[Doc("日誌最後一行的殘行不會讓整份歷史打不開：讀到殘行處停止，前面照樣讀出。")]
 	public partial Task<nil> Store_Read_StopsAtTornTail(obj? O);
+
+	[Doc("刪除會話：目錄（含附件與溢出目錄）整個消失，List／Get 立刻看不到。")]
+	public partial Task<nil> Store_Delete_RemovesEverything(obj? O);
+
+	[Doc("刪除非 ULID 的 id 一律被拒，且不會動到任何目錄。")]
+	public partial Task<nil> Store_Delete_RejectsNonUlid(obj? O);
+
+	[Doc("重複刪除是空操作（冪等）；不存在時要不要報錯的語義寫在實現註釋裡。")]
+	public partial Task<nil> Store_Delete_MissingIsNoop(obj? O);
 }

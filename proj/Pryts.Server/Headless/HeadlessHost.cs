@@ -11,7 +11,7 @@ HTTP 服務、資料庫、協議宿主都不參與。
 """)]
 public static partial class HeadlessHost {
 	[Doc($$"""
-	這串參數是不是無界面模式（帶 `--run` 或 `--list`）。
+	這串參數是不是無界面模式（帶 `--run`、`--list` 或 `--delete`）。
 	*為何不呼叫 {{nameof(HeadlessArgs.TryParse)}}*: 這裡只做分流，參數錯要留給
 	{{nameof(Run)}} 去印用法與回退出碼 2。
 	""")]

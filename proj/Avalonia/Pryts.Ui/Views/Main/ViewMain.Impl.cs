@@ -52,6 +52,7 @@ public partial class ViewMain {
 		// 三欄：左側動作（Auto）｜空白（*）｜右側動作（Auto）。
 		var Bar = new Grid {
 			MinHeight = AppTheme.BarHeight,
+			Height = AppTheme.BarHeight,
 			Background = AppTheme.PanelBg,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -68,6 +69,8 @@ public partial class ViewMain {
 				_BtnNewSession = B;
 				B.Classes.Add(Cls.BarBtn);
 				B.OnClick(_ => Vm.NewSession());
+				B.Height = AppTheme.BarHeight;
+				B.MinHeight = AppTheme.BarHeight;
 			})
 			.Content(Todo.I18n("新建會話"));
 		var ModelLabel = new TextBlock {
@@ -75,11 +78,13 @@ public partial class ViewMain {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(12, 0, 6, 0),
+			Margin = new Thickness(16, 0, 10, 0),
 		};
 		var CmbModel = new ComboBox {
-			MinWidth = 180,
-			VerticalAlignment = VAlign.Center,
+			MinWidth = AppTheme.ModelComboMinWidth,
+			Height = AppTheme.BarHeight,
+			MinHeight = AppTheme.BarHeight,
+			VerticalAlignment = VAlign.Stretch,
 			Background = AppTheme.InputBg,
 			Foreground = AppTheme.TextPrimary,
 		};
@@ -100,6 +105,8 @@ public partial class ViewMain {
 				_BtnPerm = B;
 				B.Classes.Add(Cls.BarBtn);
 				B.OnClick(_ => Vm.TogglePerm());
+				B.Height = AppTheme.BarHeight;
+				B.MinHeight = AppTheme.BarHeight;
 			});
 		BtnPerm.Content(Vm, x => x.PermText);
 		var BtnSettings = new Button()
@@ -107,6 +114,8 @@ public partial class ViewMain {
 				_BtnSettings = B;
 				B.Classes.Add(Cls.BarBtn);
 				B.OnClick(_ => OpenSettings());
+				B.Height = AppTheme.BarHeight;
+				B.MinHeight = AppTheme.BarHeight;
 			})
 			.Content(Todo.I18n("設定"));
 		Right.Children.Add(BtnPerm);
@@ -120,11 +129,11 @@ public partial class ViewMain {
 	}
 
 	public partial Control MkContent(VmMain Vm) {
-		// 1: 左側固定寬度（240），右側吃掉剩餘寬度。窄視窗時左側仍可讀。
+		// 1: 左側固定寬度，右側吃掉剩餘寬度。窄視窗時左側仍可讀。
 		var Content = new Grid {
 			Background = AppTheme.WindowBg,
 		};
-		Content.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(260, GridUnitType.Pixel)));
+		Content.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(AppTheme.SidebarWidth, GridUnitType.Pixel)));
 		Content.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
 		// 2: 兩個子視圖各自解析自己的 Vm；主視圖只負責接線與擺放。
@@ -132,6 +141,8 @@ public partial class ViewMain {
 		_ViewChat = new ViewChat();
 		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
 		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
+		_ViewSessions.Vm.Store = Vm.Store;
+		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
 
 		// 對話區（重新生成／fork）切到新會話時，同步左側清單的選中項。
 		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
@@ -151,31 +162,43 @@ public partial class ViewMain {
 	public partial Control MkStatusBar(VmMain Vm) {
 		var Bar = new Grid {
 			MinHeight = AppTheme.BarHeight,
+			Height = AppTheme.BarHeight,
 			Background = AppTheme.PanelBg,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
 		var Status = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(12, 0, 12, 0),
+			TextTrimming = TextTrimming.CharacterEllipsis,
+			Margin = new Thickness(16, 0, 12, 0),
 		};
 		_TxtStatus = Status;
 		Status.Text(Vm, x => x.StatusText);
+
+		// 用一條豎線把「狀態」與「權限」分開，右側不再像被截斷。
+		var Divider = new Border {
+			Width = 1,
+			Background = AppTheme.BorderColor,
+			Margin = AppTheme.StatusDividerMargin,
+		};
 
 		var Perm = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(12, 0, 12, 0),
+			Margin = new Thickness(12, 0, 16, 0),
 		};
 		Perm.Text(Vm, x => x.PermText);
 
 		Grid.SetColumn(Status, 0);
-		Grid.SetColumn(Perm, 1);
+		Grid.SetColumn(Divider, 1);
+		Grid.SetColumn(Perm, 2);
 		Bar.Children.Add(Status);
+		Bar.Children.Add(Divider);
 		Bar.Children.Add(Perm);
 		return Bar;
 	}
@@ -191,7 +214,9 @@ public partial class ViewMain {
 		foreach (var Meta in Vm.Sessions) {
 			List.Sessions.Add(Meta);
 		}
-		List.StatusText = Todo.I18n($"共 {List.Sessions.Count} 個會話");
+		List.StatusText = List.Sessions.Count == 0
+			? Todo.I18n("尚無會話")
+			: Todo.I18n($"共 {List.Sessions.Count} 個會話");
 
 		// 2: 保持選中項。`SelectSilently` 不觸發 `OnOpen`，避免開啟兩次對話區。
 		if (Vm.SelectedSession is not null) {

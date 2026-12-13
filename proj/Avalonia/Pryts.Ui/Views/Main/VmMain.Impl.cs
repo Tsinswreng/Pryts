@@ -119,6 +119,13 @@ public partial class VmMain {
 
 			// 有待選中的新會話時先套用它，避免先自動選第一個、再被覆蓋。
 			if (TryApplyPendingSelection()) {
+				// 刪除當前會話後，清單已重讀；這時才把對話區切到下一個。
+				if (_ActivateAfterDelete) {
+					_ActivateAfterDelete = false;
+					if (SelectedSession is not null) {
+						SessionActivated?.Invoke(SelectedSession.Id);
+					}
+				}
 				return NIL;
 			}
 			if (Sessions.Count > 0) {
@@ -153,6 +160,35 @@ public partial class VmMain {
 		// 2: 新會話還沒進清單（fork／重新生成剛建立）：記下 id，重讀後再選。
 		_PendingSelectId = SessId;
 		Reload();
+	}
+
+	public partial void OnSessionDeleted(str SessId) {
+		Fire(OnSessionDeletedAsync(SessId, default));
+	}
+
+	public partial async Task<nil> OnSessionDeletedAsync(str SessId, CT Ct) {
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			return NIL;
+		}
+
+		// 1: 以舊清單決定「下一個」；刪掉最後一個就回到開頭。
+		var Index = -1;
+		for (var I = 0; I < Sessions.Count; I++) {
+			if (Sessions[I].Id == SessId) {
+				Index = I;
+				break;
+			}
+		}
+		var Next = Index >= 0 && Sessions.Count > 1
+			? Sessions[(Index + 1) % Sessions.Count]
+			: null;
+
+		// 2: 清掉選中項，重讀後由 pending 選中；再通知對話區開啟。
+		_PendingSelectId = Next?.Id ?? "";
+		_ActivateAfterDelete = Next is not null;
+		SelectedSession = null;
+		await Load(Ct);
+		return NIL;
 	}
 
 	public partial async Task<nil> NewSessionAsync(CT Ct) {

@@ -30,12 +30,14 @@ public partial class AcpMethodHandlers {
 			W.WriteBoolean("sse", false);
 			W.WriteEndObject();
 			W.WriteStartObject("sessionCapabilities");
-			// 空物件即「支援」: list、resume、close 三個生命週期方法。
+			// 空物件即「支援」: list、resume、close、delete 四個生命週期方法。
 			W.WriteStartObject("list");
 			W.WriteEndObject();
 			W.WriteStartObject("resume");
 			W.WriteEndObject();
 			W.WriteStartObject("close");
+			W.WriteEndObject();
+			W.WriteStartObject("delete");
 			W.WriteEndObject();
 			W.WriteEndObject();
 			W.WriteEndObject();

@@ -15,6 +15,7 @@ public partial class TestAgentEngine {
 		this.AddTestCase(nameof(Prompt_Skills_NameAndDescriptionOnly), Prompt_Skills_NameAndDescriptionOnly!);
 		this.AddTestCase(nameof(Prompt_History_Projection), Prompt_History_Projection!);
 		this.AddTestCase(nameof(Prompt_History_CompactedReplaced), Prompt_History_CompactedReplaced!);
+		this.AddTestCase(nameof(Prompt_SystemPrompt_OverridesBaseOnly), Prompt_SystemPrompt_OverridesBaseOnly!);
 	}
 
 	public partial async Task<nil> Prompt_System_HasFiveSections(obj? O) {
@@ -163,6 +164,37 @@ description: >
 			!Hist.Any(x => (x.Text ?? "").Contains("舊回答", StringComparison.Ordinal)),
 			"壓縮事件之前的助手回覆不該再出現"
 		);
+		return NIL;
+	}
+}
+
+
+public partial class TestAgentEngine {
+	public partial async Task<nil> Prompt_SystemPrompt_OverridesBaseOnly(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv();
+		await File.WriteAllTextAsync(Path.Combine(Env.Cwd, "AGENTS.md"), "DOC-MARKER-7", CT.None);
+		Env.Tools.All.Add(new FakeTool {
+			Def = new ToolDef { Name = "echo_tool", Description = "回聲工具" },
+		});
+
+		// 1: 先用 UpdateMeta 寫入覆寫（與 `/sys-prompt` 續用會話走同一條路）。
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		Meta.SystemPrompt = "你是一隻貓。喵。";
+		await Env.Store.UpdateMeta(Meta, CT.None);
+
+		// 2: 覆寫生效：原本的基礎指令不見了，換成會話指定的那一段。
+		var Sys = await Env.PromptBuilder.BuildSystem(Meta.Id, Env.Cwd, CT.None);
+		T(Sys.Contains("你是一隻貓", StringComparison.Ordinal), "應使用會話級系統提示");
+		T(!Sys.Contains("【基礎指令】", StringComparison.Ordinal), "原本的基礎指令應被取代");
+
+		// 3: 其餘四段照常追加，模型仍看得到事實與工具。
+		T(Sys.Contains("【環境事實】", StringComparison.Ordinal), "環境事實不該被覆寫");
+		T(Sys.Contains("【說明檔】", StringComparison.Ordinal), "說明檔不該被覆寫");
+		T(Sys.Contains("DOC-MARKER-7", StringComparison.Ordinal), "說明檔內容應在");
+		T(Sys.Contains("【工具清單】", StringComparison.Ordinal), "工具清單不該被覆寫");
+		T(Sys.Contains("echo_tool", StringComparison.Ordinal), "工具名稱應在");
+		T(Sys.Contains("【技能清單】", StringComparison.Ordinal), "技能清單不該被覆寫");
 		return NIL;
 	}
 }

@@ -41,6 +41,12 @@ public sealed class FakeSessionStore : ISessionStore {
 		return Task.FromResult(Metas.FirstOrDefault(One => One.Id == SessId));
 	}
 
+	public Task Delete(str SessId, CT Ct) {
+		Metas.RemoveAll(One => One.Id == SessId);
+		Evs.Remove(SessId);
+		return Task.CompletedTask;
+	}
+
 	public Task UpdateMeta(SessMeta Meta, CT Ct) {
 		var Index = Metas.FindIndex(One => One.Id == Meta.Id);
 		if (Index >= 0) {
@@ -180,4 +186,11 @@ public sealed class FakeBaseDir : I_GetBaseDir {
 	public str GetBaseDir() {
 		return Path;
 	}
+}
+
+
+[Doc("測試用的引擎配置來源；直接回傳可設定的 `AgentCfg`。")]
+public sealed class FakeAgentCfgSrc : IAgentCfgSrc {
+	[Doc("當前的引擎配置。")]
+	public AgentCfg Cur {get;set;} = new();
 }

@@ -20,4 +20,7 @@ public partial class TestAgentEngine {
 
 	[Doc("Compact 之後，更早的歷史被摘要取代，只留摘要與其後的事件。")]
 	public partial Task<nil> Prompt_History_CompactedReplaced(obj? O);
+
+	[Doc("會話級系統提示覆寫只換掉「基礎指令」，環境事實／說明檔／工具／技能照常。")]
+	public partial Task<nil> Prompt_SystemPrompt_OverridesBaseOnly(obj? O);
 }

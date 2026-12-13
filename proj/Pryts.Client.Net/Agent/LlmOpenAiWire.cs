@@ -59,6 +59,15 @@ internal static partial class LlmOpenAiWire{
 	[Doc("解析用量; 一個欄位都沒有時回 null。")]
 	private static partial LlmChunk? MkUsageChunk(JsonElement Usage);
 
+	[Doc("""
+	取快取命中的輸入 token 數。
+
+	*兩種形狀都要認*: DeepSeek 直連把命中數放在 `prompt_cache_hit_tokens`;
+	OpenAI 兼容的網關(nextco 等)放在 `prompt_tokens_details.cached_tokens`。
+	只認一種就會讓另一種永遠顯示「沒有快取」。
+	""")]
+	private static partial bool TryGetCacheHit(JsonElement Usage, out i64 Value);
+
 	[Doc("把事件體裡的 error 物件轉成接入失敗。")]
 	private static partial LlmCallErr MkErrFromPayload(JsonElement Err);
 

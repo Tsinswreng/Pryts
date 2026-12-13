@@ -30,4 +30,13 @@ public partial class TestUi {
 	[Doc("清單按 id 選中；找不到時要要求重新載入。")]
 	public partial Task<nil> SessionList_SelectById_ReloadsWhenMissing(obj? O);
 
+	[Doc("刪除當前會話要二次確認、移除並通知主窗體。")]
+	public partial Task<nil> SessionList_Delete_CurrentNotifies(obj? O);
+
+	[Doc("刪除非當前會話只要重讀清單。")]
+	public partial Task<nil> SessionList_Delete_NonCurrentReloads(obj? O);
+
+	[Doc("刪除當前會話後主窗體要選中下一個並切換對話區。")]
+	public partial Task<nil> MainVm_DeleteCurrent_SelectsNext(obj? O);
+
 }

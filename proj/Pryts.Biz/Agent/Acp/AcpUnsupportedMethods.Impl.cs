@@ -27,7 +27,6 @@ public static partial class AcpUnsupportedMethods {
 			Mk("terminal/kill", "Client terminals are not supported."),
 			Mk("session/set_mode", "Session modes are not supported; Pryts has exactly two permission modes and no per-call approval."),
 			Mk("session/load", "Replaying an existing transcript is not supported; use session/resume and replay stored updates yourself."),
-			Mk("session/delete", "Deleting sessions is not supported."),
 			Mk("session/set_title", "Session titles are maintained by Pryts itself."),
 			Mk("session/request_permission", "Pryts never asks per call: tool permission is decided locally by permission mode."),
 			Mk("session/fork", "Forking sessions is not supported."),

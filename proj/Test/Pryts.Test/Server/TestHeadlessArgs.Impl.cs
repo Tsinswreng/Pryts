@@ -14,6 +14,10 @@ public partial class TestHeadless {
 		this.AddTestCase(nameof(Args_NoMode_Error), Args_NoMode_Error!);
 		this.AddTestCase(nameof(Args_BothModes_Error), Args_BothModes_Error!);
 		this.AddTestCase(nameof(Args_ListWithRunOptions_Error), Args_ListWithRunOptions_Error!);
+		this.AddTestCase(nameof(Args_Delete_Parsed), Args_Delete_Parsed!);
+		this.AddTestCase(nameof(Args_Delete_WithRun_Error), Args_Delete_WithRun_Error!);
+		this.AddTestCase(nameof(Args_SysPrompt_And_Cfg_Parsed), Args_SysPrompt_And_Cfg_Parsed!);
+		this.AddTestCase(nameof(Args_SysPrompt_OnlyWithRun), Args_SysPrompt_OnlyWithRun!);
 	}
 
 	public partial async Task<nil> Args_Run_ParsesAllOptions(obj? O) {
@@ -98,6 +102,60 @@ public partial class TestHeadless {
 		var Ok2 = HeadlessArgs.TryParse(["--list"], out var Parsed2, out var Error2);
 		T(Ok2 && Error2 is null, "單獨 --list 應合法");
 		T(Parsed2.Mode == EHeadlessMode.List, "模式應是 List");
+		return NIL;
+	}
+}
+
+
+public partial class TestHeadless {
+	public partial async Task<nil> Args_Delete_Parsed(obj? O) {
+		var T = Assert.IsTrue;
+		var Id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+		var Ok = HeadlessArgs.TryParse(["--delete", Id], out var Parsed, out var Error);
+		T(Ok, $"應解析成功，錯誤：{Error}");
+		T(Parsed.Mode == EHeadlessMode.Delete, "模式應是 Delete");
+		T(Parsed.DeleteId == Id, $"應記下要刪的 id，實際 '{Parsed.DeleteId}'");
+		return NIL;
+	}
+
+	public partial async Task<nil> Args_Delete_WithRun_Error(obj? O) {
+		var T = Assert.IsTrue;
+		var Ok = HeadlessArgs.TryParse(
+			["--delete", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "--run", "hi"],
+			out _,
+			out var Error
+		);
+		T(!Ok, "兩個模式同時給應失敗");
+		T(Error is not null && Error.Contains("只能選一個", StringComparison.Ordinal), $"錯誤應說明衝突，實際 '{Error}'");
+		return NIL;
+	}
+
+	public partial async Task<nil> Args_SysPrompt_And_Cfg_Parsed(obj? O) {
+		var T = Assert.IsTrue;
+		var Ok = HeadlessArgs.TryParse(
+			["--run", "你好", "--sys-prompt", "你是一隻貓", "--cfg", "C:/x.jsonc"],
+			out var Parsed,
+			out var Error
+		);
+		T(Ok, $"應解析成功，錯誤：{Error}");
+		T(Parsed.SysPrompt == "你是一隻貓", $"系統提示應保留，實際 '{Parsed.SysPrompt}'");
+		T(Parsed.CfgPath == "C:/x.jsonc", $"配置路徑應保留，實際 '{Parsed.CfgPath}'");
+		return NIL;
+	}
+
+	public partial async Task<nil> Args_SysPrompt_OnlyWithRun(obj? O) {
+		var T = Assert.IsTrue;
+		var Ok = HeadlessArgs.TryParse(
+			["--list", "--sys-prompt", "x"], out _, out var Error
+		);
+		T(!Ok, "--list 配 --sys-prompt 應失敗");
+		T(Error is not null && Error.Contains("--sys-prompt", StringComparison.Ordinal), $"錯誤應指出選項，實際 '{Error}'");
+
+		var Ok2 = HeadlessArgs.TryParse(
+			["--delete", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "--sys-prompt", "x"], out _, out var Error2
+		);
+		T(!Ok2, "--delete 配 --sys-prompt 應失敗");
+		T(Error2 is not null, "應有錯誤訊息");
 		return NIL;
 	}
 }

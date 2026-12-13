@@ -28,6 +28,13 @@ public interface ISessionStore{
 	[Doc("追加一條事件, 並更新會話的活動時刻。")]
 	Task Append(str SessId, SessEv Ev, CT Ct);
 
+	[Doc($$"""
+	刪除一個會話: 日誌、元資料、附件與溢出檔一併移除。
+	*不可逆*: 契約只有刪除, 沒有軟刪除; 呼叫方要先取得人確認。
+	#Throw[{{nameof(System.IO.IOException)}}][檔案被佔用或權限不足時; 不靜默當成刪掉了。]
+	""")]
+	Task Delete(str SessId, CT Ct);
+
 	[Doc("按寫入順序讀出一個會話的全部事件。")]
 	IAsyncEnumerable<SessEv> Read(str SessId, CT Ct);
 

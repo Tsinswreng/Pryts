@@ -12,6 +12,9 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Subagent_CreatesChildAndReturnsReply), Subagent_CreatesChildAndReturnsReply!);
 		this.AddTestCase(nameof(Subagent_DepthLimit_Rejected), Subagent_DepthLimit_Rejected!);
 		this.AddTestCase(nameof(Subagent_ReadOnly_Rejected), Subagent_ReadOnly_Rejected!);
+		this.AddTestCase(nameof(Subagent_Limit_Rejected), Subagent_Limit_Rejected!);
+		this.AddTestCase(nameof(Subagent_Limit_Below_Allows), Subagent_Limit_Below_Allows!);
+		this.AddTestCase(nameof(Subagent_Limit_Zero_Unlimited), Subagent_Limit_Zero_Unlimited!);
 		this.AddTestCase(nameof(Subagent_Failure_ReturnsError), Subagent_Failure_ReturnsError!);
 		this.AddTestCase(nameof(ListAgents_FiltersChildren), ListAgents_FiltersChildren!);
 		this.AddTestCase(nameof(InterruptAgent_CancelsChild), InterruptAgent_CancelsChild!);
@@ -95,6 +98,83 @@ public partial class TestTools {
 		T(Out.IsError, "只讀模式應拒絕派子");
 		T(Out.Content.Contains("ReadOnly"), $"應說明權限模式，實際：{Out.Content}");
 		T(Store.Metas.Count == 1, "不該建立新會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_Limit_Rejected(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		Store.Metas.Add(new SessMeta {
+			Id = "c1", Cwd = Tmp.Path, Title = "跑著的子", ParentId = "p1",
+		});
+		await Store.Append("c1", SessEvMk.TurnStart(), CancellationToken.None);
+
+		var Cfg = new FakeAgentCfgSrc();
+		Cfg.Cur.SubagentMaxPerSess = 1;
+		var Tool = new SubagentTool(Store, new FakeAgentSvc(Store)) { Cfg = Cfg };
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "one too many"))
+			,Tmp.Path
+			,SessId: "p1"
+		);
+
+		T(Out.IsError, "到上限應拒絕");
+		T(Out.Content.Contains("Subagent limit reached"), $"應說明上限，實際：{Out.Content}");
+		T(Out.Content.Contains("c1"), $"應列出目前子智能體，實際：{Out.Content}");
+		T(Store.Metas.Count == 2, "不該建立新會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_Limit_Below_Allows(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		Store.Metas.Add(new SessMeta {
+			Id = "c1", Cwd = Tmp.Path, Title = "空閒的子", ParentId = "p1",
+		});
+
+		var Cfg = new FakeAgentCfgSrc();
+		Cfg.Cur.SubagentMaxPerSess = 1;
+		var Tool = new SubagentTool(Store, new FakeAgentSvc(Store)) { Cfg = Cfg };
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "still allowed"))
+			,Tmp.Path
+			,SessId: "p1"
+		);
+
+		T(!Out.IsError, $"未到上限應放行：{Out.Content}");
+		T(Store.Metas.Count == 3, "應建立新子會話");
+		return NIL;
+	}
+
+	public partial async Task<nil> Subagent_Limit_Zero_Unlimited(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "p1", Cwd = Tmp.Path });
+		Store.Metas.Add(new SessMeta { Id = "c1", Cwd = Tmp.Path, ParentId = "p1" });
+		await Store.Append("c1", SessEvMk.TurnStart(), CancellationToken.None);
+
+		var Cfg = new FakeAgentCfgSrc();
+		Cfg.Cur.SubagentMaxPerSess = 0;
+		var Tool = new SubagentTool(Store, new FakeAgentSvc(Store)) { Cfg = Cfg };
+
+		var Out = await ToolTestKit.Run(
+			Tool
+			,ToolTestKit.J(("prompt", "unlimited"))
+			,Tmp.Path
+			,SessId: "p1"
+		);
+
+		T(!Out.IsError, $"0 表示不限，應放行：{Out.Content}");
+		T(Store.Metas.Count == 3, "應建立新子會話");
 		return NIL;
 	}
 

@@ -266,6 +266,117 @@ public partial class TestAcpServer {
 		return NIL;
 	}
 
+	public partial async Task<obj?> Run_DeleteRemovesSession(obj? O) {
+		var T = Assert.IsTrue;
+		using var Cts = new CancellationTokenSource(CaseTimeout);
+		var Ct = Cts.Token;
+		var Store = new FakeSessionStore();
+		var Svc = new FakeAgentSvc { Store = Store };
+		var Client = new AcpTestClient();
+		var Server = new AcpServer(Svc, Store, MkCfg());
+		var Run = Server.Run(Client.In, Client.Out, Ct);
+		var Cwd = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetTempPath());
+
+		try {
+			// 1: 建會話, 確認 list 看得到。
+			var SessId = await HandshakeAndNew(Client, Cwd, Ct);
+			await Client.Send(AcpTestClient.MkRequest(3, AcpMethods.SessionList, "{}"), Ct);
+			using (var Before = JsonDocument.Parse(await Client.ReadUntilId("3", [], Ct))) {
+				T(
+					Before.RootElement.GetProperty(AcpWire.Result).GetProperty(AcpWire.Sessions).GetArrayLength() == 1
+					, "the new session is listed before deletion"
+				);
+			}
+
+			// 2: 刪除成功回空結果。
+			await Client.Send(
+				AcpTestClient.MkRequest(4, AcpMethods.SessionDelete, AcpTestClient.MkSessParams(SessId)), Ct
+			);
+			var DeleteLine = await Client.ReadUntilId("4", [], Ct);
+			T(ErrCodeOf(DeleteLine) == 0, $"deleting a session succeeds, got {DeleteLine}");
+			T(Store.Metas.Count == 0, "the persisted session is gone");
+
+			// 3: 刪完之後 list 看不到; 刪第二次回 -32002。
+			await Client.Send(AcpTestClient.MkRequest(5, AcpMethods.SessionList, "{}"), Ct);
+			using (var After = JsonDocument.Parse(await Client.ReadUntilId("5", [], Ct))) {
+				T(
+					After.RootElement.GetProperty(AcpWire.Result).GetProperty(AcpWire.Sessions).GetArrayLength() == 0
+					, "the deleted session is no longer listed"
+				);
+			}
+			await Client.Send(
+				AcpTestClient.MkRequest(6, AcpMethods.SessionDelete, AcpTestClient.MkSessParams(SessId)), Ct
+			);
+			T(
+				ErrCodeOf(await Client.ReadUntilId("6", [], Ct)) == AcpErrCode.ResourceNotFound
+				, "deleting an unknown session is -32002"
+			);
+
+			Client.CloseInput();
+			await Run.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+		} finally {
+			Client.CloseInput();
+			Cts.Cancel();
+		}
+		return NIL;
+	}
+
+	public partial async Task<obj?> Run_DeleteRunningSession(obj? O) {
+		var T = Assert.IsTrue;
+		using var Cts = new CancellationTokenSource(CaseTimeout);
+		var Ct = Cts.Token;
+		var Store = new FakeSessionStore();
+		var Svc = new FakeAgentSvc { Store = Store };
+		// 1: 引擎一直跑到被取消為止, 用來驗「刪除會先取消該輪」。
+		Svc.OnPrompt = async (Req, Sink, Token) => {
+			await Task.Delay(Timeout.InfiniteTimeSpan, Token);
+			return AcpStopReason.EngineEndTurn;
+		};
+		var Client = new AcpTestClient();
+		var Server = new AcpServer(Svc, Store, MkCfg());
+		var Run = Server.Run(Client.In, Client.Out, Ct);
+		var Cwd = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetTempPath());
+
+		try {
+			// 2: 開一輪並等它真的進到引擎裡。
+			var SessId = await HandshakeAndNew(Client, Cwd, Ct);
+			await Client.Send(
+				AcpTestClient.MkRequest(3, AcpMethods.SessionPrompt, MkPromptParams(SessId, MkTextBlocks("run")))
+				, Ct
+			);
+			await Svc.PromptStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+
+			// 3: 刪除正在跑的會話: 必須先取消再刪, 且刪除本身要成功。
+			//    兩個回應可能任意順序到達, 故共用一份 Seen: 先到的先收, 另一個之後再取。
+			var Seen = new List<str>();
+			await Client.Send(
+				AcpTestClient.MkRequest(4, AcpMethods.SessionDelete, AcpTestClient.MkSessParams(SessId)), Ct
+			);
+			T(
+				ErrCodeOf(await ReadOrTake(Client, Seen, "4", Ct)) == 0
+				, "deleting a running session succeeds"
+			);
+
+			// 4: 進行中的那一輪以 cancelled 收尾, 引擎也收到取消。
+			using (var PromptDoc = JsonDocument.Parse(await ReadOrTake(Client, Seen, "3", Ct))) {
+				T(
+					PromptDoc.RootElement.GetProperty(AcpWire.Result).GetProperty(AcpWire.StopReason).GetString()
+					== AcpStopReason.Cancelled
+					, "the running turn ends as cancelled"
+				);
+			}
+			T(Svc.CancelledSessIds.Contains(SessId), "the engine was told to cancel");
+			T(Store.Metas.Count == 0, "the session is deleted");
+
+			Client.CloseInput();
+			await Run.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+		} finally {
+			Client.CloseInput();
+			Cts.Cancel();
+		}
+		return NIL;
+	}
+
 	public partial async Task<obj?> Run_EofStopsLoop(obj? O) {
 		var T = Assert.IsTrue;
 		using var Cts = new CancellationTokenSource(CaseTimeout);

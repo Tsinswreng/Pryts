@@ -41,6 +41,28 @@ public partial class FakeSessionStore {
 		return Task.CompletedTask;
 	}
 
+	public partial Task Delete(str SessId, CT Ct) {
+		// 1: 中繼資料與事件日誌一起移除。
+		for (var I = Metas.Count - 1; I >= 0; I--) {
+			if (Metas[I].Id == SessId) {
+				Metas.RemoveAt(I);
+			}
+		}
+		Evs.Remove(SessId);
+		// 2: 附件: 先找出屬於這個會話的附件 id, 再從兩份記錄裡移除。
+		var Owned = new List<str>();
+		foreach (var Pair in AttachmentOwners) {
+			if (Pair.Value == SessId) {
+				Owned.Add(Pair.Key);
+			}
+		}
+		foreach (var Id in Owned) {
+			AttachmentOwners.Remove(Id);
+			Attachments.Remove(Id);
+		}
+		return Task.CompletedTask;
+	}
+
 	public partial Task Append(str SessId, SessEv Ev, CT Ct) {
 		// 1: 不存在的會話直接建一份日誌; 測試不在意嚴格性。
 		if (!Evs.TryGetValue(SessId, out var Log)) {
@@ -79,6 +101,7 @@ public partial class FakeSessionStore {
 			};
 			// 3: 內容留在記憶體; 引用記相對路徑與解碼後大小(測試不看大小, 但欄位要有值)。
 			Attachments[Id] = Image;
+			AttachmentOwners[Id] = SessId;
 			Refs.Add(new AttachmentRef {
 				Id = Id,
 				MediaType = Image.MediaType,

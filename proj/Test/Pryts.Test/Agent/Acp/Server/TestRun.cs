@@ -22,4 +22,10 @@ public partial class TestAcpServer {
 
 	[Doc("EOF 即收尾: 取消在跑的輪並讓 Run 返回。")]
 	public partial Task<obj?> Run_EofStopsLoop(obj? O);
+
+	[Doc("session/delete 移除持久化會話: 之後 list 看不到, 再刪一次回 -32002。")]
+	public partial Task<obj?> Run_DeleteRemovesSession(obj? O);
+
+	[Doc("刪除本連線正在跑的會話: 先取消該輪並釋放所有權, 再刪檔。")]
+	public partial Task<obj?> Run_DeleteRunningSession(obj? O);
 }

@@ -26,4 +26,16 @@ public partial class TestHeadless {
 
 	[Doc("`--list` 配上只有 `--run` 才有意義的選項時失敗。")]
 	public partial Task<nil> Args_ListWithRunOptions_Error(obj? O);
+
+	[Doc("`--delete <id>` 解析成刪除模式。")]
+	public partial Task<nil> Args_Delete_Parsed(obj? O);
+
+	[Doc("`--delete` 與 `--run` 同時給時失敗。")]
+	public partial Task<nil> Args_Delete_WithRun_Error(obj? O);
+
+	[Doc("`--sys-prompt` 與 `--cfg` 在 `--run` 下解析成功。")]
+	public partial Task<nil> Args_SysPrompt_And_Cfg_Parsed(obj? O);
+
+	[Doc("`--sys-prompt` 只能配 `--run`；配 `--list`／`--delete` 要失敗。")]
+	public partial Task<nil> Args_SysPrompt_OnlyWithRun(obj? O);
 }

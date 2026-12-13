@@ -18,6 +18,8 @@ public partial class TestAcpServer {
 		this.AddTestCase(nameof(Run_UnsupportedAndBadInput), Run_UnsupportedAndBadInput!);
 		this.AddTestCase(nameof(Run_ResumeFromStore), Run_ResumeFromStore!);
 		this.AddTestCase(nameof(Run_EofStopsLoop), Run_EofStopsLoop!);
+		this.AddTestCase(nameof(Run_DeleteRemovesSession), Run_DeleteRemovesSession!);
+		this.AddTestCase(nameof(Run_DeleteRunningSession), Run_DeleteRunningSession!);
 	}
 
 	[Doc("""
@@ -29,6 +31,8 @@ public partial class TestAcpServer {
 		return new AcpServerCfg {
 			ContextWindowTokens = 1000,
 			ModelOptions = ["m1", "m2"],
+			// 模擬宿主把配置裡的默認模型帶進來: 會話沒指定模型時, 公布的當前值就是它。
+			DefaultModel = "m1",
 		};
 	}
 
@@ -126,6 +130,23 @@ public partial class TestAcpServer {
 		);
 	}
 
+	[Doc($$"""
+	取一條指定 id 的回應: 先看之前跳過的通知裡有沒有它, 沒有才繼續讀。
+
+	*為何需要*: 兩個請求並行時, 後面的回應可能先到; 若第一次讀取把它當成「別人的通知」丢掉,
+	第二次就永遠等不到。測試裡把 Seen 共用起來, 兩邊都先查再讀。
+	""")]
+	static async Task<str> ReadOrTake(AcpTestClient Client, IList<str> Seen, str Id, CT Ct) {
+		foreach (var Line in Seen) {
+			using var Doc = JsonDocument.Parse(Line);
+			if (Doc.RootElement.TryGetProperty(AcpWire.Id, out var IdEl) && IdEl.GetRawText() == Id) {
+				Seen.Remove(Line);
+				return Line;
+			}
+		}
+		return await Client.ReadUntilId(Id, Seen, Ct);
+	}
+
 	[Doc("""
 	跑完握手與建會話, 回傳會話 id。
 
@@ -152,7 +173,8 @@ public partial class TestAcpServer {
 				Lifecycle.TryGetProperty("list", out _)
 				&& Lifecycle.TryGetProperty("resume", out _)
 				&& Lifecycle.TryGetProperty("close", out _)
-				, "list, resume and close are advertised"
+				&& Lifecycle.TryGetProperty("delete", out _)
+				, "list, resume, close and delete are advertised"
 			);
 			Assert.IsTrue(
 				Root.GetProperty(AcpWire.AgentInfo).GetProperty(AcpWire.Name).GetString() == "Pryts"
@@ -171,6 +193,14 @@ public partial class TestAcpServer {
 			Options.GetArrayLength() == 1
 			&& Options[0].GetProperty(AcpWire.Id).GetString() == AcpWire.ConfigModelId
 			, "exactly one config option (model) is published"
+		);
+		Assert.IsTrue(
+			Options[0].GetProperty(AcpWire.CurrentValue).GetString() == "m1"
+			, "the host default model is published as the current value"
+		);
+		Assert.IsTrue(
+			Options[0].GetProperty(AcpWire.Options).GetArrayLength() == 2
+			, "the host model list is published as selectable values"
 		);
 		return SessionId;
 	}

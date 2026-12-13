@@ -3,6 +3,7 @@ namespace Pryts.Biz.LocalClient;
 using Microsoft.Extensions.DependencyInjection;
 using Pryts.Biz.Agent;
 using Pryts.Biz.Agent.Mcp;
+using Pryts.Biz.Agent.Web;
 using Pryts.Biz.LocalClient.Infra;
 using Pryts.Biz.LocalClient.Infra.Cfg;
 using Pryts.Client.Net.Agent;
@@ -25,7 +26,11 @@ public static partial class DiLocalClient{
 		// 4: 引擎(含工具、會話存儲、提示詞、壓縮、權限、循環)。
 		z.SetupAgent(new SvcAgentCfgSrc());
 
-		// 5: MCP 伺服器。清單從配置解析; 工具在啟動流程載入(見 LocalClientBoot),
+		// 5: Web 工具(web_fetch／web_search)。必須在解析 IToolRegistry 之前註冊,
+		//    否則模型看不到這兩個工具。
+		z.SetupWeb();
+
+		// 6: MCP 伺服器。清單從配置解析; 工具在啟動流程載入(見 LocalClientBoot),
 		//    因為它們是執行期向伺服器問來的, 不能在註冊容器時就固定。
 		z.SetupMcp(new SvcMcpCfgSrc(AppCfg.Inst));
 		return z;

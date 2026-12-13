@@ -23,6 +23,7 @@ public static partial class DiTools {
 		z.AddSingleton<ITool>(Sp => new GrepTool { Spill = Sp.GetService<SvcSpill>() });
 		z.AddSingleton<ITool>(Sp => new BashTool(Sp.GetRequiredService<SvcJobs>()) {
 			Spill = Sp.GetService<SvcSpill>(),
+			Cfg = Sp.GetService<IAgentCfgSrc>(),
 		});
 		z.AddSingleton<ITool, JobListTool>();
 		z.AddSingleton<ITool, JobOutputTool>();
@@ -37,7 +38,9 @@ public static partial class DiTools {
 			Sp.GetService<ISessionStore>()
 			// 用延遲代理: IAgentSvc 的建構子要工具註冊表, 直接解析會成循環依賴。
 			,new LazyAgentSvc(Sp)
-		));
+		) {
+			Cfg = Sp.GetService<IAgentCfgSrc>(),
+		});
 		z.AddSingleton<ITool>(Sp => new ListAgentsTool(Sp.GetService<ISessionStore>()));
 		z.AddSingleton<ITool>(Sp => new InterruptAgentTool(
 			new LazyAgentSvc(Sp)

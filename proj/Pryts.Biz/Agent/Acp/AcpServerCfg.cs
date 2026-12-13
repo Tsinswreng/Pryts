@@ -44,6 +44,15 @@ public class AcpServerCfg {
 	[Doc("上下文窗口的 token 數; 用於 usage_update 的 size。不大於 0 時不發用量更新。")]
 	public i64 ContextWindowTokens { get; set; } = DefaultContextWindowTokens;
 
+	[Doc($$"""
+	會話沒指定模型時採用的默認模型; null 表示不公布當前值。
+
+	*為何要有它*: 引擎的模型默認值來自全局配置, 而 ACP 會話在 `session/new` 時通常不帶模型。
+	若這裡留空, 客戶端看到的 model 配置選項就是「當前值空、可選值空」的空下拉;
+	宿主把配置裡的模型名帶進來, 下拉才有東西可顯示, 也才對得上實際使用的模型。
+	""")]
+	public str? DefaultModel { get; set; }
+
 	[Doc("""
 	公布給客戶端的模型清單。
 

@@ -97,6 +97,16 @@ public partial class AcpMethodHandlers {
 	""")]
 	private partial Task<AcpMethodRtn> HandleSessionClose(AcpCall Call, CT Ct);
 
+	[Doc($$"""
+	`session/delete`: 刪除一個已持久化的會話(日誌、元資料、附件)。
+
+	*與 `session/close` 的差別*: close 只釋放本連線的所有權, 會話之後仍能 list／resume;
+	delete 是不可逆的刪除, 之後 list 就看不到了。
+	*若會話正由本連線使用*: 先取消在跑的輪並釋放所有權, 再刪檔, 避免刪完之後
+	還有一輪在往同一個目錄寫事件。
+	""")]
+	private partial Task<AcpMethodRtn> HandleSessionDelete(AcpCall Call, CT Ct);
+
 	[Doc("""
 	`session/set_config_option`: 本端只公布 `model`, 故只處理它。
 	""")]

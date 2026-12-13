@@ -14,4 +14,7 @@ public partial class TestAgentEngine {
 
 	[Doc("摘要為空時不追加事件：空摘要等於把歷史刪掉，寧可不壓。")]
 	public partial Task<nil> Compact_EmptySummary_Skipped(obj? O);
+
+	[Doc("配置了 CompactPrompt 時，摘要請求用它當系統提示，而不是內建那份。")]
+	public partial Task<nil> Compact_UsesConfiguredPrompt(obj? O);
 }

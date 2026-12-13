@@ -38,6 +38,7 @@ public partial class AcpMethodHandlers {
 		_Table[AcpMethods.SessionList] = HandleSessionList;
 		_Table[AcpMethods.SessionResume] = HandleSessionResume;
 		_Table[AcpMethods.SessionClose] = HandleSessionClose;
+		_Table[AcpMethods.SessionDelete] = HandleSessionDelete;
 		_Table[AcpMethods.SessionSetConfigOption] = HandleSessionSetConfigOption;
 	}
 

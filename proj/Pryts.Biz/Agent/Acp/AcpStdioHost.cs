@@ -33,4 +33,22 @@ public static partial class AcpStdioHost {
 	#Prm[Ct][取消令牌]
 	""")]
 	public static partial Task Run(Stream In, Stream Out, IAgentSvc Svc, ISessionStore Store, CT Ct);
+
+	[Doc($$"""
+	跑一次 ACP stdio 連線, 並指定行為設定。
+
+	*為何要這個重載*: 宿主知道配置裡的默認模型與可選模型清單;
+	不傳進來, 客戶端看到的 model 下拉就是空的(協議合法但沒用)。
+	既有的五參數版本等於傳 null, 行為與之前一致。
+
+	#Prm[In][輸入流, 通常是 stdin]
+	#Prm[Out][輸出流, 通常是 stdout; 只放協議訊息]
+	#Prm[Svc][引擎門面]
+	#Prm[Store][會話持久化]
+	#Prm[Cfg][行為設定; null 表示用預設值]
+	#Prm[Ct][取消令牌]
+	""")]
+	public static partial Task Run(
+		Stream In, Stream Out, IAgentSvc Svc, ISessionStore Store, AcpServerCfg? Cfg, CT Ct
+	);
 }

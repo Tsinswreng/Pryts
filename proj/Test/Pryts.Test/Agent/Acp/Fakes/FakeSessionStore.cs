@@ -38,6 +38,11 @@ public partial class FakeSessionStore : ISessionStore {
 	public partial Task UpdateMeta(SessMeta Meta, CT Ct);
 
 	[Doc("""
+	#See[{{nameof(ISessionStore.Delete)}}]
+	""")]
+	public partial Task Delete(str SessId, CT Ct);
+
+	[Doc("""
 	#See[{{nameof(ISessionStore.Append)}}]
 	""")]
 	public partial Task Append(str SessId, SessEv Ev, CT Ct);
@@ -56,6 +61,9 @@ public partial class FakeSessionStore : ISessionStore {
 	#See[{{nameof(ISessionStore.ReadAttachment)}}]
 	""")]
 	public partial Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct);
+
+	[Doc("附件 id → 所屬會話 id; 刪會話時據此清掉它的附件。")]
+	public IDictionary<str, str> AttachmentOwners { get; } = new Dictionary<str, str>(StringComparer.Ordinal);
 
 	[Doc("存進來的圖片內容: 附件 id → 原圖。假的落地層只需要這一份。")]
 	public IDictionary<str, ImgIn> Attachments { get; } = new Dictionary<str, ImgIn>(StringComparer.Ordinal);

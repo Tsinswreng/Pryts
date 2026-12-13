@@ -1,6 +1,7 @@
 namespace Pryts.Biz.Agent.Tools;
 
 using System.Text;
+using Pryts.Core;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
@@ -71,7 +72,55 @@ public partial class SubagentTool {
 			);
 		}
 
-		// 4: 決定子會話的工作目錄與模型。顯式參數優先，否則沿用父會話。
+		// 4: 會話級子智能體數量上限。只數直接子會話，且只數 running 的；
+		//    0 表示不限。到頂時把目前的子智能體列給模型，讓它知道要等誰。
+		var Limit = Cfg?.Cur.SubagentMaxPerSess ?? 4;
+		if (Limit > 0) {
+			IList<SessMeta> All;
+			try {
+				All = await Store.List(Ct);
+			} catch (Exception ex) when (ex is not OperationCanceledException) {
+				return ToolOuts.Err($"Failed to list sessions for the subagent limit: {ex.Message}");
+			}
+
+			var Running = new List<SessMeta>();
+			foreach (var RunningChild in All) {
+				if (RunningChild.ParentId != Ctx.SessId) {
+					continue;
+				}
+				try {
+					var Status = await ListAgentsTool.DeriveStatus(Store, RunningChild.Id, Ct);
+					if (string.Equals(Status, "running", StringComparison.OrdinalIgnoreCase)) {
+						Running.Add(RunningChild);
+					}
+				} catch (OperationCanceledException) {
+					throw;
+				} catch (Exception ex) {
+					// 單一子會話的日誌讀不到不該讓上限判斷整批失效。
+					AppLog.Warn($"Failed to derive status for child session `{RunningChild.Id}`: {ex.Message}");
+				}
+			}
+
+			if (Running.Count >= Limit) {
+				var LimitSb = new StringBuilder();
+				LimitSb.Append("Subagent limit reached: ")
+					.Append(Running.Count)
+					.Append('/')
+					.Append(Limit)
+					.AppendLine(" running child session(s) for this session.");
+				foreach (var RunningChild in Running) {
+					LimitSb.Append("- ")
+						.Append(RunningChild.Id)
+						.Append(": ")
+						.Append(str.IsNullOrWhiteSpace(RunningChild.Title) ? "(untitled)" : RunningChild.Title)
+						.AppendLine();
+				}
+				LimitSb.Append("Wait for one to finish or interrupt one with `interrupt_agent` before spawning another.");
+				return ToolOuts.Err(LimitSb.ToString());
+			}
+		}
+
+		// 5: 決定子會話的工作目錄與模型。顯式參數優先，否則沿用父會話。
 		var ChildCwd = Parent?.Cwd ?? Ctx.Cwd;
 		if (!str.IsNullOrWhiteSpace(RawCwd)) {
 			if (!ToolPath.TryResolve(RawCwd, Ctx.Cwd, out var FullCwd, out var PErr)) {
@@ -84,7 +133,7 @@ public partial class SubagentTool {
 		}
 		var ChildModel = str.IsNullOrWhiteSpace(Model) ? Parent?.Model : Model;
 
-		// 5: 建子會話。ParentId 直接寫進中繼資料，列表與深度計算才看得到。
+		// 6: 建子會話。ParentId 直接寫進中繼資料，列表與深度計算才看得到。
 		//    *代價*：這裡直連存儲，繞過了 IAgentSvc.CreateSess 的建立流程。
 		//    目前契約沒有帶 ParentId 的建立入口；將來引擎若在 CreateSess 補上註冊／掛 Hub，
 		//    必須改回走引擎，否則子會話會缺那些掛載。
@@ -100,7 +149,7 @@ public partial class SubagentTool {
 			return ToolOuts.Err($"Failed to create the subagent session: {ex.Message}");
 		}
 
-		// 6: 發一輪提示並等它結束。取消或失敗都要順手終止子會話，避免留下孤兒進程。
+		// 7: 發一輪提示並等它結束。取消或失敗都要順手終止子會話，避免留下孤兒進程。
 		str StopReason;
 		try {
 			StopReason = await Agent.Prompt(new PromptReq {
@@ -118,7 +167,7 @@ public partial class SubagentTool {
 			return ToolOuts.Err($"Subagent `{Child.Id}` failed: {ex.Message}");
 		}
 
-		// 7: 從子的日誌取最後一條助手回覆。工具只回文字，不把子的整個事件流塞給父。
+		// 8: 從子的日誌取最後一條助手回覆。工具只回文字，不把子的整個事件流塞給父。
 		str? Final = null;
 		var HasAssistant = false;
 		try {

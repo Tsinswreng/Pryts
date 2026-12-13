@@ -3,6 +3,9 @@ namespace Pryts.Biz.Agent.Tools;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Pryts.Core;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
@@ -36,27 +39,37 @@ public partial class BashTool {
 		if (!A.TryGetBool("run_in_background", false, out var RunInBackground, out var E3)) {
 			return ToolOuts.Err(E3!);
 		}
+		if (!A.TryGetBool("allow_dangerous", false, out var AllowDangerous, out var E4)) {
+			return ToolOuts.Err(E4!);
+		}
 		if (TimeoutMs < 0) {
 			return ToolOuts.Err("Argument `timeout_ms` must be >= 0; 0 disables the timeout.");
 		}
 		TimeoutMs = Math.Min(TimeoutMs, MaxTimeoutMs);
 
-		// 3: 找 bash。Windows 上找不到就回可操作的說明，不退化成 cmd。
+		// 3: 命令閘門。危險命令在找 bash、起進程之前就攔下。
+		if (!TryCmdGate(Command, AllowDangerous, out var GateError, out var BypassNotice)) {
+			return ToolOuts.Err(GateError!);
+		}
+
+		// 4: 找 bash。Windows 上找不到就回可操作的說明，不退化成 cmd。
 		if (!BashLocator.TryFind(out var BashPath, out var BErr)) {
 			return ToolOuts.Err(BErr!);
 		}
 
-		// 4: 工作目錄必須存在，否則進程起不來且錯誤訊息會很含糊。
+		// 5: 工作目錄必須存在，否則進程起不來且錯誤訊息會很含糊。
 		if (!Directory.Exists(Ctx.Cwd)) {
 			return ToolOuts.Err($"Session working directory does not exist: {Ctx.Cwd}");
 		}
 
-		// 5: 背景模式只負責起進程，輸出由管理器持續收集。
+		// 6: 背景模式只負責起進程，輸出由管理器持續收集。
 		if (RunInBackground) {
 			try {
 				var Id = Jobs.Start(Ctx.SessId, Command, Ctx.Cwd, BashPath, TimeoutMs);
+				var Prefix = str.IsNullOrWhiteSpace(BypassNotice) ? "" : BypassNotice + "\n";
 				return ToolOuts.Ok(
-					$"Started background job `{Id}`. "
+					Prefix
+					+ $"Started background job `{Id}`. "
 					+ "Use `job_output` to read its output (with `since` for incremental reads) and `job_kill` to stop it."
 				);
 			} catch (Exception ex) when (
@@ -68,8 +81,8 @@ public partial class BashTool {
 			}
 		}
 
-		// 6: 前台模式：同步收集輸出，等退出或超時。
-		return await RunForeground(Command, Ctx.Cwd, BashPath, TimeoutMs, Ctx.SessId, Ct);
+		// 7: 前台模式：同步收集輸出，等退出或超時。
+		return await RunForeground(Command, Ctx.Cwd, BashPath, TimeoutMs, Ctx.SessId, BypassNotice, Ct);
 	}
 
 	[Doc("前台執行：合併輸出、等退出、超時殺整棵進程樹。")]
@@ -79,6 +92,7 @@ public partial class BashTool {
 		,str BashPath
 		,i64 TimeoutMs
 		,str SessId
+		,str? BypassNotice
 		,CT Ct
 	) {
 		var Psi = new ProcessStartInfo {
@@ -177,6 +191,10 @@ public partial class BashTool {
 				: $"[spill failed: {R.Error}]\n";
 		}
 
+		if (!str.IsNullOrWhiteSpace(BypassNotice)) {
+			Content = BypassNotice + "\n" + Content;
+		}
+
 		var IsError = TimedOut || (ExitCode is not null && ExitCode != 0);
 		return IsError ? ToolOuts.Err(Content) : ToolOuts.Ok(Content);
 	}
@@ -225,6 +243,167 @@ public partial class BashTool {
 		}
 		Sb.Append($"[exit code: {ExitCode?.ToString() ?? "null"}]\n");
 		return Sb.ToString();
+	}
+
+	private partial bool TryCmdGate(
+		str Command
+		,bool AllowDangerous
+		,out str? BlockError
+		,out str? BypassNotice
+	) {
+		BlockError = null;
+		BypassNotice = null;
+		if (Cfg is null || !Cfg.Cur.CmdGateEnabled) {
+			return true;
+		}
+
+		var Rules = str.IsNullOrWhiteSpace(Cfg.Cur.CmdGateRulesJson)
+			? DefaultCmdGateRules()
+			: ParseCmdGateRules(Cfg.Cur.CmdGateRulesJson);
+		if (!TryMatchCmdGate(Rules, Command, out var Hit) || Hit is null) {
+			return true;
+		}
+
+		if (AllowDangerous) {
+			BypassNotice = $"[已繞過閘門] 命令命中危險規則：{Hit.Note}（pattern: {Hit.Pattern}）";
+			AppLog.Warn(
+				$"Command gate bypassed by allow_dangerous=true. Rule: {Hit.Pattern}. "
+				+ $"Reason: {Hit.Note}. Command: {Command}"
+			);
+			return true;
+		}
+
+		BlockError =
+			$"Command blocked by the command gate. Reason: {Hit.Note}. Rule: {Hit.Pattern}. "
+			+ "Read-only commands are allowed. If you are certain this is safe, retry with `allow_dangerous: true`.";
+		return false;
+	}
+
+	private static partial IList<CmdGateRule> DefaultCmdGateRules() {
+		return [
+			new CmdGateRule {
+				Pattern = @"\bgit\s+(?:add|commit|push|reset|checkout|restore|clean|merge|rebase)\b",
+				Note = "git write operation",
+			},
+			new CmdGateRule {
+				Pattern = @"\bgit\s+submodule\s+(?:add|update|init|deinit|sync|foreach)\b",
+				Note = "git submodule mutation",
+			},
+			new CmdGateRule {
+				Pattern = @"\bgit\s+tag\b(?!\s+(?:-l|--list)\b)",
+				Note = "git tag creation or deletion",
+			},
+			new CmdGateRule {
+				Pattern = @"\bgit\s+branch\s+-(?:d|D|m|M)\b",
+				Note = "git branch mutation",
+			},
+			new CmdGateRule {
+				Pattern = @"\bgit\s+config\s+--global\b",
+				Note = "git global config change",
+			},
+			new CmdGateRule {
+				Pattern = @"\brm\s+-(?=[^\s]*r)(?=[^\s]*f)[^\s]*",
+				Note = "recursive forced removal",
+			},
+			new CmdGateRule {
+				Pattern = @"\bdel\s+/[sq]\b",
+				Note = "Windows recursive delete",
+			},
+			new CmdGateRule {
+				Pattern = @"\bformat\s+[a-zA-Z]:",
+				Note = "format a drive",
+			},
+			new CmdGateRule {
+				Pattern = @"\bshutdown\b",
+				Note = "shut down the machine",
+			},
+			new CmdGateRule {
+				Pattern = @"\bchmod\s+777\b",
+				Note = "world-writable permissions",
+			},
+			new CmdGateRule {
+				Pattern = @"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash)\b",
+				Note = "pipe a download into a shell",
+			},
+			new CmdGateRule {
+				Pattern = @"\bdd\s+[^\n]*of=/dev/sd[a-z]",
+				Note = "raw disk write",
+			},
+			new CmdGateRule {
+				Pattern = @">\s*/dev/sd[a-z]",
+				Note = "raw disk write",
+			},
+		];
+	}
+
+	private static partial IList<CmdGateRule> ParseCmdGateRules(str Raw) {
+		try {
+			using var Doc = JsonDocument.Parse(Raw);
+			if (Doc.RootElement.ValueKind != JsonValueKind.Array) {
+				AppLog.Warn("Command gate rules must be a JSON array; using built-in defaults.");
+				return DefaultCmdGateRules();
+			}
+
+			var Rules = new List<CmdGateRule>();
+			foreach (var Elem in Doc.RootElement.EnumerateArray()) {
+				if (Elem.ValueKind != JsonValueKind.Object
+					|| !Elem.TryGetProperty("pattern", out var PatternElem)
+					|| PatternElem.ValueKind != JsonValueKind.String) {
+					continue;
+				}
+				var Pattern = PatternElem.GetString();
+				if (str.IsNullOrWhiteSpace(Pattern)) {
+					continue;
+				}
+
+				var Level = "block";
+				if (Elem.TryGetProperty("level", out var LevelElem)
+					&& LevelElem.ValueKind == JsonValueKind.String) {
+					Level = LevelElem.GetString() ?? "block";
+				}
+				if (!string.Equals(Level, "block", StringComparison.OrdinalIgnoreCase)) {
+					continue;
+				}
+
+				var Note = "Command matched a dangerous pattern.";
+				if (Elem.TryGetProperty("note", out var NoteElem)
+					&& NoteElem.ValueKind == JsonValueKind.String) {
+					Note = NoteElem.GetString() ?? Note;
+				}
+				Rules.Add(new CmdGateRule { Pattern = Pattern!.Trim(), Note = Note });
+			}
+			return Rules;
+		} catch (JsonException ex) {
+			AppLog.Warn($"Invalid command gate rules JSON; using built-in defaults: {ex.Message}");
+			return DefaultCmdGateRules();
+		}
+	}
+
+	private static partial bool TryMatchCmdGate(
+		IList<CmdGateRule> Rules
+		,str Command
+		,out CmdGateRule? Hit
+	) {
+		Hit = null;
+		foreach (var Rule in Rules) {
+			try {
+				if (Regex.IsMatch(
+					Command
+					,Rule.Pattern
+					,RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+					,TimeSpan.FromSeconds(1)
+				)) {
+					Hit = Rule;
+					return true;
+				}
+			} catch (Exception ex) when (
+				ex is ArgumentException
+				or RegexMatchTimeoutException
+			) {
+				AppLog.Warn($"Invalid command gate regex `{Rule.Pattern}`; skipped: {ex.Message}");
+			}
+		}
+		return false;
 	}
 
 	[Doc("殺整棵進程樹；已結束或不支援時靜默略過。")]

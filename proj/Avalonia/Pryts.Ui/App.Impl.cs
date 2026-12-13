@@ -13,8 +13,10 @@ public partial class App{
 		// 故桌面的 Window.Content 與單視圖的 MainView 掛的是同一個東西。
 		return new Window{
 			Title = AppName,
-			Width = 1000,
-			Height = 640,
+			Width = 1280,
+			Height = 800,
+			MinWidth = 900,
+			MinHeight = 600,
 			WindowStartupLocation = WindowStartupLocation.CenterScreen,
 			Content = new ViewMain(),
 		};

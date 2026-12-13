@@ -18,6 +18,9 @@ public partial class TestUi {
 		this.AddTestCase(nameof(SessionList_SelectSilently_DoesNotOpen), SessionList_SelectSilently_DoesNotOpen!);
 		this.AddTestCase(nameof(MainVm_OnSessionSwitched_UpdatesSelection), MainVm_OnSessionSwitched_UpdatesSelection!);
 		this.AddTestCase(nameof(SessionList_SelectById_ReloadsWhenMissing), SessionList_SelectById_ReloadsWhenMissing!);
+		this.AddTestCase(nameof(SessionList_Delete_CurrentNotifies), SessionList_Delete_CurrentNotifies!);
+		this.AddTestCase(nameof(SessionList_Delete_NonCurrentReloads), SessionList_Delete_NonCurrentReloads!);
+		this.AddTestCase(nameof(MainVm_DeleteCurrent_SelectsNext), MainVm_DeleteCurrent_SelectsNext!);
 	}
 
 	public partial async Task<nil> MainVm_Load_PopulatesAndSelectsFirst(obj? O) {
@@ -131,6 +134,77 @@ public partial class TestUi {
 		return Task.FromResult<nil>(NIL);
 	}
 
+	public partial async Task<nil> SessionList_Delete_CurrentNotifies(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "s2", Cwd = "/tmp" });
+		var Vm = VmSessionList.Mk();
+		Vm.Store = Store;
+		Vm.Sessions.Add(Store.Metas[0]);
+		Vm.Sessions.Add(Store.Metas[1]);
+		Vm.Selected = Store.Metas[1];
+		str? Deleted = null;
+		var Reloaded = false;
+		Vm.SessionDeleted = Id => Deleted = Id;
+		Vm.ReloadRequested = () => Reloaded = true;
+
+		Vm.RequestDelete(Store.Metas[1]);
+		T(Vm.IsConfirmingDelete, "應打開二次確認");
+		T(Vm.DeleteConfirmText.Contains("s2"), $"確認文字應帶會話，實際：{Vm.DeleteConfirmText}");
+
+		await Vm.ConfirmDeleteAsync(CancellationToken.None);
+
+		T(Store.Metas.Count == 1, "存儲應刪掉一個會話");
+		T(Deleted == "s2", $"刪除當前會話應通知主窗體，實際：{Deleted}");
+		T(!Reloaded, "當前會話由主窗體接手切換，不該只重讀");
+		T(!Vm.IsConfirmingDelete, "確認面板應收起");
+		return NIL;
+	}
+
+	public partial async Task<nil> SessionList_Delete_NonCurrentReloads(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "s2", Cwd = "/tmp" });
+		var Vm = VmSessionList.Mk();
+		Vm.Store = Store;
+		Vm.Sessions.Add(Store.Metas[0]);
+		Vm.Sessions.Add(Store.Metas[1]);
+		Vm.Selected = Store.Metas[1];
+		str? Deleted = null;
+		var Reloaded = false;
+		Vm.SessionDeleted = Id => Deleted = Id;
+		Vm.ReloadRequested = () => Reloaded = true;
+
+		Vm.RequestDelete(Store.Metas[0]);
+		await Vm.ConfirmDeleteAsync(CancellationToken.None);
+
+		T(Store.Metas.Count == 1, "存儲應刪掉一個會話");
+		T(Deleted is null, "刪非當前會話不該通知切換");
+		T(Reloaded, "應重讀清單");
+		return NIL;
+	}
+
+	public partial async Task<nil> MainVm_DeleteCurrent_SelectsNext(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		Store.Metas.Add(new SessMeta { Id = "s1", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "s2", Cwd = "/tmp" });
+		Store.Metas.Add(new SessMeta { Id = "s3", Cwd = "/tmp" });
+		var Vm = VmMain.Mk(Store, new FakeAgentSvc(Store));
+		await Vm.Load(CancellationToken.None);
+		Vm.ActivateSession(Store.Metas[0]);
+
+		str? Activated = null;
+		Vm.SessionActivated = Id => Activated = Id;
+		await Vm.OnSessionDeletedAsync("s1", CancellationToken.None);
+
+		T(Vm.SelectedSession?.Id == "s2", $"應選中下一個 s2，實際 {Vm.SelectedSession?.Id}");
+		T(Activated == "s2", $"對話區應切到 s2，實際 {Activated}");
+		return NIL;
+	}
+
 	public partial Task<nil> SessionList_SelectSilently_DoesNotOpen(obj? O) {
 		var T = Assert.IsTrue;
 		var Vm = VmSessionList.Mk();
@@ -176,6 +250,12 @@ public sealed class FakeSessionStore : ISessionStore {
 
 	public Task<SessMeta?> Get(str SessId, CT Ct) {
 		return Task.FromResult(Metas.FirstOrDefault(One => One.Id == SessId));
+	}
+
+	public Task Delete(str SessId, CT Ct) {
+		Metas.RemoveAll(One => One.Id == SessId);
+		Evs.Remove(SessId);
+		return Task.CompletedTask;
 	}
 
 	public Task UpdateMeta(SessMeta Meta, CT Ct) {

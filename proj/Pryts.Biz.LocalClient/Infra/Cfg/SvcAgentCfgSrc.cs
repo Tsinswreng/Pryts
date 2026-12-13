@@ -21,6 +21,10 @@ public partial class SvcAgentCfgSrc : IAgentCfgSrc{
 				PermMode = AppCfg.Inst.Get(KeysAppCfg.PermMode) == "readonly"
 					? EPermMode.ReadOnly : EPermMode.Full,
 				Model = AppCfg.Inst.Get(KeysAppCfg.Model),
+				SubagentMaxPerSess = AppCfg.Inst.Get(KeysAppCfg.SubagentMaxPerSess),
+				CompactPrompt = AppCfg.Inst.Get(KeysAppCfg.CompactPrompt),
+				CmdGateEnabled = AppCfg.Inst.Get(KeysAppCfg.CmdGateEnabled) != 0,
+				CmdGateRulesJson = AppCfg.Inst.Get(KeysAppCfg.CmdGateRules),
 			};
 		}
 	}

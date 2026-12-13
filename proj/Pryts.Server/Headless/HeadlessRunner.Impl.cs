@@ -45,6 +45,12 @@ public partial class HeadlessRunner {
 		// 2: 會話 id 走 stderr：stdout 只留正文，才可以直接接管。
 		Output.EmitHuman($"[會話] {Meta.Id}");
 
+		// 2.5: 系統提示覆寫。寫進 meta 之後，提示詞組裝每次都會讀到它。
+		if (!str.IsNullOrWhiteSpace(Args.SysPrompt)) {
+			Meta.SystemPrompt = Args.SysPrompt;
+			await Store.UpdateMeta(Meta, Ct);
+		}
+
 		// 3: 跑一輪。任何例外都當成失敗，不用堆棧污染輸出。
 		str Stop;
 		try {
@@ -85,6 +91,42 @@ public partial class HeadlessRunner {
 		}
 		Output.EmitHuman($"[失敗] 本輪未自然結束：{Stop}");
 		return HeadlessExit.Failure;
+	}
+
+	public partial async Task<i32> DeleteAsync(HeadlessArgs Args, CT Ct) {
+		var Id = Args.DeleteId ?? "";
+		// 1: 先確認存在，才能把「不存在」明確回成參數錯（退出碼 2）。
+		//    id 本身不合法（含分隔符、不是 ULID）也是參數錯，不能當成執行失敗。
+		SessMeta? Meta;
+		try {
+			Meta = await Store.Get(Id, Ct);
+		}
+		catch (ArgumentException Ex) {
+			Output.EmitErr(Ex.Message);
+			return HeadlessExit.BadArgs;
+		}
+		if (Meta is null) {
+			Output.EmitErr($"找不到會話：{Id}");
+			return HeadlessExit.BadArgs;
+		}
+
+		// 2: 刪除整個目錄。失敗（佔用、權限）是執行失敗，不是參數錯。
+		try {
+			await Store.Delete(Id, Ct);
+		}
+		catch (ArgumentException Ex) {
+			Output.EmitErr(Ex.Message);
+			return HeadlessExit.BadArgs;
+		}
+		catch (Exception Ex) {
+			Output.EmitErr("刪除失敗：" + Ex.Message);
+			return HeadlessExit.Failure;
+		}
+
+		// 3: 成功時在標準輸出留一行，方便腳本確認。
+		Output.Out.WriteLine($"已刪除會話 {Id}");
+		Output.Out.Flush();
+		return HeadlessExit.Ok;
 	}
 
 	public partial async Task<i32> ListAsync(HeadlessArgs Args, CT Ct) {

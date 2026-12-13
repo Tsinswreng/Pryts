@@ -111,6 +111,9 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("等待清單重讀後要選中的會話 id；沒有時為空串。")]
 	str _PendingSelectId = "";
 
+	[Doc("刪除當前會話後，清單重讀完是否要通知對話區切到下一個。")]
+	bool _ActivateAfterDelete;
+
 	[Doc("重新載入會話清單（供按鈕事件調用的同步入口）。")]
 	public partial void Reload();
 
@@ -131,6 +134,12 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 
 	[Doc("對話區切到新會話（重新生成／fork）時同步選中項；不在清單裡就重讀一次。")]
 	public partial void OnSessionSwitched(str SessId);
+
+	[Doc("當前會話被刪除時的同步入口；切到下一個會話。")]
+	public partial void OnSessionDeleted(str SessId);
+
+	[Doc("當前會話被刪除時的異步實現；先記下下一個會話，重讀清單後再切換。")]
+	public partial Task<nil> OnSessionDeletedAsync(str SessId, CT Ct);
 
 	[Doc("新建會話的異步實現。")]
 	public partial Task<nil> NewSessionAsync(CT Ct);

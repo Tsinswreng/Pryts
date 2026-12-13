@@ -65,4 +65,16 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 	空字串或 `[]` 表示不掛任何 MCP 伺服器。內容不合法時只記警告, 不讓應用起不來。
 	""")]
 	public static KeyNode<str> McpServers = Mk(null, [nameof(McpServers)], "[]");
+
+	[Doc("同一會話最多同時存在幾個子智能體; 0 表示不限。")]
+	public static KeyNode<i32> SubagentMaxPerSess = Mk(null, [nameof(SubagentMaxPerSess)], 4);
+
+	[Doc("壓縮摘要的提示詞; 空串表示用引擎內建的。")]
+	public static KeyNode<str> CompactPrompt = Mk(null, [nameof(CompactPrompt)], "");
+
+	[Doc("命令閘門規則的 JSON 陣列; 空陣列表示不攔任何命令。每項 {pattern, level, note}。")]
+	public static KeyNode<str> CmdGateRules = Mk(null, [nameof(CmdGateRules)], "");
+
+	[Doc("命令閘門是否啟用; 關掉之後 bash 不再攔危險命令。")]
+	public static KeyNode<i32> CmdGateEnabled = Mk(null, [nameof(CmdGateEnabled)], 1);
 }

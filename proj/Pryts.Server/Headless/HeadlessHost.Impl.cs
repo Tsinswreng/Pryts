@@ -25,7 +25,8 @@ public static partial class HeadlessHost {
 				Name = Raw[..Eq];
 			}
 			if (string.Equals(Name, "--run", StringComparison.OrdinalIgnoreCase)
-				|| string.Equals(Name, "--list", StringComparison.OrdinalIgnoreCase)) {
+				|| string.Equals(Name, "--list", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(Name, "--delete", StringComparison.OrdinalIgnoreCase)) {
 				return true;
 			}
 		}
@@ -53,13 +54,15 @@ public static partial class HeadlessHost {
 			.CreateLogger("Pryts.Headless");
 
 		// 3: 配置門面先接上；引擎與模型接入都向它取值（與 ACP 路徑同一順序）。
-		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst);
+		//    `--cfg` 指向出廠／專用配置檔（例如放 API 金鑰的那一份）。
+		AppCfg.Inst.Setup(AppDirBaseDirMgr.Inst, Parsed.CfgPath);
 
 		// 4: 裝配本地客戶端：配置、模型接入、引擎、工具、會話存儲。
 		var SvcColct = new ServiceCollection();
 		SvcColct.SetupCore();
 		SvcColct.SetupLocalClient();
-		using var Provider = SvcColct.BuildServiceProvider();
+		// MCP 宿主只實作 IAsyncDisposable, 容器必須異步釋放, 否則退出時會在 Dispose 拋例外。
+		await using var Provider = SvcColct.BuildServiceProvider();
 		Di.SvcProvider = Provider;
 
 		var Output = new HeadlessOutput { Json = Parsed.Json };
@@ -69,6 +72,9 @@ public static partial class HeadlessHost {
 			var Store = Provider.GetRequiredService<ISessionStore>();
 			if (Parsed.Mode == EHeadlessMode.List) {
 				return await new HeadlessRunner(Store, null, Output).ListAsync(Parsed, Ct);
+			}
+			if (Parsed.Mode == EHeadlessMode.Delete) {
+				return await new HeadlessRunner(Store, null, Output).DeleteAsync(Parsed, Ct);
 			}
 
 			// 4.2: 跑一輪才需要引擎。

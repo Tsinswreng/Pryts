@@ -335,12 +335,28 @@ internal static partial class LlmOpenAiWire{
 			Chunk.OutTokens = OutTokens;
 			Any = true;
 		}
-		// DeepSeek 的快取命中數是它自己的擴展欄位; 不是每個供應商都有。
-		if(TryGetInt64(Usage, "prompt_cache_hit_tokens", out var CacheHit)){
+		// 快取命中數的欄位形狀各家不同; 認得就帶上, 認不得就留 null。
+		if(TryGetCacheHit(Usage, out var CacheHit)){
 			Chunk.CacheHitTokens = CacheHit;
 			Any = true;
 		}
 		return Any ? Chunk : null;
+	}
+
+	private static partial bool TryGetCacheHit(JsonElement Usage, out i64 Value){
+		Value = 0;
+		// 1: DeepSeek 直連: 頂層的 `prompt_cache_hit_tokens`。
+		if(TryGetInt64(Usage, "prompt_cache_hit_tokens", out Value)){
+			return true;
+		}
+		// 2: OpenAI 兼容網關: `prompt_tokens_details.cached_tokens`。
+		if(Usage.TryGetProperty("prompt_tokens_details", out var Details)
+			&& Details.ValueKind == JsonValueKind.Object
+			&& TryGetInt64(Details, "cached_tokens", out Value)
+		){
+			return true;
+		}
+		return false;
 	}
 
 	private static partial LlmCallErr MkErrFromPayload(JsonElement Err){

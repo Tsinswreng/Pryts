@@ -19,7 +19,7 @@ Android／Browser 走 {nameof(ISingleViewApplicationLifetime)}。
 public partial class App : Application{
 
 	[Doc("應用名稱：視窗標題用它，各入口層不再各寫一份。")]
-	public const str AppName = "Pryts.Core";
+	public const str AppName = "Pryts";
 
 	[Doc(@$"建立主視窗（只有走桌面生命週期的入口層會用到）。
 

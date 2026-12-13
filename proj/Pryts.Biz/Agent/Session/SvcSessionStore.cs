@@ -162,6 +162,7 @@ public class SvcSessionStore : ISessionStore {
 			Existing.Title = Meta.Title;
 			Existing.Model = Meta.Model;
 			Existing.ParentId = Meta.ParentId;
+			Existing.SystemPrompt = Meta.SystemPrompt;
 			// UpdatedAt 刻意不動：改標題不是「會話有活動」，
 			// 否則只是自動取了個標題就會把會話跳到列表最前面。
 
@@ -190,6 +191,52 @@ public class SvcSessionStore : ISessionStore {
 	#Prm[Ev][要追加的事件]
 	#Throw[ArgumentException][會話 id 不合法時; 那是呼叫方的錯]
 	""")]
+	public async Task Delete(str SessId, CT Ct) {
+		// 1: id 必須是合法 ULID。目錄名是拼接出來的，不先驗證就等於開放任意路徑刪除；
+		//    分隔符與 `..` 一律在這裡擋掉（合法的 ULID 字元集本來就不含它們）。
+		if (!IsUlid(SessId)) {
+			throw new ArgumentException(
+				Todo.I18n("會話 id 不是合法的 ULID，拒絕刪除。"), nameof(SessId)
+			);
+		}
+
+		// 2: 與追加互斥，避免刪到一半還有事件寫入。
+		await WriteLock.WaitAsync(Ct);
+		try {
+			var Dir = SessDir(SessId);
+			// 3: 不存在視為「已經刪掉」：重複刪除不該讓呼叫方失敗（冪等）。
+			//    要區分「存在與否」請先用 Get；CLI 就是這樣回退出碼 2 的。
+			if (!Directory.Exists(Dir)) {
+				return;
+			}
+			// 4: 整棵目錄一起刪：session.jsonl、meta.json、attachments/、spill/ 都只在這裡面。
+			Directory.Delete(Dir, recursive: true);
+		}
+		finally {
+			WriteLock.Release();
+		}
+	}
+
+	[Doc("""
+	會話 id 是否為合法 ULID。
+	*為何要自己驗*: 存儲用 id 拼目錄路徑；只要不是 ULID 就沒有合法的路徑語義，
+	與其逐字元黑名單，不如直接要求它落在 ULID 的字母表裡（26 位 Crockford base32，不含 I／L／O／U）。
+	""")]
+	static bool IsUlid(str Id) {
+		if (Id.Length != 26) {
+			return false;
+		}
+		foreach (var C in Id) {
+			var U = char.ToUpperInvariant(C);
+			var IsDigit = U >= '0' && U <= '9';
+			var IsLetter = U >= 'A' && U <= 'Z' && U is not ('I' or 'L' or 'O' or 'U');
+			if (!IsDigit && !IsLetter) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	public async Task Append(str SessId, SessEv Ev, CT Ct) {
 		await WriteLock.WaitAsync(Ct);
 		try {

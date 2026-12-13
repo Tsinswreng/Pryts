@@ -45,6 +45,12 @@ public static partial class AppTheme {
 	[Doc("強調色（主要按鈕、選中項）。")]
 	public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3B82F6"));
 
+	[Doc("會話清單選中項的底色；比面板亮一階，選中要一眼看出來。")]
+	public static readonly IBrush SelectedBg = new SolidColorBrush(Color.Parse("#243447"));
+
+	[Doc("會話清單 hover 的底色；比選中弱，但要有回饋。")]
+	public static readonly IBrush HoverBg = new SolidColorBrush(Color.Parse("#1A2028"));
+
 	[Doc("標題字號。")]
 	public const f64 FontTitle = 20;
 
@@ -62,6 +68,24 @@ public static partial class AppTheme {
 
 	[Doc("一般控件的最小高度。")]
 	public const f64 ControlHeight = 32;
+
+	[Doc("左側會話清單的寬度。")]
+	public const f64 SidebarWidth = 300;
+
+	[Doc("會話清單單列的固定高度。")]
+	public const f64 SessionRowHeight = 56;
+
+	[Doc("頂欄模型下拉的最小寬度；要放得下完整模型名。")]
+	public const f64 ModelComboMinWidth = 260;
+
+	[Doc("狀態列與工具列的統一向內距。")]
+	public static readonly Thickness BarPadding = new(16, 0);
+
+	[Doc("會話清單單列的外距；與固定列高一起決定行距。")]
+	public static readonly Thickness SessionRowMargin = new(8, 4);
+
+	[Doc("狀態列豎分隔線的外距。")]
+	public static readonly Thickness StatusDividerMargin = new(8, 10);
 
 	[Doc("是否已套用過；全域樣式只能加一次，重複加會讓同一條 Setter 生效多次。")]
 	static bool _Applied;
@@ -83,4 +107,10 @@ public static partial class AppTheme {
 
 	[Doc("建立「清單項」的全域樣式（去圓角、撐滿寬度）。")]
 	private static partial Style BuildListItemStyle();
+
+	[Doc("建立清單選中項的樣式；顏色集中在主題，不在各視圖重複。")]
+	private static partial Style BuildListItemSelectedStyle();
+
+	[Doc("建立清單 hover 項的樣式；顏色集中在主題，不在各視圖重複。")]
+	private static partial Style BuildListItemHoverStyle();
 }

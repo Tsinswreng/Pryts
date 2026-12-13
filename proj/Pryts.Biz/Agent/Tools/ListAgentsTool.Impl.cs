@@ -55,7 +55,7 @@ public partial class ListAgentsTool {
 	}
 
 	[Doc("按事件日誌推導子會話狀態；讀不到時回 unknown。")]
-	static async Task<str> DeriveStatus(ISessionStore Store, str SessId, CT Ct) {
+	internal static async Task<str> DeriveStatus(ISessionStore Store, str SessId, CT Ct) {
 		var Status = "idle";
 		try {
 			await foreach (var Ev in Store.Read(SessId, Ct)) {

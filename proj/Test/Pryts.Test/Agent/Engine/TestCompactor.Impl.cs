@@ -12,6 +12,7 @@ public partial class TestAgentEngine {
 		this.AddTestCase(nameof(Compact_BelowThreshold_DoesNothing), Compact_BelowThreshold_DoesNothing!);
 		this.AddTestCase(nameof(Compact_AboveThreshold_ReplacesHistory), Compact_AboveThreshold_ReplacesHistory!);
 		this.AddTestCase(nameof(Compact_EmptySummary_Skipped), Compact_EmptySummary_Skipped!);
+		this.AddTestCase(nameof(Compact_UsesConfiguredPrompt), Compact_UsesConfiguredPrompt!);
 	}
 
 	public partial async Task<nil> Compact_BelowThreshold_DoesNothing(obj? O) {
@@ -89,6 +90,35 @@ public partial class TestAgentEngine {
 		T(!Evs.Any(x => x.Type == ESessEvType.Compact), "空摘要不該追加 Compact 事件");
 		var Hist = await Env.PromptBuilder.BuildHistory(Meta.Id, CT.None);
 		T(Hist.Count == 2, "歷史應保持原樣（一問一答）");
+		return NIL;
+	}
+}
+
+
+public partial class TestAgentEngine {
+	public partial async Task<nil> Compact_UsesConfiguredPrompt(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv();
+		Env.Cfg._Cur.CompactPrompt = "自訂摘要提示：只保留檔案與待辦。";
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("做了很多事情"), CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.AssistantMsg("好的。", null, "m"), CT.None);
+
+		// 1: 摘要器回一段正文，讓 ForceCompact 真的走到追加事件。
+		Env.Llm.Scripts.Enqueue([
+			EngineTestKit.ChunkText("摘要：做了很多事情。"),
+			EngineTestKit.ChunkDone("stop"),
+		]);
+		T(await Env.Compactor.ForceCompact(Meta.Id, CT.None), "ForceCompact 應成功");
+
+		// 2: 送進模型的系統提示就是配置的那一段。
+		T(Env.Llm.Reqs.Count == 1, $"應有一次摘要請求，實際 {Env.Llm.Reqs.Count}");
+		var SysMsg = Env.Llm.Reqs[0].Msgs[0];
+		T(SysMsg.Role == EMsgRole.System, "第一條應是系統提示");
+		T(
+			SysMsg.Text == "自訂摘要提示：只保留檔案與待辦。",
+			$"應使用配置的提示詞，實際 '{SysMsg.Text}'"
+		);
 		return NIL;
 	}
 }

@@ -31,6 +31,12 @@ public partial class TestLlmOpenAi{
 	[Doc("供應商沒給 finish_reason 時, 串流結束仍要補一條 Done。")]
 	public partial Task<nil> Done_WithoutFinishReason(obj? O);
 
+	[Doc("DeepSeek 直連的快取命中欄位(`prompt_cache_hit_tokens`)要認得。")]
+	public partial Task<nil> Usage_CacheHit_DeepSeekStyle(obj? O);
+
+	[Doc("OpenAI 兼容網關的巢狀快取欄位(`prompt_tokens_details.cached_tokens`)要認得。")]
+	public partial Task<nil> Usage_CacheHit_OpenAiStyleDetails(obj? O);
+
 	[Doc("造一條只有一條用戶消息的請求; 模型名留空, 走配置的預設值。")]
 	private static partial LlmReq MkUserReq(str Text);
 }

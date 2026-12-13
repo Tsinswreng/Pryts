@@ -15,6 +15,9 @@ public partial class TestAgentEngine {
 		this.AddTestCase(nameof(Store_List_OrderedByUpdatedAtDesc), Store_List_OrderedByUpdatedAtDesc!);
 		this.AddTestCase(nameof(Store_Attachments_RoundTrip), Store_Attachments_RoundTrip!);
 		this.AddTestCase(nameof(Store_Read_StopsAtTornTail), Store_Read_StopsAtTornTail!);
+		this.AddTestCase(nameof(Store_Delete_RemovesEverything), Store_Delete_RemovesEverything!);
+		this.AddTestCase(nameof(Store_Delete_RejectsNonUlid), Store_Delete_RejectsNonUlid!);
+		this.AddTestCase(nameof(Store_Delete_MissingIsNoop), Store_Delete_MissingIsNoop!);
 	}
 
 	public partial async Task<nil> Store_CreateThenRead_RoundTrip(obj? O) {
@@ -140,6 +143,76 @@ public partial class TestAgentEngine {
 		var Evs = await EngineTestKit.ReadAll(Env.Store, Meta.Id);
 		T(Evs.Count == 2, $"殘行應被跳過，前面的事件仍應讀出；實際 {Evs.Count} 條：{EngineTestKit.TypeSeq(Evs)}");
 		T(EngineTestKit.TypeSeq(Evs) == "SessMeta,UserMsg", "殘行之前的事件應完整");
+		return NIL;
+	}
+}
+
+
+public partial class TestAgentEngine {
+	public partial async Task<nil> Store_Delete_RemovesEverything(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv();
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Append(Meta.Id, SessEvMk.UserMsg("會被刪掉"), CT.None);
+
+		// 1: 造出附件與溢出目錄，確認刪除是整棵樹。
+		var Refs = await Env.Store.AppendAttachments(
+			Meta.Id, [new ImgIn { MediaType = "image/png", Base64 = "aGVsbG8=" }], CT.None
+		);
+		var Dir = Env.Store.SessDir(Meta.Id);
+		var Att = Path.Combine(Dir, Refs[0].RelPath.Replace('/', Path.DirectorySeparatorChar));
+		T(File.Exists(Att), "附件應先落盤");
+		var Spill = Path.Combine(Dir, "spill");
+		Directory.CreateDirectory(Spill);
+		File.WriteAllText(Path.Combine(Spill, "big.txt"), "溢出內容");
+
+		// 2: 刪除後 List／Get 立刻看不到，目錄與檔案都不在。
+		await Env.Store.Delete(Meta.Id, CT.None);
+		T(await Env.Store.Get(Meta.Id, CT.None) is null, "刪除後 Get 應回 null");
+		T((await Env.Store.List(CT.None)).Count == 0, "刪除後 List 應看不到該會話");
+		T(!Directory.Exists(Dir), "會話目錄應整個消失");
+		T(!File.Exists(Att), "附件應被刪");
+		T(!File.Exists(Path.Combine(Spill, "big.txt")), "溢出檔應被刪");
+		return NIL;
+	}
+
+	public partial async Task<nil> Store_Delete_RejectsNonUlid(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv();
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+
+		// 1: 各種不是 ULID 的輸入都要被拒，包含路徑穿越。
+		foreach (var Bad in new[] { "s1", "../" + Meta.Id, Meta.Id + "/../../x", "01ARZ3NDEKTSV4RRFFQ69G5FAU" }) {
+			var Threw = false;
+			try {
+				await Env.Store.Delete(Bad, CT.None);
+			}
+			catch (ArgumentException) {
+				Threw = true;
+			}
+			T(Threw, $"應拒絕非 ULID 的 id：'{Bad}'");
+		}
+
+		// 2: 被拒的刪除不能動到既有會話。
+		T(await Env.Store.Get(Meta.Id, CT.None) is not null, "既有會話不該被誤刪");
+		return NIL;
+	}
+
+	public partial async Task<nil> Store_Delete_MissingIsNoop(obj? O) {
+		var T = Assert.IsTrue;
+		using var Env = EngineTestKit.MkEnv();
+		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
+		await Env.Store.Delete(Meta.Id, CT.None);
+
+		// 已經刪掉再刪一次：不拋，視為已經達成目標。
+		var Threw = false;
+		try {
+			await Env.Store.Delete(Meta.Id, CT.None);
+		}
+		catch (Exception) {
+			Threw = true;
+		}
+		T(!Threw, "重複刪除應該是空操作");
 		return NIL;
 	}
 }

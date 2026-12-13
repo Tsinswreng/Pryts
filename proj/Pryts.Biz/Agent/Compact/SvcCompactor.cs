@@ -131,10 +131,15 @@ public class SvcCompactor : ICompactor {
 		var MaxChars = Math.Max(4096, Cfg.Cur.CompactThreshold * 4);
 		var Transcript = SessEvProjector.RenderForSummary(Msgs, MaxChars);
 
+		// 摘要提示詞可由配置覆寫；空串表示用引擎內建的那一份。
+		// 這是「換摘要風格／語言」的入口，不動摘要的輸入與追加事件的流程。
+		var SysPrompt = str.IsNullOrWhiteSpace(Cfg.Cur.CompactPrompt)
+			? SummarySystemPrompt
+			: Cfg.Cur.CompactPrompt;
 		var Req = new LlmReq {
 			Model = Cfg.Cur.Model,
 			Msgs = [
-				new LlmMsg { Role = EMsgRole.System, Text = SummarySystemPrompt },
+				new LlmMsg { Role = EMsgRole.System, Text = SysPrompt },
 				new LlmMsg { Role = EMsgRole.User, Text = Transcript },
 			],
 			// 摘要不調工具：它只是把已有內容重寫成更短的文字。

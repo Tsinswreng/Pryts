@@ -1,6 +1,7 @@
 namespace Pryts.Ui.Views.SessionList;
 
 using System.Collections.ObjectModel;
+using Pryts.Core.Agent;
 using Pryts.Core.Infra;
 using Pryts.Core.Session;
 using Pryts.Ui.Infra;
@@ -44,6 +45,49 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("清單需要重新載入時的回呼；由主窗體接到 `VmMain.Reload`。")]
 	public Action? ReloadRequested {get;set;}
 
+	[Doc("刪除當前會話後的通知；主窗體用它切到下一個會話。")]
+	public Action<str>? SessionDeleted {get;set;}
+
+	[Doc("會話存儲；刪除時使用。由主窗體注入，單獨預覽時為 null。")]
+	public ISessionStore? Store {get;set;}
+
+	[Doc("等待二次確認的會話；null 表示沒有確認面板。")]
+	public SessMeta? PendingDelete {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(IsConfirmingDelete));
+				OnPropertyChanged(nameof(DeleteConfirmText));
+			}
+		}
+	}
+
+	[Doc("是否正在顯示二次確認面板。")]
+	public bool IsConfirmingDelete => PendingDelete is not null;
+
+	[Doc("是否有會話可顯示；空清單時顯示空狀態。")]
+	public bool HasSessions => Sessions.Count > 0;
+
+	[Doc("清單是否為空；供空狀態綁定。")]
+	public bool IsEmpty => !HasSessions;
+
+	[Doc("二次確認的說明文字。")]
+	public str DeleteConfirmText => PendingDelete is null
+		? ""
+		: Todo.I18n($"刪除會話「{TitleOf(PendingDelete)}」？此操作無法復原。");
+
+	[Doc("請求刪除一個會話；只打開確認面板，真正刪除要再確認。")]
+	public partial void RequestDelete(SessMeta Meta);
+
+	[Doc("取消刪除；收起確認面板。")]
+	public partial void CancelDelete();
+
+	[Doc("確認刪除的同步入口；供按鈕綁定。")]
+	public partial void ConfirmDelete();
+
+	[Doc("確認刪除的異步實現；成功後刷新清單或在刪除當前會話時通知主窗體。")]
+	public partial Task<nil> ConfirmDeleteAsync(CT Ct);
+
 	[Doc("清單上方的說明文字，例如「共 N 個會話」。")]
 	public str StatusText {
 		get;
@@ -66,4 +110,7 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	""")]
 	public partial void SelectById(str SessId);
+
+	[Doc("會話的顯示名；沒有標題時用 id。")]
+	private static partial str TitleOf(SessMeta Meta);
 }
