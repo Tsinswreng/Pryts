@@ -63,9 +63,6 @@ public static partial class AppTheme {
 	[Doc("輔助文字字號。")]
 	public const f64 FontSmall = 12;
 
-	[Doc("最左圖標欄寬度。")]
-	public const f64 RailWidth = 48;
-
 	[Doc("側邊欄寬度。")]
 	public const f64 SidebarWidthPx = 300;
 
@@ -77,9 +74,6 @@ public static partial class AppTheme {
 
 	[Doc("狀態列高度。")]
 	public const f64 StatusHeight = 28;
-
-	[Doc("圖標欄底色。")]
-	public static readonly IBrush RailBg = new SolidColorBrush(Color.Parse("#0B0D10"));
 
 	[Doc("側邊欄底色。")]
 	public static readonly IBrush SidebarBg = new SolidColorBrush(Color.Parse("#14171C"));

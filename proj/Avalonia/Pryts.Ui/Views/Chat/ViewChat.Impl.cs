@@ -371,9 +371,56 @@ public partial class ViewChat {
 		Note.Text(Item, x => x.ImageNote);
 		Note.IsVisible(Item, x => x.HasImages);
 
-		Stack.Children.Add(Text);
-		Stack.Children.Add(Note);
-		Stack.Children.Add(MkMsgFooter(Item.Text, false, Item));
+		var Display = new StackPanel { Spacing = 4 };
+		Display.IsVisible(Item, x => x.ShowDisplay);
+		Display.Children.Add(Text);
+		Display.Children.Add(Note);
+		Display.Children.Add(MkMsgFooter(Item.Text, false, Item));
+
+		// 就地編輯：原文字帶入，游標在末端；儲存才截斷重送，取消恢復原樣。
+		var Editor = new TextBox {
+			TextWrapping = TextWrapping.Wrap,
+			AcceptsReturn = true,
+			MinHeight = 40,
+			Background = AppTheme.InputBg,
+			Foreground = AppTheme.TextPrimary,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Padding = new Thickness(6),
+		};
+		Editor.Text(Item, x => x.EditText, BindingMode.TwoWay);
+		Editor.IsVisible(Item, x => x.IsEditing);
+		Editor.AttachedToVisualTree += (_, _) => Editor.Focus();
+
+		var Save = new Button {
+			Content = Todo.I18n("儲存"),
+			Background = AppTheme.Accent,
+			Foreground = AppTheme.TextPrimary,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Height = 26,
+			Padding = new Thickness(10, 0),
+		};
+		Save.OnClick(_ => _Vm?.CommitEdit(Item));
+		var Cancel = new Button {
+			Content = Todo.I18n("取消"),
+			Background = AppTheme.CapsuleBg,
+			Foreground = AppTheme.TextPrimary,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Height = 26,
+			Padding = new Thickness(10, 0),
+			Margin = new Thickness(6, 0, 0, 0),
+		};
+		Cancel.OnClick(_ => _Vm?.CancelEdit(Item));
+		var EditBar = new StackPanel { Orientation = Orientation.Horizontal };
+		EditBar.Children.Add(Save);
+		EditBar.Children.Add(Cancel);
+		EditBar.IsVisible(Item, x => x.IsEditing);
+
+		Stack.Children.Add(Display);
+		Stack.Children.Add(Editor);
+		Stack.Children.Add(EditBar);
 		return new Border {
 			Background = ChatStyles.BubbleUserBg,
 			CornerRadius = ChatStyles.ZeroRadius,
@@ -782,10 +829,12 @@ public partial class ViewChat {
 			Spacing = 4,
 			Margin = new Thickness(0, 2, 0, 0),
 		};
+		// 編輯模式中整條操作列收起，避免誤按。
+		Bar.IsVisible(Item, x => x.ShowDisplay);
 		Bar.Children.Add(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
 		// 助手沒有「編輯」：它走截斷重發，語義不同；只有用戶訊息能編輯。
 		if (!IsAssistant) {
-			Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.EditTurn(Item.TurnStartId, Text)));
+			Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.BeginEdit((VmChatUserItem)Item)));
 		}
 		Bar.Children.Add(MkFootBtn(Todo.I18n("刪除"), () => _Vm?.DeleteTurnOf(Item.TurnStartId)));
 		if (IsAssistant) {

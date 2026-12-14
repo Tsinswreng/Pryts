@@ -246,19 +246,20 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	""")]
 	public partial void NotifyEditLoaded();
 
-	[Doc("""
-	編輯重發: 把會話截斷到該訊息之前, 再把文字放回輸入框。
-
-	#Prm[EvId][該用戶訊息的事件 id。]
-	#Prm[Text][原文字。]
-	""")]
 	[Doc("把事件時間戳轉成 HH:mm。")]
 	private static partial str MkTime(i64 UnixMs);
 
-	public partial void EditTurn(str EvId, str Text);
+	[Doc("進入某一條用戶訊息的就地編輯模式；同時只能編輯一條。")]
+	public partial void BeginEdit(VmChatUserItem Item);
+
+	[Doc("取消就地編輯，恢復原本顯示。")]
+	public partial void CancelEdit(VmChatUserItem Item);
+
+	[Doc("儲存編輯：截斷該輪並用新文字重新送出。")]
+	public partial void CommitEdit(VmChatUserItem Item);
 
 	[Doc("編輯重發的異步本體；實現在 .Impl.cs。")]
-	private partial Task<nil> EditTurnAsync(str EvId, str Text, CT Ct);
+	private partial Task<nil> CommitEditAsync(str TurnStartId, str Text, CT Ct);
 
 	[Doc("""
 	刪除一整輪; 用該輪 `TurnStart` 的事件 id 定位。

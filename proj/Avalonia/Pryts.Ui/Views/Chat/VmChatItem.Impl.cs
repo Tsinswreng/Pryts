@@ -11,6 +11,15 @@ public partial class VmChatUserItem {
 		Kind = EChatItemKind.User;
 	}
 
+	public partial void BeginEdit() {
+		EditText = Text;
+		IsEditing = true;
+	}
+
+	public partial void CancelEdit() {
+		IsEditing = false;
+	}
+
 	public partial bool HasImages {
 		get {
 			return ImageCount > 0;

@@ -177,30 +177,44 @@ public partial class VmChat {
 		StatusText = Todo.I18n("停止中…");
 	}
 
-	public partial void EditTurn(str EvId, str Text) {
-		Fire(EditTurnAsync(EvId, Text, default));
+	public partial void BeginEdit(VmChatUserItem Item) {
+		// 同時只能編輯一條：先把其他條退出編輯模式。
+		foreach (var Other in Items.OfType<VmChatUserItem>()) {
+			if (!ReferenceEquals(Other, Item)) {
+				Other.CancelEdit();
+			}
+		}
+		Item.BeginEdit();
 	}
 
-	public partial void DeleteTurnOf(str TurnStartId) {
-		Fire(DeleteTurnAsync(TurnStartId, default));
+	public partial void CancelEdit(VmChatUserItem Item) {
+		Item.CancelEdit();
 	}
 
-	[Doc("截斷到該訊息之前, 再把它放回輸入框。")]
-	private partial async Task<nil> EditTurnAsync(str EvId, str Text, CT Ct) {
+	public partial void CommitEdit(VmChatUserItem Item) {
+		var Text = (Item.EditText ?? "").Trim();
+		if (str.IsNullOrWhiteSpace(Text)) {
+			ReportErr(Todo.I18n("編輯後的訊息不能是空的。"));
+			return;
+		}
+		Item.CancelEdit();
+		Fire(CommitEditAsync(Item.TurnStartId, Text, default));
+	}
+
+	[Doc("截斷整輪後用新文字重送；截斷成功才送出。")]
+	private partial async Task<nil> CommitEditAsync(str TurnStartId, str Text, CT Ct) {
 		if (Agent is null || str.IsNullOrEmpty(SessionId)) {
 			ReportErr(Todo.I18n("引擎尚未就緒，無法編輯重發。"));
 			return NIL;
 		}
-		if (str.IsNullOrEmpty(EvId)) {
-			ReportErr(Todo.I18n("這條訊息沒有事件 id，無法截斷。"));
+		if (str.IsNullOrEmpty(TurnStartId)) {
+			ReportErr(Todo.I18n("這條訊息不屬於任何一輪，無法編輯。"));
 			return NIL;
 		}
 		try {
-			// 以整輪為邊界截斷（含 TurnStart），不會留下孤兒 TurnStart。
-			await Agent.RewindTurn(SessionId, EvId, Ct);
+			await Agent.RewindTurn(SessionId, TurnStartId, Ct);
 			OpenSession(SessionId);
-			InputText = Text;
-			StatusText = Todo.I18n("已截斷到這條訊息，修改後送出即為新的一輪。");
+			await SendAsync(Text, Ct);
 		} catch (OperationCanceledException) {
 			throw;
 		} catch (Exception Ex) {
@@ -852,5 +866,12 @@ public partial class VmChat {
 		} catch (ArgumentOutOfRangeException) {
 			return "";
 		}
+	}
+}
+
+
+public partial class VmChat {
+	public partial void DeleteTurnOf(str TurnStartId) {
+		Fire(DeleteTurnAsync(TurnStartId, default));
 	}
 }

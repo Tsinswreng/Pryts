@@ -12,8 +12,8 @@ using Tsinswreng.CsCore;
 [Doc("""
 主窗體：頂欄、左側會話清單、右側對話區、底部狀態列。
 
-*版面*：根容器是縱向的 `StackGrid`，三列分別是頂欄（Auto）、內容（*）、狀態列（Auto）。
-內容區是兩維的 `Grid`：左邊固定寬度放會話清單，右邊放對話區。
+*版面*：根容器是兩欄的 `Grid`：左邊放會話清單，右邊放主區；
+側邊欄可收合，收合後寬度為 0，主區自動填滿剩餘空間。
 
 *為何頂欄用 `Grid` 而不是 `StackGrid`*：`StackGrid` 的每一列都是 Auto，
 中間需要一條 `*` 把左右兩組按鈕推開；`Grid` 才能表達這件事。
@@ -30,11 +30,14 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("唯一的無參構造器。")]
 	public partial ViewMain();
 
-	[Doc("根容器：圖標欄／側邊欄／主區。")]
+	[Doc("根容器：側邊欄／主區兩欄。")]
 	public Grid Root = new();
 
 	[Doc("側邊欄那一欄；「折疊」按鈕會把寬度在 0 與 300 之間切換。")]
 	public ColumnDefinition? _SidebarCol;
+
+	[Doc("收合後在標題列最左出現的「展開側欄」按鈕。")]
+	public Button? _BtnExpandSidebar;
 
 	[Doc("左側會話清單子視圖。")]
 	public ViewSessionList? _ViewSessions;
@@ -57,11 +60,11 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("底部狀態列文字。")]
 	public TextBlock? _TxtStatus;
 
-	[Doc("建立最左圖標欄。")]
-	public partial Control MkRail(VmMain Vm);
-
 	[Doc("建立側邊欄：logo、新建會話、導航、會話清單。")]
 	public partial Control MkSidebar(VmMain Vm);
+
+	[Doc("設定側邊欄收合狀態；同時更新欄寬與展開按鈕。")]
+	private partial void SetSidebarCollapsed(bool Collapsed);
 
 	[Doc("建立主區：標題列、頁籤、對話區、狀態列。")]
 	public partial Control MkMainColumn(VmMain Vm);

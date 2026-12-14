@@ -17,6 +17,9 @@ using Tsinswreng.Avln.Grid;
 
 // 實現文件：只放 ViewMain 的函數實現，聲明見 ViewMain.cs。
 public partial class ViewMain {
+	[Doc("側邊欄是否收合；實例欄位讓同一視圖重畫時保持狀態。")]
+	bool _SidebarCollapsed;
+
 	public partial ViewMain() {
 		// Vm 由業務層的 Di 門面解析；容器尚未建立或未註冊時退回 Mk()。
 		// 不能讓「預覽單一視圖」這種場合因為 Di 未初始化就崩掉。
@@ -36,17 +39,16 @@ public partial class ViewMain {
 		AppTheme.EnsureApplied();
 
 		Root.Background = AppTheme.WindowBg;
-		Root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(AppTheme.RailWidth)));
-		_SidebarCol = new ColumnDefinition(new GridLength(AppTheme.SidebarWidthPx));
+		Root.ColumnDefinitions.Clear();
+		_SidebarCol = new ColumnDefinition(new GridLength(_SidebarCollapsed ? 0 : AppTheme.SidebarWidthPx));
 		Root.ColumnDefinitions.Add(_SidebarCol);
 		Root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
-		Root.Children.Add(MkRail(Vm));
+		Root.Children.Clear();
 		Root.Children.Add(MkSidebar(Vm));
 		Root.Children.Add(MkMainColumn(Vm));
 		Grid.SetColumn(Root.Children[0], 0);
 		Grid.SetColumn(Root.Children[1], 1);
-		Grid.SetColumn(Root.Children[2], 2);
 		return Root;
 	}
 
@@ -282,52 +284,6 @@ public partial class ViewMain {
 	[Doc("狀態列的低頻刷新計時器。")]
 	DispatcherTimer? _StatsTimer;
 
-	public partial Control MkRail(VmMain Vm) {
-		var Rail = new Grid {
-			Background = AppTheme.RailBg,
-		};
-		Rail.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto");
-
-		Control IconBtn(str Glyph, str Tip, Action Act, bool Active = false) {
-			var Btn = new Button {
-				Content = new TextBlock {
-					Text = Glyph,
-					FontSize = AppTheme.FontLarge,
-					Foreground = Active ? AppTheme.TextPrimary : AppTheme.TextMuted,
-					HorizontalAlignment = HAlign.Center,
-					VerticalAlignment = VAlign.Center,
-				},
-				Background = Active ? AppTheme.CapsuleBg : Brushes.Transparent,
-				BorderThickness = new Thickness(0),
-				CornerRadius = new CornerRadius(0),
-				Height = 44,
-				HorizontalAlignment = HAlign.Stretch,
-				HorizontalContentAlignment = HAlign.Center,
-				Padding = new Thickness(0),
-			};
-			ToolTip.SetTip(Btn, Tip);
-			Btn.OnClick(_ => Act());
-			return Btn;
-		}
-
-		var Chat = IconBtn("☰", Todo.I18n("對話"), () => Vm.SelectTab("對話"), Active: true);
-		var Tasks = IconBtn("▤", Todo.I18n("任務"), () => Vm.StatusText = Todo.I18n("任務：尚未實作"));
-		var Plugins = IconBtn("◇", Todo.I18n("插件"), () => Vm.StatusText = Todo.I18n("插件：尚未實作"));
-		var Settings = IconBtn("⚙", Todo.I18n("設定"), OpenSettings);
-
-		var Add = IconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSession());
-		Grid.SetRow(Chat, 0);
-		Grid.SetRow(Tasks, 1);
-		Grid.SetRow(Plugins, 2);
-		Grid.SetRow(Settings, 3);
-		Grid.SetRow(Add, 5);
-		Rail.Children.Add(Chat);
-		Rail.Children.Add(Tasks);
-		Rail.Children.Add(Plugins);
-		Rail.Children.Add(Settings);
-		Rail.Children.Add(Add);
-		return Rail;
-	}
 
 	public partial Control MkSidebar(VmMain Vm) {
 		var Side = new Grid {
@@ -352,13 +308,7 @@ public partial class ViewMain {
 			CornerRadius = new CornerRadius(0),
 			Padding = AppTheme.SidebarNavRowPadding,
 		};
-		Collapse.OnClick(_ => {
-			if (_SidebarCol is not null) {
-				_SidebarCol.Width = _SidebarCol.Width.Value > 0
-					? new GridLength(0)
-					: new GridLength(AppTheme.SidebarWidthPx);
-			}
-		});
+		Collapse.OnClick(_ => SetSidebarCollapsed(true));
 		Grid.SetColumn(Brand, 0);
 		Grid.SetColumn(Collapse, 1);
 		Logo.Children.Add(Brand);
@@ -440,6 +390,18 @@ public partial class ViewMain {
 		Side.Children.Add(_ViewSessions);
 		Side.Children.Add(MoreArea);
 		return Side;
+	}
+
+	private partial void SetSidebarCollapsed(bool Collapsed) {
+		_SidebarCollapsed = Collapsed;
+		if (_SidebarCol is not null) {
+			_SidebarCol.Width = new GridLength(
+				Collapsed ? 0 : AppTheme.SidebarWidthPx
+			);
+		}
+		if (_BtnExpandSidebar is not null) {
+			_BtnExpandSidebar.IsVisible = Collapsed;
+		}
 	}
 
 	public partial Control MkMainColumn(VmMain Vm) {
@@ -540,6 +502,26 @@ public partial class ViewMain {
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
+		var Left = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = 8,
+			VerticalAlignment = VAlign.Center,
+		};
+		_BtnExpandSidebar = new Button {
+			Content = new TextBlock {
+				Text = "▶",
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextMuted,
+			},
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Padding = new Thickness(6, 2),
+			VerticalAlignment = VAlign.Center,
+			IsVisible = _SidebarCollapsed,
+		};
+		_BtnExpandSidebar.OnClick(_ => SetSidebarCollapsed(false));
+		ToolTip.SetTip(_BtnExpandSidebar, Todo.I18n("展開側欄"));
 		var Title = new TextBlock {
 			FontSize = AppTheme.FontLarge,
 			Foreground = AppTheme.TextPrimary,
@@ -547,6 +529,8 @@ public partial class ViewMain {
 			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
 		Title.Text(Vm, x => x.TitleText);
+		Left.Children.Add(_BtnExpandSidebar);
+		Left.Children.Add(Title);
 
 		var Caps = new StackPanel {
 			Orientation = Orientation.Horizontal,
@@ -588,9 +572,9 @@ public partial class ViewMain {
 		Caps.Children.Add(MkCap(Perm));
 		Caps.Children.Add(JobCap);
 		Caps.Children.Add(QuotaCap);
-		Grid.SetColumn(Title, 0);
+		Grid.SetColumn(Left, 0);
 		Grid.SetColumn(Caps, 1);
-		Bar.Children.Add(Title);
+		Bar.Children.Add(Left);
 		Bar.Children.Add(Caps);
 		return Bar;
 	}

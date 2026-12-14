@@ -765,8 +765,17 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	}
 
 	[Doc("決定本次請求用的模型；會話級設定優先於全局默認，單輪覆蓋又在兩者之上。")]
+	[Doc("""
+	決定本次請求用的模型；會話級設定優先於全局默認，單輪覆蓋又在兩者之上。
+
+	*為何不能只用 `??`*: 舊會話的 `Model` 可能是空字串（早期版本沒有寫入），
+	空字串不是 null，`??` 不會落到配置默認值，於是明明配置了模型卻報「沒有可用的模型」。
+	故每一層都要先判空白再往下一層。
+	""")]
 	str ResolveModel(str? Override, SessMeta Meta) {
-		var Model = Override ?? Meta.Model ?? Cfg.Cur.Model;
+		var Model = str.IsNullOrWhiteSpace(Override)
+			? (str.IsNullOrWhiteSpace(Meta.Model) ? Cfg.Cur.Model : Meta.Model)
+			: Override;
 		if (str.IsNullOrWhiteSpace(Model)) {
 			throw new InvalidOperationException(Todo.I18n("沒有可用的模型：請在會話或配置裡指定。"));
 		}

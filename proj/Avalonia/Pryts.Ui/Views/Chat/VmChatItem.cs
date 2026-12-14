@@ -47,6 +47,9 @@ public abstract partial class VmChatItem : ObservableObject {
 	[Doc("所屬那一輪的 TurnStart 事件 id；刪除訊息要刪整輪。")]
 	public str TurnStartId { get; set; } = "";
 
+	[Doc("是否顯示正常內容（非編輯模式）；操作列靠它隱藏。")]
+	public virtual bool ShowDisplay => true;
+
 	[Doc("事件時刻的顯示文字（HH:mm）；串流補上時要通知底部操作列。")]
 	public str TimeText {
 		get;
@@ -85,6 +88,31 @@ public partial class VmChatUserItem : VmChatItem {
 			}
 		}
 	}
+
+	[Doc("是否處於就地編輯模式。")]
+	public bool IsEditing {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(ShowDisplay));
+			}
+		}
+	}
+
+	[Doc("編輯中的文字。")]
+	public str EditText {
+		get;
+		set { SetProperty(ref field, value); }
+	} = "";
+
+	[Doc("是否顯示正常內容；編輯中為 false。")]
+	public override bool ShowDisplay => !IsEditing;
+
+	[Doc("進入編輯模式，帶入原文字。")]
+	public partial void BeginEdit();
+
+	[Doc("取消編輯，恢復顯示。")]
+	public partial void CancelEdit();
 
 	[Doc("是否有圖片；供視圖控制圖片說明那一行的可見性。")]
 	public partial bool HasImages { get; }
