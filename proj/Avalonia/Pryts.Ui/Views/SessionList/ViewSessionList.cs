@@ -48,8 +48,20 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	[Doc("已展開的工作區目錄。")]
 	readonly HashSet<str> _ExpandedCwds = new(StringComparer.Ordinal);
 
+	[Doc("""
+	被收合的工作區目錄。
+
+	*為何與 `_ExpandedCwds` 分開*: 那個是「展開其餘 N 個會話」的狀態,
+	控制組內要不要全部列出; 這個是「整個工作區收起來」, 控制要不要顯示組內會話。
+	兩件事混在一起時, 箭頭指向收合但清單仍然照列, 使用者會以為按了沒反應。
+	""")]
+	readonly HashSet<str> _CollapsedCwds = new(StringComparer.Ordinal);
+
 	[Doc("上一次選中的工作區；用來只在選中變更時自動展開，不阻止使用者手動收起。")]
 	str _LastSelectedCwd = "";
+
+	[Doc("使用者明確刪除的空工作區；不顯示在工作區清單。")]
+	readonly HashSet<str> _HiddenCwds = new(StringComparer.Ordinal);
 
 	[Doc("重建工作區分組。")]
 	public partial void RebuildGroups();

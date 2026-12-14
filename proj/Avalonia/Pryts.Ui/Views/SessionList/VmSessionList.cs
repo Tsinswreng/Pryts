@@ -45,6 +45,12 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("清單需要重新載入時的回呼；由主窗體接到 `VmMain.Reload`。")]
 	public Action? ReloadRequested {get;set;}
 
+	[Doc("在某個工作區新建會話；參數是該組的 Cwd，不是全局 Cwd。")]
+	public Action<str>? NewSessionRequested {get;set;}
+
+	[Doc("在檔案總管顯示工作區目錄。")]
+	public Action<str>? RevealRequested {get;set;}
+
 	[Doc("刪除當前會話後的通知；主窗體用它切到下一個會話。")]
 	public Action<str>? SessionDeleted {get;set;}
 

@@ -244,6 +244,12 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("新建一個會話並選中它。")]
 	public partial void NewSession();
 
+	[Doc("在指定工作區新建會話；不改變全局 Cwd。")]
+	public partial void NewSessionAt(str Cwd);
+
+	[Doc("新建會話的異步本體；Cwd 為 null 時用配置或應用儲存區。")]
+	private partial Task<nil> NewSessionAtAsync(str? Cwd, CT Ct);
+
 	[Doc("切換權限模式並寫回配置。")]
 	public partial void TogglePerm();
 

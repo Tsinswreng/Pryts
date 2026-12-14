@@ -36,6 +36,12 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("側邊欄那一欄；「折疊」按鈕會把寬度在 0 與 300 之間切換。")]
 	public ColumnDefinition? _SidebarCol;
 
+	[Doc("側欄與主區之間的拖動分隔條那一欄。")]
+	public ColumnDefinition? _SplitterCol;
+
+	[Doc("垂直分隔條；折疊時隱藏。")]
+	public GridSplitter? _SidebarSplitter;
+
 	[Doc("收合後在標題列最左出現的「展開側欄」按鈕。")]
 	public Button? _BtnExpandSidebar;
 

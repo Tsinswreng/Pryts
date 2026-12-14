@@ -90,21 +90,10 @@ public partial class ViewSessionList {
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
 		};
-		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-		foreach (var Glyph in new[] { "⌕", "⇅", "＋" }) {
-			var B = new Button {
-				Content = new TextBlock { Text = Glyph, FontSize = 14, Foreground = AppTheme.TextMuted },
-				Background = Brushes.Transparent,
-				BorderThickness = new Thickness(0),
-				CornerRadius = new CornerRadius(0),
-				Width = 22,
-				Height = 22,
-				Padding = new Thickness(0),
-				HorizontalContentAlignment = HAlign.Center,
-			};
-			B.OnClick(_ => Vm.StatusText = Todo.I18n("尚未實作"));
-			Icons.Children.Add(B);
-		}
+		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = AppTheme.SidebarIconSpacing };
+		Icons.Children.Add(MkIconBtn("⌕", Todo.I18n("搜尋會話"), () => Vm.StatusText = Todo.I18n("搜尋會話：尚未實作")));
+		Icons.Children.Add(MkIconBtn("⇅", Todo.I18n("排序"), () => Vm.StatusText = Todo.I18n("排序：尚未實作")));
+		Icons.Children.Add(MkIconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSessionRequested?.Invoke(Vm.Selected?.Cwd ?? "")));
 		Grid.SetColumn(AreaTitle, 0);
 		Grid.SetColumn(Icons, 1);
 		AreaHead.Children.Add(AreaTitle);
@@ -131,6 +120,30 @@ public partial class ViewSessionList {
 		return Root;
 	}
 
+	static Button MkIconBtn(str Glyph, str Tip, Action Act) {
+		var Btn = new Button {
+			Content = new TextBlock {
+				Text = Glyph,
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				HorizontalAlignment = HAlign.Center,
+				VerticalAlignment = VAlign.Center,
+			},
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Width = AppTheme.IconButtonSize,
+			Height = AppTheme.IconButtonSize,
+			Padding = AppTheme.IconButtonPadding,
+			HorizontalContentAlignment = HAlign.Center,
+		};
+		Btn.PointerEntered += (_, _) => Btn.Background = AppTheme.IconHoverBg;
+		Btn.PointerExited += (_, _) => Btn.Background = Brushes.Transparent;
+		ToolTip.SetTip(Btn, Tip);
+		Btn.OnClick(_ => Act());
+		return Btn;
+	}
+
 	public partial void RebuildGroups() {
 		if (_GroupsHost is null || _ListSessions is not null) {
 			// 新版不再使用 ListBox；保留 _ListSessions 為 null 以表示已切換。
@@ -142,6 +155,7 @@ public partial class ViewSessionList {
 		var Vm = this.Vm;
 		var Groups = Vm.Sessions
 			.GroupBy(x => str.IsNullOrWhiteSpace(x.Cwd) ? "—" : x.Cwd)
+			.Where(g => !_HiddenCwds.Contains(g.Key))
 			.OrderByDescending(g => g.Max(x => x.UpdatedAt))
 			.ToList();
 		var SelectedCwd = Vm.Selected is { } Sel
@@ -157,30 +171,110 @@ public partial class ViewSessionList {
 			var All = G.OrderByDescending(x => x.UpdatedAt).ToList();
 			if (SelectionChanged && Cwd == SelectedCwd) {
 				_ExpandedCwds.Add(Cwd);
+				_CollapsedCwds.Remove(Cwd);
 			}
+			var Collapsed = _CollapsedCwds.Contains(Cwd);
 			var Expanded = _ExpandedCwds.Contains(Cwd);
-			var Shown = Expanded ? All : All.Take(8).ToList();
+			var Shown = Collapsed ? [] : (Expanded ? All : All.Take(8).ToList());
+
+			var HeadRow = new Grid {
+				Height = AppTheme.SidebarGroupHeadHeight,
+				Background = Brushes.Transparent,
+			};
+			HeadRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+			HeadRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+			HeadRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+			var HeadContent = new StackPanel {
+				Orientation = Orientation.Horizontal,
+				Spacing = AppTheme.SidebarGroupSpacing,
+				VerticalAlignment = VAlign.Center,
+			};
+			HeadContent.Children.Add(new TextBlock {
+				Text = Collapsed ? "▸" : "▾",
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+			});
+			HeadContent.Children.Add(new TextBlock {
+				Text = $"📁 {Name}",
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+				VerticalAlignment = VAlign.Center,
+			});
+			HeadContent.Children.Add(new TextBlock {
+				Text = All.Count.ToString(),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+			});
 
 			var Head = new Button {
-				Content = new TextBlock {
-					Text = $"📁 {Name}  {All.Count}  {(Expanded ? "▾" : "▸")}",
-					FontSize = AppTheme.FontSmall,
-					Foreground = AppTheme.TextMuted,
-				},
+				Content = HeadContent,
 				Background = Brushes.Transparent,
 				BorderThickness = new Thickness(0),
 				CornerRadius = new CornerRadius(0),
 				HorizontalAlignment = HAlign.Stretch,
 				HorizontalContentAlignment = HAlign.Left,
 				Padding = AppTheme.SidebarGroupHeadMargin,
+				Margin = new Thickness(0),
 			};
+			Grid.SetColumnSpan(Head, 3);
 			Head.OnClick(_ => {
-				if (!_ExpandedCwds.Remove(Cwd)) {
-					_ExpandedCwds.Add(Cwd);
+				// 點整行是「收起／展開整個工作區」, 不是「顯示更多會話」。
+				if (!_CollapsedCwds.Remove(Cwd)) {
+					_CollapsedCwds.Add(Cwd);
 				}
 				RebuildGroups();
 			});
-			_GroupsHost.Children.Add(Head);
+
+			var Plus = MkIconBtn("＋", Todo.I18n("在此工作區新建會話"), () => {
+				Vm.NewSessionRequested?.Invoke(Cwd is "—" ? "" : Cwd);
+			});
+			var MenuBtn = MkIconBtn("⋯", Todo.I18n("工作區選單"), () => { });
+			Plus.IsVisible = false;
+			MenuBtn.IsVisible = false;
+			Plus.Margin = AppTheme.SidebarGroupActionMargin;
+			MenuBtn.Margin = AppTheme.SidebarGroupActionMargin;
+			Grid.SetColumn(Plus, 1);
+			Grid.SetColumn(MenuBtn, 2);
+
+			var Flyout = new MenuFlyout();
+			var ItemNew = new MenuItem { Header = Todo.I18n("新建會話") };
+			ItemNew.Click += (_, _) => Vm.NewSessionRequested?.Invoke(Cwd is "—" ? "" : Cwd);
+			var ItemReveal = new MenuItem { Header = Todo.I18n("在資料夾顯示") };
+			ItemReveal.Click += (_, _) => Vm.RevealRequested?.Invoke(Cwd is "—" ? "" : Cwd);
+			var ItemDelete = new MenuItem {
+				Header = Todo.I18n("刪除工作區"),
+				IsEnabled = All.Count == 0,
+			};
+			ItemDelete.Click += (_, _) => {
+				if (All.Count == 0) {
+					_HiddenCwds.Add(Cwd);
+					RebuildGroups();
+				}
+			};
+			Flyout.Items.Add(ItemNew);
+			Flyout.Items.Add(ItemReveal);
+			Flyout.Items.Add(ItemDelete);
+			MenuBtn.OnClick(_ => Flyout.ShowAt(MenuBtn));
+
+			void ShowActions() {
+				HeadRow.Background = AppTheme.GroupHoverBg;
+				Plus.IsVisible = true;
+				MenuBtn.IsVisible = true;
+			}
+			HeadRow.PointerEntered += (_, _) => ShowActions();
+			Head.PointerEntered += (_, _) => ShowActions();
+			HeadRow.PointerExited += (_, _) => {
+				HeadRow.Background = Brushes.Transparent;
+				Plus.IsVisible = false;
+				MenuBtn.IsVisible = false;
+			};
+			HeadRow.Children.Add(Head);
+			HeadRow.Children.Add(Plus);
+			HeadRow.Children.Add(MenuBtn);
+			_GroupsHost.Children.Add(HeadRow);
 
 			foreach (var Meta in Shown) {
 				var Selected = Vm.Selected?.Id == Meta.Id;
@@ -233,7 +327,7 @@ public partial class ViewSessionList {
 				});
 				_GroupsHost.Children.Add(Btn);
 			}
-			if (All.Count > 8) {
+			if (!Collapsed && All.Count > 8) {
 				var More = new Button {
 					Content = new TextBlock {
 						Text = Expanded

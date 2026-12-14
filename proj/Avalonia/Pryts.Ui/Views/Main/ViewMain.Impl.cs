@@ -1,5 +1,6 @@
 namespace Pryts.Ui.Views.Main;
 
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -19,6 +20,9 @@ using Tsinswreng.Avln.Grid;
 public partial class ViewMain {
 	[Doc("側邊欄是否收合；實例欄位讓同一視圖重畫時保持狀態。")]
 	bool _SidebarCollapsed;
+
+	[Doc("側邊欄上次的寬度；折疊再展開時還原。")]
+	f64 _SidebarWidth = AppTheme.SidebarWidthPx;
 
 	public partial ViewMain() {
 		// Vm 由業務層的 Di 門面解析；容器尚未建立或未註冊時退回 Mk()。
@@ -40,15 +44,32 @@ public partial class ViewMain {
 
 		Root.Background = AppTheme.WindowBg;
 		Root.ColumnDefinitions.Clear();
-		_SidebarCol = new ColumnDefinition(new GridLength(_SidebarCollapsed ? 0 : AppTheme.SidebarWidthPx));
+		_SidebarCol = new ColumnDefinition(new GridLength(_SidebarCollapsed ? 0 : _SidebarWidth));
+		_SidebarCol.MinWidth = _SidebarCollapsed ? 0 : AppTheme.SidebarMinWidth;
+		_SidebarCol.MaxWidth = _SidebarCollapsed ? 0 : AppTheme.SidebarMaxWidth;
+		_SplitterCol = new ColumnDefinition(new GridLength(
+			_SidebarCollapsed ? 0 : AppTheme.SidebarSplitterWidth
+		));
 		Root.ColumnDefinitions.Add(_SidebarCol);
+		Root.ColumnDefinitions.Add(_SplitterCol);
 		Root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
+		_SidebarSplitter = new GridSplitter {
+			ResizeDirection = GridResizeDirection.Columns,
+			ResizeBehavior = GridResizeBehavior.PreviousAndNext,
+			Background = AppTheme.BorderColor,
+			Width = AppTheme.SidebarSplitterWidth,
+			HorizontalAlignment = HAlign.Stretch,
+			VerticalAlignment = VAlign.Stretch,
+			IsVisible = !_SidebarCollapsed,
+		};
 		Root.Children.Clear();
 		Root.Children.Add(MkSidebar(Vm));
+		Root.Children.Add(_SidebarSplitter);
 		Root.Children.Add(MkMainColumn(Vm));
 		Grid.SetColumn(Root.Children[0], 0);
 		Grid.SetColumn(Root.Children[1], 1);
+		Grid.SetColumn(Root.Children[2], 2);
 		return Root;
 	}
 
@@ -174,6 +195,8 @@ public partial class ViewMain {
 		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
 		_ViewSessions.Vm.Store = Vm.Store;
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
+		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
+		_ViewSessions.Vm.RevealRequested = RevealFolder;
 
 		// 對話區（重新生成／fork）切到新會話時，同步左側清單的選中項。
 		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
@@ -335,6 +358,8 @@ public partial class ViewMain {
 		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
 		_ViewSessions.Vm.Store = Vm.Store;
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
+		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
+		_ViewSessions.Vm.RevealRequested = RevealFolder;
 
 		// 4: 底部「更多」。次要入口不再佔用頂部導航列，展開時向上長。
 		var MoreMenu = new StackPanel { Spacing = 2, Margin = AppTheme.SidebarNavMargin };
@@ -392,12 +417,40 @@ public partial class ViewMain {
 		return Side;
 	}
 
+	[Doc("在檔案總管顯示指定目錄；失敗只寫狀態列。")]
+	private void RevealFolder(str Cwd) {
+		try {
+			Process.Start(new ProcessStartInfo {
+				FileName = "explorer.exe",
+				Arguments = $"\"{Cwd}\"",
+				UseShellExecute = true,
+			});
+		} catch (Exception Ex) {
+			Vm.StatusText = Todo.I18n($"無法開啟資料夾：{Ex.Message}");
+		}
+	}
+
 	private partial void SetSidebarCollapsed(bool Collapsed) {
+		if (Collapsed && _SidebarCol is not null && _SidebarCol.Width.Value > 0) {
+			_SidebarWidth = Math.Clamp(
+				_SidebarCol.Width.Value
+				,AppTheme.SidebarMinWidth
+				,AppTheme.SidebarMaxWidth
+			);
+		}
 		_SidebarCollapsed = Collapsed;
 		if (_SidebarCol is not null) {
-			_SidebarCol.Width = new GridLength(
-				Collapsed ? 0 : AppTheme.SidebarWidthPx
+			_SidebarCol.MinWidth = Collapsed ? 0 : AppTheme.SidebarMinWidth;
+			_SidebarCol.MaxWidth = Collapsed ? 0 : AppTheme.SidebarMaxWidth;
+			_SidebarCol.Width = new GridLength(Collapsed ? 0 : _SidebarWidth);
+		}
+		if (_SplitterCol is not null) {
+			_SplitterCol.Width = new GridLength(
+				Collapsed ? 0 : AppTheme.SidebarSplitterWidth
 			);
+		}
+		if (_SidebarSplitter is not null) {
+			_SidebarSplitter.IsVisible = !Collapsed;
 		}
 		if (_BtnExpandSidebar is not null) {
 			_BtnExpandSidebar.IsVisible = Collapsed;
@@ -504,7 +557,7 @@ public partial class ViewMain {
 
 		var Left = new StackPanel {
 			Orientation = Orientation.Horizontal,
-			Spacing = 8,
+			Spacing = AppTheme.HeaderLeftSpacing,
 			VerticalAlignment = VAlign.Center,
 		};
 		_BtnExpandSidebar = new Button {
@@ -516,7 +569,7 @@ public partial class ViewMain {
 			Background = Brushes.Transparent,
 			BorderThickness = new Thickness(0),
 			CornerRadius = new CornerRadius(0),
-			Padding = new Thickness(6, 2),
+			Padding = AppTheme.ExpandButtonPadding,
 			VerticalAlignment = VAlign.Center,
 			IsVisible = _SidebarCollapsed,
 		};
@@ -534,7 +587,8 @@ public partial class ViewMain {
 
 		var Caps = new StackPanel {
 			Orientation = Orientation.Horizontal,
-			Spacing = AppTheme.CapsuleSpacing,
+			Spacing = 0,
+			Height = AppTheme.HeaderCapsuleHeight,
 			VerticalAlignment = VAlign.Center,
 		};
 		Border MkCap(Control Child) {
@@ -542,6 +596,9 @@ public partial class ViewMain {
 				Background = AppTheme.CapsuleBg,
 				CornerRadius = new CornerRadius(0),
 				Padding = AppTheme.CapsulePadding,
+				Height = AppTheme.HeaderCapsuleHeight,
+				BorderBrush = AppTheme.BorderColor,
+				BorderThickness = new Thickness(0, 0, 1, 0),
 				Child = Child,
 			};
 		}
@@ -566,16 +623,26 @@ public partial class ViewMain {
 			BorderThickness = new Thickness(0),
 			CornerRadius = new CornerRadius(0),
 			Padding = AppTheme.CapsulePadding,
+			Height = AppTheme.HeaderCapsuleHeight,
+			MinHeight = AppTheme.HeaderCapsuleHeight,
+			Margin = new Thickness(0),
 		};
 		QuotaCap.OnClick(_ => OpenQuotaDialog());
 		ToolTip.SetTip(QuotaCap, Todo.I18n("子智能體配額"));
 		Caps.Children.Add(MkCap(Perm));
 		Caps.Children.Add(JobCap);
 		Caps.Children.Add(QuotaCap);
+		var CapsFrame = new Border {
+			BorderBrush = AppTheme.BorderColor,
+			BorderThickness = new Thickness(1),
+			CornerRadius = new CornerRadius(0),
+			Child = Caps,
+			VerticalAlignment = VAlign.Center,
+		};
 		Grid.SetColumn(Left, 0);
-		Grid.SetColumn(Caps, 1);
+		Grid.SetColumn(CapsFrame, 1);
 		Bar.Children.Add(Left);
-		Bar.Children.Add(Caps);
+		Bar.Children.Add(CapsFrame);
 		return Bar;
 	}
 

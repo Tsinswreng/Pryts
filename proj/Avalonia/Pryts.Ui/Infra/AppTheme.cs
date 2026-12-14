@@ -100,6 +100,51 @@ public static partial class AppTheme {
 	[Doc("左側會話清單的寬度。")]
 	public const f64 SidebarWidth = 300;
 
+	[Doc("側欄可拖動的最小寬度。")]
+	public const f64 SidebarMinWidth = 220;
+
+	[Doc("側欄可拖動的最大寬度。")]
+	public const f64 SidebarMaxWidth = 480;
+
+	[Doc("側欄與主區之間分隔條的寬度。")]
+	public const f64 SidebarSplitterWidth = 4;
+
+	[Doc("工作區組頭的高度。")]
+	public const f64 SidebarGroupHeadHeight = 34;
+
+	[Doc("工作區組頭內容的間距。")]
+	public const f64 SidebarGroupSpacing = 4;
+
+	[Doc("側欄圖標列的間距。")]
+	public const f64 SidebarIconSpacing = 2;
+
+	[Doc("標題列左側內容的間距。")]
+	public const f64 HeaderLeftSpacing = 8;
+
+	[Doc("展開側欄按鈕的內距。")]
+	public static readonly Thickness ExpandButtonPadding = new(6, 2);
+
+	[Doc("工作區組頭動作按鈕的尺寸。")]
+	public const f64 SidebarGroupActionSize = 22;
+
+	[Doc("工作區組頭動作按鈕的外距。")]
+	public static readonly Thickness SidebarGroupActionMargin = new(0, 0, 4, 0);
+
+	[Doc("圖標按鈕的尺寸。")]
+	public const f64 IconButtonSize = 22;
+
+	[Doc("圖標按鈕的內距。")]
+	public static readonly Thickness IconButtonPadding = new(0);
+
+	[Doc("圖標按鈕 hover 時的底色。")]
+	public static readonly IBrush IconHoverBg = new SolidColorBrush(Color.Parse("#2A3038"));
+
+	[Doc("工作區組頭 hover 時的底色。")]
+	public static readonly IBrush GroupHoverBg = new SolidColorBrush(Color.Parse("#20252C"));
+
+	[Doc("標題列分段膠囊的高度。")]
+	public const f64 HeaderCapsuleHeight = 26;
+
 	[Doc("會話清單單列的固定高度。")]
 	public const f64 SessionRowHeight = 56;
 

@@ -54,6 +54,10 @@ public partial class VmMain {
 		Fire(NewSessionAsync(default));
 	}
 
+	public partial void NewSessionAt(str Cwd) {
+		Fire(NewSessionAtAsync(Cwd, default));
+	}
+
 	public partial void TogglePerm() {
 		IsReadOnly = !IsReadOnly;
 		StatusText = PermText;
@@ -196,6 +200,10 @@ public partial class VmMain {
 	}
 
 	public partial async Task<nil> NewSessionAsync(CT Ct) {
+		return await NewSessionAtAsync(null, Ct);
+	}
+
+	private partial async Task<nil> NewSessionAtAsync(str? Cwd, CT Ct) {
 		if (Agent is null) {
 			StatusText = Todo.I18n("未就緒：會話服務尚未註冊");
 			return NIL;
@@ -203,7 +211,8 @@ public partial class VmMain {
 
 		try {
 			// 1: 用配置的工作目錄與當前選中的模型建立會話；時間與 id 由存儲層補。
-			var Meta = await Agent.CreateSess(ResolveCwd(), SelectedModel, Ct);
+			var TargetCwd = str.IsNullOrWhiteSpace(Cwd) ? ResolveCwd() : Cwd;
+			var Meta = await Agent.CreateSess(TargetCwd, SelectedModel, Ct);
 
 			// 2: 重讀清單。存儲可能補齊標題或時間戳，直接用回傳值拼清單會與磁碟上的不一致。
 			await Load(Ct);
