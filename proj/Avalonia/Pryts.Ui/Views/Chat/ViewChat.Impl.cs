@@ -217,8 +217,9 @@ public partial class ViewChat {
 		Box.Text(Vm, x => x.InputText, BindingMode.TwoWay);
 		Box.OnKeyDown(OnInputKeyDown);
 
+		// 六欄: ＋ ｜ 權限 ｜ *（用量靠右, 可壓縮）｜ 模型 ｜ 送出 ｜ 停止。
+		// 用量放 Star 欄並允許省略, 視窗變窄時先讓它縮, 而不是把後面的模型與送出擠出畫面。
 		var Bottom = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -257,6 +258,8 @@ public partial class ViewChat {
 			VerticalAlignment = VAlign.Center,
 			HorizontalAlignment = HAlign.Right,
 			Margin = new Thickness(8, 0),
+			TextTrimming = TextTrimming.CharacterEllipsis,
+			MaxWidth = 320,
 		};
 		Metrics.Text(Vm, x => x.MetricsText);
 
@@ -292,6 +295,7 @@ public partial class ViewChat {
 
 		var ModelCombo = new ComboBox {
 			MinWidth = 170,
+			MaxWidth = 260,
 			Height = 28,
 			Background = AppTheme.InputBg,
 			Foreground = AppTheme.TextPrimary,
@@ -322,6 +326,7 @@ public partial class ViewChat {
 			Margin = new Thickness(8, 0),
 		};
 		NoModel.IsVisible(Vm, x => !x.HasModels);
+		Grid.SetColumn(NoModel, 3);
 		ToolTip.SetTip(NoModel, Todo.I18n("在設定頁的 Models 填入模型清單（JSON 陣列，每項含 Id／Name）"));
 
 		Grid.SetColumn(Attach, 0);
