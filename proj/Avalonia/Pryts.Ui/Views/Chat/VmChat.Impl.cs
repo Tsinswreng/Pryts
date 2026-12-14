@@ -175,6 +175,63 @@ public partial class VmChat {
 		StatusText = Todo.I18n("停止中…");
 	}
 
+	public partial void EditTurn(str EvId, str Text) {
+		Fire(EditTurnAsync(EvId, Text, default));
+	}
+
+	public partial void DeleteTurnOf(str TurnStartId) {
+		Fire(DeleteTurnAsync(TurnStartId, default));
+	}
+
+	[Doc("截斷到該訊息之前, 再把它放回輸入框。")]
+	private partial async Task<nil> EditTurnAsync(str EvId, str Text, CT Ct) {
+		if (Agent is null || str.IsNullOrEmpty(SessionId)) {
+			ReportErr(Todo.I18n("引擎尚未就緒，無法編輯重發。"));
+			return NIL;
+		}
+		if (str.IsNullOrEmpty(EvId)) {
+			ReportErr(Todo.I18n("這條訊息沒有事件 id，無法截斷。"));
+			return NIL;
+		}
+		try {
+			await Agent.Rewind(SessionId, EvId, Ct);
+			OpenSession(SessionId);
+			InputText = Text;
+			StatusText = Todo.I18n("已截斷到這條訊息，修改後送出即為新的一輪。");
+		} catch (OperationCanceledException) {
+			throw;
+		} catch (Exception Ex) {
+			ReportErr(Ex.Message);
+		}
+		return NIL;
+	}
+
+	[Doc("刪掉一整輪, 然後重讀會話。")]
+	private partial async Task<nil> DeleteTurnAsync(str TurnStartId, CT Ct) {
+		if (Agent is null || str.IsNullOrEmpty(SessionId)) {
+			ReportErr(Todo.I18n("引擎尚未就緒，無法刪除。"));
+			return NIL;
+		}
+		if (str.IsNullOrEmpty(TurnStartId)) {
+			ReportErr(Todo.I18n("這條訊息不屬於任何一輪，無法刪除。"));
+			return NIL;
+		}
+		try {
+			await Agent.DeleteTurn(SessionId, TurnStartId, Ct);
+			OpenSession(SessionId);
+			StatusText = Todo.I18n("已刪除該輪。");
+		} catch (OperationCanceledException) {
+			throw;
+		} catch (Exception Ex) {
+			ReportErr(Ex.Message);
+		}
+		return NIL;
+	}
+
+	public partial void NotifyEditLoaded() {
+		StatusText = Todo.I18n("訊息已放回輸入框；修改後送出即為新的一輪（自動截斷待引擎支援）");
+	}
+
 	public partial void Regenerate() {
 		Fire(RegenerateAsync(default));
 	}
@@ -509,6 +566,9 @@ public partial class VmChat {
 		return NIL;
 	}
 
+	[Doc("當前這一輪的 TurnStart 事件 id；刪除整輪時用。")]
+	str _CurTurnStartId = "";
+
 	public partial void ApplyEv(SessEv Ev) {
 		// 1: 去重。跟隨（回放＋實時）與本輪接收端都可能送同一條事件。
 		if (!_Seen.Add(Ev.Id)) {
@@ -523,6 +583,7 @@ public partial class VmChat {
 
 		switch (Ev.Type) {
 			case ESessEvType.TurnStart:
+				_CurTurnStartId = Ev.Id;
 				StatusText = Todo.I18n("生成中…");
 				break;
 
@@ -531,12 +592,19 @@ public partial class VmChat {
 				AddItem(new VmChatUserItem {
 					Text = Ev.Text ?? "",
 					ImageCount = Ev.Attachments?.Count ?? 0,
+					EvId = Ev.Id,
+					TurnStartId = _CurTurnStartId,
+					TimeText = MkTime(Ev.Ts),
 				});
 				break;
 
 			case ESessEvType.AssistantMsg: {
 				// 串流已經建好氣泡時就用它；沒有（例如歷史回放）就新建一個。
-				var Bubble = _Streaming ?? new VmChatAssistantItem();
+				var Bubble = _Streaming ?? new VmChatAssistantItem {
+					EvId = Ev.Id,
+					TurnStartId = _CurTurnStartId,
+					TimeText = MkTime(Ev.Ts),
+				};
 				if (_Streaming is null) {
 					AddItem(Bubble);
 				}
@@ -746,6 +814,15 @@ public partial class VmChat {
 		}
 		catch (Exception) {
 			return null;
+		}
+	}
+
+	[Doc("把事件時間戳轉成 HH:mm；時區跟隨本機。")]
+	private static partial str MkTime(i64 UnixMs) {
+		try {
+			return DateTimeOffset.FromUnixTimeMilliseconds(UnixMs).ToLocalTime().ToString("HH:mm");
+		} catch (ArgumentOutOfRangeException) {
+			return "";
 		}
 	}
 }

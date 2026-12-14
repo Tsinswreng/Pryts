@@ -130,4 +130,22 @@ public partial class ViewChat : AppViewBase<Vm> {
 		[Doc("輸入區按鈕列。")]
 		public const str InputBar = nameof(InputBar);
 	}
+
+	[Doc("""
+	訊息底部的操作列（複製、編輯；助手另有重新生成）。
+	#Prm[Text][要複製或帶回輸入框的文字。]
+	#Prm[IsAssistant][是否為助手訊息。]
+	#Prm[Item][訊息項目。]
+	#Rtn[操作列的控件。]
+	""")]
+	public partial Control MkMsgFooter(str Text, bool IsAssistant, VmChatItem Item);
+
+	[Doc("操作列裡的一顆小按鈕。")]
+	public partial Button MkFootBtn(str Label, Action OnClick);
+
+	[Doc("把文字放進系統剪貼簿。")]
+	public partial void CopyText(str Text);
+
+	[Doc("把訊息文字帶回輸入框，供使用者修改後重送。")]
+	public partial void BeginEdit(str Text);
 }

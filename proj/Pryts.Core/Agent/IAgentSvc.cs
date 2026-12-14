@@ -98,6 +98,35 @@ public interface IAgentSvc{
 	[Doc("中止該會話正在進行的一輪。沒有進行中的輪時為空操作。")]
 	void Cancel(str SessId);
 
+	[Doc($$"""
+	把會話截斷到指定事件之前(該事件與之後全部移除), 用於「編輯重發」。
+
+	*語義*: 截斷後再讀, 只剩分界事件之前的內容; 分界事件本身也會消失。
+	*正在跑時*: 先取消並等這一輪真正收尾, 再改寫日誌; 否則收尾補寫的 TurnEnd 會落在截斷之後。
+	*原子性*: 由存儲層在同一個寫鎖內完成(暫存檔加換名), 不會出現半份日誌。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(BeforeEvId)}}][分界事件 id。]
+	#Throw[{{nameof(ArgumentException)}}][會話不存在, 或分界事件不屬於本會話時。]
+	""")]
+	Task Rewind(str SessId, str BeforeEvId, CT Ct) {
+		throw new NotSupportedException("This agent service does not support rewinding sessions.");
+	}
+
+	[Doc($$"""
+	刪掉一整輪: 從指定的 {{nameof(Pryts.Core.Session.ESessEvType.TurnStart)}} 到對應的
+	{{nameof(Pryts.Core.Session.ESessEvType.TurnEnd)}}, 含其中的工具事件。
+
+	*沒有 TurnEnd 時*: 視為這一輪未正常結束(例如崩潰), 刪到日誌結尾。
+	*正在跑時*: 先取消並等它收尾, 再改寫。
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(TurnStartEvId)}}][該輪 TurnStart 事件的 id。]
+	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件不存在, 或給的不是 TurnStart 時。]
+	""")]
+	Task DeleteTurn(str SessId, str TurnStartEvId, CT Ct) {
+		throw new NotSupportedException("This agent service does not support deleting turns.");
+	}
+
 	[Doc("跟隨會話事件; 用於界面訂閱已有會話。")]
 	IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct);
 }

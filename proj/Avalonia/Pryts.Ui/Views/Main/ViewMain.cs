@@ -90,6 +90,9 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("開啟設定視窗。")]
 	public partial void OpenSettings();
 
+	[Doc("開啟子智能體配額對話框。")]
+	public partial void OpenQuotaDialog();
+
 	[Doc("建立控件樹。")]
 	protected override partial obj Build(VmMain Vm);
 
@@ -101,4 +104,10 @@ public partial class ViewMain : AppViewBase<VmMain> {
 		[Doc("頂欄按鈕的類名。")]
 		public const str BarBtn = nameof(BarBtn);
 	}
+
+	[Doc("軌跡列表一行用的摘要。")]
+	private static partial str MkTrailSnippet(VmChatItem Item);
+
+	[Doc("軌跡右側詳情。")]
+	private static partial str MkTrailDetail(VmChatItem Item);
 }

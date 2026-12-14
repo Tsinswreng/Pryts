@@ -40,6 +40,15 @@ public enum EToolState {
 public abstract partial class VmChatItem : ObservableObject {
 	[Doc("項目種類；建立後不變。")]
 	public EChatItemKind Kind { get; set; }
+
+	[Doc("對應的會話事件 id；編輯重發要靠它截斷。")]
+	public str EvId { get; set; } = "";
+
+	[Doc("所屬那一輪的 TurnStart 事件 id；刪除訊息要刪整輪。")]
+	public str TurnStartId { get; set; } = "";
+
+	[Doc("事件時刻的顯示文字（HH:mm）；用於訊息底部。")]
+	public str TimeText { get; set; } = "";
 }
 
 [Doc("用戶訊息氣泡。")]

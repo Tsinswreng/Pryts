@@ -93,6 +93,7 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(PermText));
+				OnPropertyChanged(nameof(ModeText));
 				if (IsInited) {
 					WriteCfg(KeysAppCfg.PermMode, value ? PermReadOnly : PermFull);
 				}
@@ -100,10 +101,16 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 		}
 	}
 
-	[Doc("權限模式的顯示文字；供頂欄按鈕綁定。")]
+	[Doc("權限模式的顯示文字；供狀態列與舊頂欄綁定。")]
 	public str PermText => IsReadOnly
 		? Todo.I18n("權限：只讀")
 		: Todo.I18n("權限：完全");
+
+	[Doc("標題列膠囊用的短模式名：標準模式／只讀模式。")]
+	public str ModeText => IsReadOnly ? Todo.I18n("只讀模式") : Todo.I18n("標準模式");
+
+	[Doc("側欄「更多」按鈕的展開／收起文字。")]
+	public str MoreText => IsMoreOpen ? Todo.I18n("⋯  收起") : Todo.I18n("⋯  更多");
 
 	[Doc("主區標題列文字；沒有選中會話時給新對話。")]
 	public partial str TitleText { get; }
@@ -114,8 +121,60 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("後台任務計數膠囊。")]
 	public partial str JobText { get; }
 
-	[Doc("配額膠囊；額度由宿主提供，尚未接入時顯示佔位。")]
+	[Doc("配額膠囊；顯示本會話已建立的子智能體數與上限。")]
 	public partial str QuotaText { get; }
+
+	[Doc("狀態列左段：輪數、步數、輸出速度。")]
+	public partial str TurnStepsText { get; }
+
+	[Doc("狀態列中段：累計 token 與快取命中率。")]
+	public partial str UsageText { get; }
+
+	[Doc("狀態列右段的上下文佔用百分比文字。")]
+	public partial str ContextText { get; }
+
+	[Doc("上下文佔用百分比；供細進度條綁定。")]
+	public partial f64 ContextPercent { get; }
+
+	[Doc("本會話已建立的子智能體數（含已結束）。")]
+	public partial i32 QuotaUsed { get; }
+
+	[Doc("子智能體上限；0 表示不限。")]
+	public partial i32 QuotaLimit { get; }
+
+	[Doc("配額對話框的暫存上限；確定前不寫回配置。")]
+	public i32 QuotaLimitDraft {
+		get;
+		set { SetProperty(ref field, value); }
+	}
+
+	[Doc("側欄「更多」是否展開。")]
+	public bool IsMoreOpen {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(MoreText));
+			}
+		}
+	}
+
+	[Doc("切換側欄「更多」的展開狀態。")]
+	public partial void ToggleMore();
+
+	[Doc("重新從會話事件計算狀態列；供選中變更與定時刷新調用。")]
+	public partial void RefreshStats();
+
+	[Doc("把配額對話框的暫存值複製成當前上限，準備編輯。")]
+	public partial void BeginQuotaEdit();
+
+	[Doc("配額對話框的加一。")]
+	public partial void IncreaseQuotaDraft();
+
+	[Doc("配額對話框的減一；不會低於 0。")]
+	public partial void DecreaseQuotaDraft();
+
+	[Doc("確定配額：寫回 `SubagentMaxPerSess` 並保存。")]
+	public partial void ConfirmQuota();
 
 	[Doc("當前頁籤：對話或軌跡。")]
 	public str ActiveTab {
@@ -205,6 +264,12 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 
 	[Doc("清單重讀後，若有等待中的會話 id 就選中它；回傳是否套用了。")]
 	private partial bool TryApplyPendingSelection();
+
+	[Doc("重新計算狀態列與配額；同時間只跑一份。")]
+	private partial Task<nil> RefreshStatsAsync(CT Ct);
+
+	[Doc("把 token 數格式化成 K／M／B。")]
+	private static partial str FmtTokens(i64 N);
 
 	[Doc("錯誤出口：寫進狀態列，不讓例外逃出 UI 回調。")]
 	protected override partial void HandleErr(Exception Ex);

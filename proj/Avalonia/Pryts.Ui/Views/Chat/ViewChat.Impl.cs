@@ -38,7 +38,11 @@ public partial class ViewChat {
 		AppTheme.EnsureApplied();
 	}
 
+	[Doc("本視圖的 ViewModel；操作列要呼叫它的命令。由 Build 賦值。")]
+	VmChat? _Vm;
+
 	protected override partial obj Build(Vm Vm) {
+		_Vm = Vm;
 		Root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
 		Root.Background = AppTheme.WindowBg;
 		Root.Children(
@@ -254,15 +258,17 @@ public partial class ViewChat {
 		};
 		Metrics.Text(Vm, x => x.MetricsText);
 
+		// 送出是主動作: 方塊主色按鈕, 只放箭頭, 高度與左側按鈕對齊。
 		var Send = new Button {
-			Content = Todo.I18n("發送"),
+			Content = "↑",
 			Background = AppTheme.Accent,
 			Foreground = AppTheme.TextPrimary,
 			CornerRadius = ChatStyles.ZeroRadius,
 			BorderThickness = new Thickness(0),
+			Width = 32,
 			Height = 28,
-			MinWidth = 64,
-			Padding = new Thickness(12, 0),
+			Padding = new Thickness(0),
+			HorizontalContentAlignment = HAlign.Center,
 		};
 		_BtnSend = Send;
 		Send.OnClick(_ => Vm.Send());
@@ -367,6 +373,7 @@ public partial class ViewChat {
 
 		Stack.Children.Add(Text);
 		Stack.Children.Add(Note);
+		Stack.Children.Add(MkMsgFooter(Item.Text, false, Item));
 		return new Border {
 			Background = ChatStyles.BubbleUserBg,
 			CornerRadius = ChatStyles.ZeroRadius,
@@ -397,6 +404,7 @@ public partial class ViewChat {
 
 		Stack.Children.Add(Text);
 		Stack.Children.Add(Mark);
+		Stack.Children.Add(MkMsgFooter(Item.Text, true, Item));
 		// 助手正文不再套框: DSH 的行形態是「文字直接排在行裡」, 只有用戶訊息才有底色。
 		return new Border {
 			Background = Brushes.Transparent,
@@ -758,5 +766,68 @@ public partial class ViewChat {
 			".gif" => "image/gif",
 			_ => "image/png",
 		};
+	}
+
+	[Doc("""
+	訊息底部的操作列: 複製、編輯; 助手另有重新生成。
+
+	*為何放這裡而不是每種氣泡各寫一份*: 兩種氣泡的操作一樣, 只差重新生成;
+	抽成一個方法, 以後加「分支」之類的動作只改一處。
+	*為何按鈕常駐但低調*: hover 才出現需要額外的樣式與命中測試;
+	先用次要色小字, 視覺上不會搶正文。
+	""")]
+	public partial Control MkMsgFooter(str Text, bool IsAssistant, VmChatItem Item) {
+		var Bar = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = 4,
+			Margin = new Thickness(0, 2, 0, 0),
+		};
+		Bar.Children.Add(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
+		Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.EditTurn(Item.EvId, Text)));
+		Bar.Children.Add(MkFootBtn(Todo.I18n("刪除"), () => _Vm?.DeleteTurnOf(Item.TurnStartId)));
+		if (IsAssistant) {
+			Bar.Children.Add(MkFootBtn(Todo.I18n("重新生成"), () => _Vm?.Regenerate()));
+		}
+		// 右側時間: 與 DSH 一樣, 每條訊息都能看出是哪一刻。
+		var Time = new TextBlock {
+			Text = Item.TimeText,
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(8, 0, 0, 0),
+		};
+		Bar.Children.Add(Time);
+		return Bar;
+	}
+
+	public partial Button MkFootBtn(str Label, Action OnClick) {
+		var Btn = new Button {
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			Padding = new Thickness(6, 2, 6, 2),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			Content = Label,
+		};
+		Btn.OnClick(_ => OnClick());
+		return Btn;
+	}
+
+	public partial void CopyText(str Text) {
+		var Top = TopLevel.GetTopLevel(this);
+		if (Top?.Clipboard is null || str.IsNullOrEmpty(Text)) {
+			return;
+		}
+		_ = Top.Clipboard.SetTextAsync(Text);
+	}
+
+	public partial void BeginEdit(str Text) {
+		if (_InputBox is null) {
+			return;
+		}
+		_InputBox.Text = Text;
+		_InputBox.Focus();
+		// 截斷重發要引擎的 Rewind; 還沒有時只把文字放回輸入框, 不假裝已經截斷。
+		_Vm?.NotifyEditLoaded();
 	}
 }

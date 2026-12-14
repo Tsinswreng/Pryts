@@ -48,6 +48,9 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	[Doc("已展開的工作區目錄。")]
 	readonly HashSet<str> _ExpandedCwds = new(StringComparer.Ordinal);
 
+	[Doc("上一次選中的工作區；用來只在選中變更時自動展開，不阻止使用者手動收起。")]
+	str _LastSelectedCwd = "";
+
 	[Doc("重建工作區分組。")]
 	public partial void RebuildGroups();
 

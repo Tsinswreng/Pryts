@@ -2,6 +2,7 @@ namespace Pryts.Biz.Agent.Session;
 
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using Pryts.Core;
 using Pryts.Core.Infra;
 using Pryts.Core.Infra.Json;
@@ -260,7 +261,150 @@ public class SvcSessionStore : ISessionStore {
 		}
 	}
 
-	[Doc("活動時刻的刷新間隔下限(毫秒); 列表精確到秒已足夠, 再小就等於每條事件都重寫。")]
+	public async Task<bool> TruncateBefore(str SessId, str EvId, CT Ct) {
+		// 1: id 是路徑片段, 先擋掉非法值(與 Append 共用同一套 ULID 檢查)。
+		if (!IsUlid(SessId)) {
+			throw new ArgumentException(Todo.I18n("會話 id 不是合法的 ULID，拒絕改寫。"), nameof(SessId));
+		}
+		var Found = false;
+		// 2: 保留分界事件之前的每一行; 看到分界事件之後全部丟棄。
+		return await RewriteJournal(SessId, LineId => {
+			if (!Found) {
+				if (LineId == EvId) {
+					Found = true;
+					return true;
+				}
+				return false;
+			}
+			return true;
+		}, () => Found, Ct);
+	}
+
+	public async Task<bool> DeleteRange(str SessId, str FromEvId, str? ToEvId, CT Ct) {
+		if (!IsUlid(SessId)) {
+			throw new ArgumentException(Todo.I18n("會話 id 不是合法的 ULID，拒絕改寫。"), nameof(SessId));
+		}
+		var FoundFrom = false;
+		var Done = ToEvId is null;
+		// 1: 未到頭事件前全部保留; 到了就開始丟, 丟到尾事件(含)為止。
+		//    尾事件為 null 表示刪到結尾, 故 Done 一開始就是真。
+		return await RewriteJournal(SessId, LineId => {
+			if (!FoundFrom) {
+				if (LineId != FromEvId) {
+					return false;
+				}
+				FoundFrom = true;
+				// 頭尾是同一個事件時, 這一行既是頭也是尾。
+				if (ToEvId is not null && LineId == ToEvId) {
+					Done = true;
+				}
+				return true;
+			}
+			if (Done) {
+				return false;
+			}
+			if (ToEvId is not null && LineId == ToEvId) {
+				Done = true;
+			}
+			return true;
+		}, () => FoundFrom && Done, Ct);
+	}
+
+	[Doc($$"""
+	原子地重寫事件日誌: 逐行讀出、按丟棄規則寫進暫存檔, 再整檔替換。
+
+	*為何不把事件全讀進記憶體*: 長會話的日誌可能有數萬行; 逐行流式處理
+	讓記憶體用量與會話長度無關, 也保留了「事件 JSON 原樣不改寫」這一點。
+
+	#Prm[SessId][會話 id]
+	#Prm[Drop][回傳真表示丟棄這一行]
+	#Prm[Commit][串流結束後、替換前呼叫; 回傳假表示不提交(找不到目標事件)]
+	#Rtn[確實替換了為真]
+	""")]
+	async Task<bool> RewriteJournal(str SessId, Func<str, bool> Drop, Func<bool> Commit, CT Ct) {
+		await WriteLock.WaitAsync(Ct);
+		try {
+			var PathJournal = EvPath(SessId);
+			if (!File.Exists(PathJournal)) {
+				return false;
+			}
+			var PathTmp = PathJournal + ".tmp-" + SessEvMk.NewId();
+			try {
+				await using (var In = new FileStream(
+					PathJournal, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true
+				))
+				using (var Reader = new StreamReader(In, Encoding.UTF8))
+				await using (var OutFs = new FileStream(
+					PathTmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true
+				))
+				using (var Writer = new StreamWriter(OutFs, new UTF8Encoding(false))) {
+					while (true) {
+						var Line = await Reader.ReadLineAsync(Ct);
+						if (Line is null) {
+							break;
+						}
+						if (Line.Length == 0) {
+							continue;
+						}
+						if (Drop(ReadEvId(Line))) {
+							continue;
+						}
+						await Writer.WriteLineAsync(Line.AsMemory(), Ct);
+					}
+					await Writer.FlushAsync(Ct);
+				}
+
+				// 1: 沒有命中目標事件就不提交: 刪除/截斷是空操作, 日誌保持原樣。
+				if (!Commit()) {
+					File.Delete(PathTmp);
+					return false;
+				}
+				// 2: 同目錄內換名是原子操作; 讀者要嘛看到舊檔, 要嘛看到新檔。
+				File.Move(PathTmp, PathJournal, overwrite: true);
+			}
+			catch {
+				// 3: 任何失敗都清掉暫存檔, 不把半份日誌留在會話目錄裡。
+				try {
+					if (File.Exists(PathTmp)) {
+						File.Delete(PathTmp);
+					}
+				}
+				catch (IOException) {
+					// 清理失敗不掩蓋原本的錯誤。
+				}
+				throw;
+			}
+
+			// 4: 日誌變短了, 這確實是「會話有活動」, 列表應把它排到最近。
+			var Meta = await ReadMeta(SessId, Ct);
+			if (Meta is not null) {
+				Meta.UpdatedAt = (i64)UnixMs.Now();
+				await WriteMetaUnlocked(Meta, Ct);
+			}
+			return true;
+		}
+		finally {
+			WriteLock.Release();
+		}
+	}
+
+	[Doc("讀出一行事件 JSON 的 id; 行壞掉時拋, 不靜默跳過(那會讓改寫悄悄漏事件)。")]
+	static str ReadEvId(str Line) {
+		try {
+			using var Doc = JsonDocument.Parse(Line);
+			if (Doc.RootElement.ValueKind == JsonValueKind.Object
+				&& Doc.RootElement.TryGetProperty("Id", out var IdEl)
+				&& IdEl.ValueKind == JsonValueKind.String) {
+				return IdEl.GetString() ?? "";
+			}
+			throw new InvalidOperationException("Session event line has no string `Id`.");
+		}
+		catch (JsonException Ex) {
+			throw new InvalidOperationException($"Corrupt session event line: {Ex.Message}", Ex);
+		}
+	}
+
+		[Doc("活動時刻的刷新間隔下限(毫秒); 列表精確到秒已足夠, 再小就等於每條事件都重寫。")]
 	public const i64 MinUpdatedAtIntervalMs = 1_000;
 
 	[Doc($$"""

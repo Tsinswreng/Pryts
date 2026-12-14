@@ -5,6 +5,7 @@ using Pryts.Client.Infra.Cfg;
 using Pryts.Core.Agent;
 using Pryts.Core.Infra;
 using Pryts.Core.Session;
+using Pryts.Ui.Infra;
 
 // 實現文件：只放 VmMain 的函數實現，聲明見 VmMain.cs。
 public partial class VmMain {
@@ -309,9 +310,14 @@ public partial class VmMain {
 
 	public partial str SubagentText => Todo.I18n("子智能體 0");
 
-	public partial str JobText => Todo.I18n("後台任務 0");
+	public partial str JobText => Todo.I18n("▣ 0");
 
-	public partial str QuotaText => Todo.I18n("配額 —/—");
+	public partial str QuotaText {
+		get {
+			var Limit = QuotaLimit <= 0 ? "∞" : QuotaLimit.ToString();
+			return Todo.I18n($"配額 {QuotaUsed}/{Limit}");
+		}
+	}
 
 	public partial bool IsChatTab => ActiveTab == "對話";
 
@@ -319,5 +325,159 @@ public partial class VmMain {
 
 	public partial void SelectTab(str Name) {
 		ActiveTab = Name;
+	}
+}
+
+
+public partial class VmMain {
+	[Doc("狀態列刷新是否正在跑；避免定時器與選中變更重疊。")]
+	bool _StatsBusy;
+
+	str _TurnStepsText = Todo.I18n("0 輪 0 步 · 0 tok/s");
+	public partial str TurnStepsText => _TurnStepsText;
+
+	str _UsageText = Todo.I18n("0 tok · 緩存命中 0%");
+	public partial str UsageText => _UsageText;
+
+	str _ContextText = "0%";
+	public partial str ContextText => _ContextText;
+
+	f64 _ContextPercent;
+	public partial f64 ContextPercent => _ContextPercent;
+
+	i32 _QuotaUsed;
+	public partial i32 QuotaUsed => _QuotaUsed;
+
+	i32 _QuotaLimit;
+	public partial i32 QuotaLimit => _QuotaLimit;
+
+	public partial void ToggleMore() {
+		IsMoreOpen = !IsMoreOpen;
+	}
+
+	public partial void BeginQuotaEdit() {
+		QuotaLimitDraft = QuotaLimit;
+	}
+
+	public partial void IncreaseQuotaDraft() {
+		QuotaLimitDraft = Math.Min(999, QuotaLimitDraft + 1);
+	}
+
+	public partial void DecreaseQuotaDraft() {
+		QuotaLimitDraft = Math.Max(0, QuotaLimitDraft - 1);
+	}
+
+	public partial void ConfirmQuota() {
+		var Value = Math.Clamp(QuotaLimitDraft, 0, 999);
+		try {
+			if (AppCfg.Inst.Writable is null) {
+				StatusText = Todo.I18n("未就緒：配置沒有可寫源，配額未保存");
+				return;
+			}
+			AppCfg.Inst.SetNoSave(KeysAppCfg.SubagentMaxPerSess, Value);
+			AppCfg.Inst.Save();
+			_QuotaLimit = Value;
+			QuotaLimitDraft = Value;
+			OnPropertyChanged(nameof(QuotaText));
+			StatusText = Todo.I18n($"配額已更新：{Value}");
+			RefreshStats();
+		} catch (Exception Ex) {
+			StatusText = Todo.I18n($"配額保存失敗：{Ex.Message}");
+		}
+	}
+
+	public partial void RefreshStats() {
+		if (_StatsBusy) {
+			return;
+		}
+		if (Store is null || SelectedSession is null) {
+			_TurnStepsText = Todo.I18n("0 輪 0 步 · 0 tok/s");
+			_UsageText = Todo.I18n("0 tok · 緩存命中 0%");
+			_ContextText = "0%";
+			_ContextPercent = 0;
+			NotifyMetrics();
+			return;
+		}
+		_StatsBusy = true;
+		Fire(RefreshStatsAsync(default));
+	}
+
+	private partial async Task<nil> RefreshStatsAsync(CT Ct) {
+		try {
+			var Sess = SelectedSession;
+			if (Store is null || Sess is null) {
+				return NIL;
+			}
+			var TurnCount = 0;
+			var StepCount = 0;
+			var InTokens = 0L;
+			var OutTokens = 0L;
+			var CacheTokens = 0L;
+			var LastIn = 0L;
+			var FirstTs = 0L;
+			var LastTs = 0L;
+
+			await foreach (var Ev in Store.Read(Sess.Id, Ct)) {
+				if (FirstTs == 0) {
+					FirstTs = Ev.Ts;
+				}
+				LastTs = Ev.Ts;
+				switch (Ev.Type) {
+					case ESessEvType.TurnStart:
+						TurnCount++;
+						break;
+					case ESessEvType.AssistantMsg:
+						StepCount++;
+						break;
+					case ESessEvType.Usage:
+						InTokens += Ev.InTokens ?? 0;
+						OutTokens += Ev.OutTokens ?? 0;
+						CacheTokens += Ev.CacheHitTokens ?? 0;
+						LastIn = Ev.InTokens ?? LastIn;
+						break;
+				}
+			}
+
+			var Seconds = Math.Max(1.0, (LastTs - FirstTs) / 1000.0);
+			var Tps = OutTokens / Seconds;
+			_TurnStepsText = Todo.I18n($"{TurnCount} 輪 {StepCount} 步 · {Tps:0} tok/s");
+			var CacheRate = InTokens > 0 ? CacheTokens * 100.0 / InTokens : 0;
+			_UsageText = Todo.I18n($"{FmtTokens(InTokens + OutTokens)} tok · 緩存命中 {CacheRate:0}%");
+			var Pct = Math.Clamp(LastIn * 100.0 / AppTheme.ContextWindowTokens, 0, 100);
+			_ContextPercent = Pct;
+			_ContextText = $"{Pct:0}%";
+			NotifyMetrics();
+
+			_QuotaLimit = Math.Max(0, AppCfg.Inst.Get(KeysAppCfg.SubagentMaxPerSess));
+			var List = await Store.List(Ct);
+			_QuotaUsed = List.Count(M => string.Equals(M.ParentId, Sess.Id, StringComparison.Ordinal));
+			OnPropertyChanged(nameof(QuotaText));
+		} catch (OperationCanceledException) {
+		} catch (Exception Ex) {
+			AppLog.Warn($"Session stats refresh failed: {Ex.Message}");
+		} finally {
+			_StatsBusy = false;
+		}
+		return NIL;
+	}
+
+	void NotifyMetrics() {
+		OnPropertyChanged(nameof(TurnStepsText));
+		OnPropertyChanged(nameof(UsageText));
+		OnPropertyChanged(nameof(ContextText));
+		OnPropertyChanged(nameof(ContextPercent));
+	}
+
+	private static partial str FmtTokens(i64 N) {
+		if (N >= 1_000_000_000) {
+			return $"{N / 1_000_000_000.0:0.#}B";
+		}
+		if (N >= 1_000_000) {
+			return $"{N / 1_000_000.0:0.#}M";
+		}
+		if (N >= 1_000) {
+			return $"{N / 1_000.0:0.#}K";
+		}
+		return N.ToString();
 	}
 }

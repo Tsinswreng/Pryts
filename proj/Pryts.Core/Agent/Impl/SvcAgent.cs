@@ -116,8 +116,25 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	[Doc("同一會話已有進行中的一輪時給的訊息。")]
 	public static str MsgTurnBusy => Todo.I18n("此會話已有一輪正在進行，請先取消或等它結束。");
 
+	[Doc("改寫日誌時事件 id 為空給的訊息。")]
+	public static str MsgEmptyEvId => Todo.I18n("事件 id 不能為空。");
+
+	[Doc("改寫日誌時找不到指定事件給的訊息。")]
+	public static str MsgEventNotFound => Todo.I18n("找不到指定的事件。");
+
+	[Doc("DeleteTurn 收到的事件不是 TurnStart 時給的訊息。")]
+	public static str MsgNotTurnStart => Todo.I18n("指定的事件不是一輪的開始。");
+
 	[Doc("正在跑的輪次：會話 id → 該輪的取消源。用併發字典是為了讓重入判斷是原子的。")]
 	readonly ConcurrentDictionary<str, CancellationTokenSource> _Running = new();
+
+	[Doc($$"""
+	每個會話「當前這一輪已完成收尾」的信號; 沒有在跑的輪時沒有條目。
+
+	*為何需要它*: {{nameof(Rewind)}}／{{nameof(DeleteTurn)}} 必須先確認引擎真的收完尾
+	(補寫完 TurnEnd), 否則改寫日誌之後收尾還會寫進來。取消只是請求, 完成信號才是「已停止」。
+	""")]
+	readonly ConcurrentDictionary<str, TaskCompletionSource> _TurnDone = new();
 
 	[Doc($$"""
 	服務生命週期的取消源：{{nameof(Dispose)}} 時觸發。
@@ -264,6 +281,9 @@ public class SvcAgent : IAgentSvc, IDisposable {
 			Cts.Dispose();
 			throw new InvalidOperationException(MsgTurnBusy);
 		}
+		// 完成信號與佔位同時建立: 等它的人才不會看到「佔位了但沒有信號」的縫隙。
+		var Done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_TurnDone[SessId] = Done;
 
 		var CTurn = Cts.Token;
 		var MaxSteps = Cfg.Cur.MaxSteps;
@@ -431,6 +451,10 @@ public class SvcAgent : IAgentSvc, IDisposable {
 			// 9: TurnEnd 一定落盤（用 CT.None）；沒有它，恢復時就看不出這一輪是結束了還是崩了。
 			await TryAppend(Store, Hub, SessId, SessEvMk.TurnEnd(StopReason), Sink);
 			_Running.TryRemove(SessId, out _);
+			// TurnEnd 已落盤之後才發完成信號: 等信號的人看到的就是「日誌已經收完」。
+			if (_TurnDone.TryRemove(SessId, out var DoneCtx)) {
+				DoneCtx.TrySetResult();
+			}
 			Cts.Dispose();
 		}
 
@@ -456,6 +480,113 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	}
 
 	[Doc($$"""
+	把會話截斷到指定事件之前(該事件與之後全部移除)。
+
+	*流程*: 校驗 → 若有在跑的輪先取消並等它收尾 → 存儲層原子截斷。
+	*為何先等收尾*: 這一輪的 finally 會用 CT.None 補寫 TurnEnd;
+	若先截斷再收尾, 那條 TurnEnd 會落在新的日誌結尾, 截斷就不完整了。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(BeforeEvId)}}][分界事件 id; 它本身也會被移除。]
+	#Throw[{{nameof(ArgumentException)}}][會話不存在、id 為空或事件找不到時。]
+	""")]
+	public async Task Rewind(str SessId, str BeforeEvId, CT Ct) {
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			throw new ArgumentException(MsgEmptySessId, nameof(SessId));
+		}
+		if (str.IsNullOrWhiteSpace(BeforeEvId)) {
+			throw new ArgumentException(MsgEmptyEvId, nameof(BeforeEvId));
+		}
+		if (await Store.Get(SessId, Ct) is null) {
+			throw new ArgumentException(MsgSessNotFound, nameof(SessId));
+		}
+		await CancelAndWaitIdle(SessId, Ct);
+		var Ok = await Store.TruncateBefore(SessId, BeforeEvId, Ct);
+		if (!Ok) {
+			throw new ArgumentException(MsgEventNotFound, nameof(BeforeEvId));
+		}
+		// 系統提示的去重鍵是相對於舊日誌的; 歷史變了, 下一次要重新記一條。
+		_LastSysPromptKey.TryRemove(SessId, out _);
+	}
+
+	[Doc($$"""
+	刪掉一整輪: 從指定 TurnStart 到對應 TurnEnd, 含其中的工具事件。
+
+	*沒有 TurnEnd 時*: 視為這一輪沒有正常結束(例如崩潰), 刪到日誌結尾。
+	*為何先等收尾*: 同 {{nameof(Rewind)}}——收尾補寫的 TurnEnd 可能落在刪除之後。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(TurnStartEvId)}}][該輪 TurnStart 的 id。]
+	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件找不到, 或不是 TurnStart 時。]
+	""")]
+	public async Task DeleteTurn(str SessId, str TurnStartEvId, CT Ct) {
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			throw new ArgumentException(MsgEmptySessId, nameof(SessId));
+		}
+		if (str.IsNullOrWhiteSpace(TurnStartEvId)) {
+			throw new ArgumentException(MsgEmptyEvId, nameof(TurnStartEvId));
+		}
+		if (await Store.Get(SessId, Ct) is null) {
+			throw new ArgumentException(MsgSessNotFound, nameof(SessId));
+		}
+		await CancelAndWaitIdle(SessId, Ct);
+
+		// 1: 先定位這一輪的界線。流式讀, 不把整份日誌留在記憶體。
+		var FoundStart = false;
+		str? EndId = null;
+		await foreach (var Ev in Store.Read(SessId, Ct)) {
+			if (!FoundStart) {
+				if (Ev.Id != TurnStartEvId) {
+					continue;
+				}
+				// 2: 找到 id 還不夠: 它必須真的是某一輪的開始, 否則呼叫方理解錯了。
+				if (Ev.Type != ESessEvType.TurnStart) {
+					throw new ArgumentException(MsgNotTurnStart, nameof(TurnStartEvId));
+				}
+				FoundStart = true;
+				continue;
+			}
+			if (Ev.Type == ESessEvType.TurnEnd) {
+				EndId = Ev.Id;
+				break;
+			}
+		}
+		if (!FoundStart) {
+			throw new ArgumentException(MsgEventNotFound, nameof(TurnStartEvId));
+		}
+
+		// 3: 尾事件為 null 表示這一輪沒有 TurnEnd, 刪到結尾。
+		var Ok = await Store.DeleteRange(SessId, TurnStartEvId, EndId, Ct);
+		if (!Ok) {
+			throw new ArgumentException(MsgEventNotFound, nameof(TurnStartEvId));
+		}
+		_LastSysPromptKey.TryRemove(SessId, out _);
+	}
+
+	[Doc($$"""
+	取消該會話在跑的輪, 並等它真正收完尾。
+
+	*為何要循環*: 等待期間可能有人又開了一輪; 只要還有在跑的就繼續等。
+	*沒有在跑的輪*: 直接返回, 不製造等待。
+	""")]
+	async Task CancelAndWaitIdle(str SessId, CT Ct) {
+		while (true) {
+			if (!_TurnDone.TryGetValue(SessId, out var Done)) {
+				return;
+			}
+			if (_Running.TryGetValue(SessId, out var Cts)) {
+				try {
+					Cts.Cancel();
+				}
+				catch (ObjectDisposedException) {
+					// 這一輪剛好收尾完並釋放了令牌源; 繼續等完成信號即可。
+				}
+			}
+			await Done.Task.WaitAsync(Ct);
+		}
+	}
+
+		[Doc($$"""
 	跟隨一個會話：先回放既有事件，再接上實時事件。
 
 	*為何先用 Seen 再清空*: 訂閱必須早於回放，否則「回放與訂閱之間」追加的事件會漏掉；

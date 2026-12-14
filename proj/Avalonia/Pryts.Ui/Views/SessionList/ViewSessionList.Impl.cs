@@ -25,7 +25,7 @@ public partial class ViewSessionList {
 	protected override partial obj Build(VmSessionList Vm) {
 		// 1: 說明列。左邊是標題、右邊是數量；用 Grid 讓右邊靠右且不撐開。
 		var Header = new Grid {
-			Margin = new Thickness(12, 10, 12, 6),
+			Margin = AppTheme.SidebarHeaderMargin,
 		};
 		Header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -144,19 +144,26 @@ public partial class ViewSessionList {
 			.GroupBy(x => str.IsNullOrWhiteSpace(x.Cwd) ? "—" : x.Cwd)
 			.OrderByDescending(g => g.Max(x => x.UpdatedAt))
 			.ToList();
+		var SelectedCwd = Vm.Selected is { } Sel
+			? (str.IsNullOrWhiteSpace(Sel.Cwd) ? "—" : Sel.Cwd)
+			: "";
+		var SelectionChanged = !str.Equals(_LastSelectedCwd, SelectedCwd, StringComparison.Ordinal);
 		foreach (var G in Groups) {
 			var Cwd = G.Key;
 			var Name = Cwd.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault() ?? Cwd;
 			if (Name.Length > 18) {
 				Name = Name[..18] + "…";
 			}
-			var Expanded = _ExpandedCwds.Contains(Cwd);
 			var All = G.OrderByDescending(x => x.UpdatedAt).ToList();
+			if (SelectionChanged && Cwd == SelectedCwd) {
+				_ExpandedCwds.Add(Cwd);
+			}
+			var Expanded = _ExpandedCwds.Contains(Cwd);
 			var Shown = Expanded ? All : All.Take(8).ToList();
 
 			var Head = new Button {
 				Content = new TextBlock {
-					Text = $"📁 {Name}  {(Expanded ? "▾" : "▸")}",
+					Text = $"📁 {Name}  {All.Count}  {(Expanded ? "▾" : "▸")}",
 					FontSize = AppTheme.FontSmall,
 					Foreground = AppTheme.TextMuted,
 				},
@@ -165,7 +172,7 @@ public partial class ViewSessionList {
 				CornerRadius = new CornerRadius(0),
 				HorizontalAlignment = HAlign.Stretch,
 				HorizontalContentAlignment = HAlign.Left,
-				Padding = new Thickness(12, 4),
+				Padding = AppTheme.SidebarGroupHeadMargin,
 			};
 			Head.OnClick(_ => {
 				if (!_ExpandedCwds.Remove(Cwd)) {
@@ -178,7 +185,7 @@ public partial class ViewSessionList {
 			foreach (var Meta in Shown) {
 				var Selected = Vm.Selected?.Id == Meta.Id;
 				var Title = str.IsNullOrWhiteSpace(Meta.Title) ? Meta.Id : Meta.Title;
-				var Row = new Grid { Height = 44 };
+				var Row = new Grid { Height = AppTheme.SidebarSessionRowHeight };
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -188,7 +195,7 @@ public partial class ViewSessionList {
 					Foreground = AppTheme.TextPrimary,
 					TextTrimming = TextTrimming.CharacterEllipsis,
 					VerticalAlignment = VAlign.Center,
-					Margin = new Thickness(24, 0, 6, 0),
+					Margin = AppTheme.SidebarSessionTitleMargin,
 				};
 				var Ago = new TextBlock {
 					Text = Relative(Meta.UpdatedAt),
@@ -206,7 +213,7 @@ public partial class ViewSessionList {
 						Background = Brushes.Transparent,
 						BorderThickness = new Thickness(0),
 						CornerRadius = new CornerRadius(0),
-						Padding = new Thickness(8, 2),
+						Padding = AppTheme.SidebarDeletePadding,
 					};
 					Del.OnClick(_ => Vm.RequestDelete(Meta));
 					Grid.SetColumn(Del, 2);
@@ -240,7 +247,7 @@ public partial class ViewSessionList {
 					CornerRadius = new CornerRadius(0),
 					HorizontalAlignment = HAlign.Stretch,
 					HorizontalContentAlignment = HAlign.Left,
-					Padding = new Thickness(24, 4),
+					Padding = AppTheme.SidebarGroupMoreMargin,
 				};
 				More.OnClick(_ => {
 					if (!_ExpandedCwds.Remove(Cwd)) {
@@ -251,6 +258,7 @@ public partial class ViewSessionList {
 				_GroupsHost.Children.Add(More);
 			}
 		}
+		_LastSelectedCwd = SelectedCwd;
 	}
 
 	static str Relative(i64 Ms) {

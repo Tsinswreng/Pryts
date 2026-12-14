@@ -112,8 +112,95 @@ public static partial class AppTheme {
 	[Doc("頂欄模型下拉的最小寬度；要放得下完整模型名。")]
 	public const f64 ModelComboMinWidth = 260;
 
+	[Doc("模型上下文窗口的估算值；狀態列的上下文佔用百分比用它作分母。")]
+	public const i64 ContextWindowTokens = 200_000;
+
 	[Doc("狀態列與工具列的統一向內距。")]
 	public static readonly Thickness BarPadding = new(16, 0);
+
+	[Doc("主區標題列的左右內距。")]
+	public static readonly Thickness HeaderMargin = new(16, 0, 16, 0);
+
+	[Doc("頁籤列的左內距；右側留空讓指示條自然結束。")]
+	public static readonly Thickness TabsMargin = new(16, 0, 0, 0);
+
+	[Doc("底部狀態列的外距。")]
+	public static readonly Thickness StatusBarMargin = new(16, 0, 16, 0);
+
+	[Doc("狀態列左段的右內距。")]
+	public static readonly Thickness StatusLeftMargin = new(0, 0, 12, 0);
+
+	[Doc("狀態列右段的左內距。")]
+	public static readonly Thickness StatusRightMargin = new(12, 0, 0, 0);
+
+	[Doc("側欄 logo 列的外距。")]
+	public static readonly Thickness SidebarLogoMargin = new(16, 12, 8, 8);
+
+	[Doc("側欄新建按鈕的外距。")]
+	public static readonly Thickness SidebarNewMargin = new(12, 4, 12, 10);
+
+	[Doc("側欄導航列的外距。")]
+	public static readonly Thickness SidebarNavMargin = new(8, 0, 8, 10);
+
+	[Doc("工作區組頭的外距。")]
+	public static readonly Thickness SidebarGroupHeadMargin = new(12, 4);
+
+	[Doc("工作區「展開其餘」的外距；比組頭多縮一級。")]
+	public static readonly Thickness SidebarGroupMoreMargin = new(24, 4);
+
+	[Doc("標題列膠囊的內距。")]
+	public static readonly Thickness CapsulePadding = new(8, 3);
+
+	[Doc("標題列膠囊之間的間距。")]
+	public const f64 CapsuleSpacing = 8;
+
+	[Doc("狀態列上下文進度條的寬度。")]
+	public const f64 ContextBarWidth = 64;
+
+	[Doc("狀態列上下文進度條的高度。")]
+	public const f64 ContextBarHeight = 4;
+
+	[Doc("會話清單標題列的外距。")]
+	public static readonly Thickness SidebarHeaderMargin = new(12, 10, 12, 6);
+
+	[Doc("側欄新建按鈕的高度。")]
+	public const f64 SidebarNewHeight = 34;
+
+	[Doc("側欄新建按鈕的內距。")]
+	public static readonly Thickness SidebarNewPadding = new(12, 0);
+
+	[Doc("側欄導航列單列高度。")]
+	public const f64 SidebarNavRowHeight = 30;
+
+	[Doc("側欄導航列單列內距。")]
+	public static readonly Thickness SidebarNavRowPadding = new(8, 0);
+
+	[Doc("側欄「更多」按鈕高度。")]
+	public const f64 SidebarMoreHeight = 32;
+
+	[Doc("側欄「更多」按鈕內距。")]
+	public static readonly Thickness SidebarMorePadding = new(16, 0);
+
+	[Doc("工作區會話列高度。")]
+	public const f64 SidebarSessionRowHeight = 44;
+
+	[Doc("工作區會話標題的左內距。")]
+	public static readonly Thickness SidebarSessionTitleMargin = new(24, 0, 6, 0);
+
+	[Doc("工作區刪除按鈕的內距。")]
+	public static readonly Thickness SidebarDeletePadding = new(8, 2);
+
+	[Doc("狀態列中段的外距。")]
+	public static readonly Thickness StatusCenterMargin = new(12, 0);
+
+	[Doc("狀態列上下文段的間距。")]
+	public const f64 StatusContextSpacing = 6;
+
+	[Doc("配額對話框的內距。")]
+	public static readonly Thickness QuotaDialogPadding = new(16);
+
+	[Doc("配額對話框的欄距。")]
+	public const f64 QuotaDialogSpacing = 10;
 
 	[Doc("會話清單單列的外距；與固定列高一起決定行距。")]
 	public static readonly Thickness SessionRowMargin = new(8, 4);

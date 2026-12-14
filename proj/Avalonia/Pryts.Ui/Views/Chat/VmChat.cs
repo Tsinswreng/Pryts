@@ -234,6 +234,38 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("重新生成最後一條回覆（同步入口）。")]
 	public partial void Regenerate();
 
+	[Doc("""
+	告知使用者「訊息已放回輸入框」。
+
+	*為何要有這個方法*: 編輯重發要先把會話截斷到該訊息之前, 再重送;
+	截斷能力(引擎的 `Rewind`)還沒接上時, 至少讓使用者知道文字已帶回輸入框,
+	而不是按了編輯卻毫無反應。
+	""")]
+	public partial void NotifyEditLoaded();
+
+	[Doc("""
+	編輯重發: 把會話截斷到該訊息之前, 再把文字放回輸入框。
+
+	#Prm[EvId][該用戶訊息的事件 id。]
+	#Prm[Text][原文字。]
+	""")]
+	[Doc("把事件時間戳轉成 HH:mm。")]
+	private static partial str MkTime(i64 UnixMs);
+
+	public partial void EditTurn(str EvId, str Text);
+
+	[Doc("編輯重發的異步本體；實現在 .Impl.cs。")]
+	private partial Task<nil> EditTurnAsync(str EvId, str Text, CT Ct);
+
+	[Doc("""
+	刪除一整輪; 用該輪 `TurnStart` 的事件 id 定位。
+	#Prm[TurnStartId][該輪的 TurnStart 事件 id。]
+	""")]
+	public partial void DeleteTurnOf(str TurnStartId);
+
+	[Doc("刪除整輪的異步本體；實現在 .Impl.cs。")]
+	private partial Task<nil> DeleteTurnAsync(str TurnStartId, CT Ct);
+
 	[Doc("加入一張待送圖片；由視圖的選檔或貼上轉換而來。")]
 	public partial void AddImage(ImgIn Image);
 

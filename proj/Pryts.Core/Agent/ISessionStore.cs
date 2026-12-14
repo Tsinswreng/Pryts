@@ -35,6 +35,37 @@ public interface ISessionStore{
 	""")]
 	Task Delete(str SessId, CT Ct);
 
+	[Doc($$"""
+	把事件日誌截斷到指定事件之前: 該事件與其後的所有事件都移除。
+
+	*為何在存儲層*: 「重寫日誌」必須是原子的(先寫暫存檔再替換), 且要與 {{nameof(Append)}}
+	共用同一把寫鎖; 若由呼叫方先讀全部事件再整份寫回, 中途的追加會遺失。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(EvId)}}][分界事件; 保留它之前的事件, 它自己也會被移除。]
+	#Rtn[確實截斷了為真; 找不到該事件時為假(日誌不變)。]
+	#Throw[{{nameof(ArgumentException)}}][會話 id 不是合法 ULID 時。]
+	""")]
+	Task<bool> TruncateBefore(str SessId, str EvId, CT Ct) {
+		throw new NotSupportedException("This session store does not support journal rewriting.");
+	}
+
+	[Doc($$"""
+	移除一段事件(含頭尾)。
+
+	*用途*: 刪掉一整輪(從 TurnStart 到對應 TurnEnd), 含其中的工具事件。
+	*原子性*: 與 {{nameof(Append)}} 共用寫鎖, 先寫暫存檔再替換; 不把事件留在記憶體再整份寫回。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(FromEvId)}}][要移除的第一條事件。]
+	#Prm[{{nameof(ToEvId)}}][要移除的最後一條事件; null 表示刪到日誌結尾。]
+	#Rtn[確實移除了為真; 頭或尾事件不存在時為假(日誌不變)。]
+	#Throw[{{nameof(ArgumentException)}}][會話 id 不是合法 ULID 時。]
+	""")]
+	Task<bool> DeleteRange(str SessId, str FromEvId, str? ToEvId, CT Ct) {
+		throw new NotSupportedException("This session store does not support journal rewriting.");
+	}
+
 	[Doc("按寫入順序讀出一個會話的全部事件。")]
 	IAsyncEnumerable<SessEv> Read(str SessId, CT Ct);
 

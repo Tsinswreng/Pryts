@@ -2,10 +2,12 @@ namespace Pryts.Ui.Views.Main;
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Pryts.Ui.Infra;
 using Pryts.Ui.Views.Chat;
 using Pryts.Ui.Views.SessionList;
@@ -50,6 +52,15 @@ public partial class ViewMain {
 	protected override partial void OnAfterInitialized() {
 		// 耗時初始化不能在建構器或 Build 裡做；由 Vm 的 Fire 啟動。
 		Vm.Reload();
+		Vm.RefreshStats();
+
+		// 對話區新增事件時不會回呼主窗體；用低頻輪詢讓狀態列跟上。
+		_StatsTimer = new DispatcherTimer(
+			TimeSpan.FromSeconds(2)
+			,DispatcherPriority.Background
+			,(_, _) => Vm.RefreshStats()
+		);
+		_StatsTimer.Start();
 	}
 
 	public partial Control MkTopBar(VmMain Vm) {
@@ -256,6 +267,9 @@ public partial class ViewMain {
 
 
 public partial class ViewMain {
+	[Doc("狀態列的低頻刷新計時器。")]
+	DispatcherTimer? _StatsTimer;
+
 	public partial Control MkRail(VmMain Vm) {
 		var Rail = new Grid {
 			Background = AppTheme.RailBg,
@@ -307,10 +321,10 @@ public partial class ViewMain {
 		var Side = new Grid {
 			Background = AppTheme.SidebarBg,
 		};
-		Side.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*");
+		Side.RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto");
 
 		// 1: logo 列，右側折疊鈕把側欄收到 0 寬。
-		var Logo = new Grid { Margin = new Thickness(16, 12, 8, 8) };
+		var Logo = new Grid { Margin = AppTheme.SidebarLogoMargin };
 		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		var Brand = new TextBlock {
@@ -324,7 +338,7 @@ public partial class ViewMain {
 			Background = Brushes.Transparent,
 			BorderThickness = new Thickness(0),
 			CornerRadius = new CornerRadius(0),
-			Padding = new Thickness(6, 2),
+			Padding = AppTheme.SidebarNavRowPadding,
 		};
 		Collapse.OnClick(_ => {
 			if (_SidebarCol is not null) {
@@ -345,16 +359,23 @@ public partial class ViewMain {
 			Foreground = AppTheme.TextPrimary,
 			CornerRadius = new CornerRadius(0),
 			BorderThickness = new Thickness(0),
-			Height = 34,
+			Height = AppTheme.SidebarNewHeight,
 			HorizontalAlignment = HAlign.Stretch,
 			HorizontalContentAlignment = HAlign.Left,
-			Padding = new Thickness(12, 0),
-			Margin = new Thickness(12, 4, 12, 10),
+			Padding = AppTheme.SidebarNewPadding,
+			Margin = AppTheme.SidebarNewMargin,
 		};
 		BtnNew.OnClick(_ => Vm.NewSession());
 
-		// 3: 導航列，圖標＋文字。
-		var Nav = new StackPanel { Spacing = 2, Margin = new Thickness(8, 0, 8, 10) };
+		// 3: 會話清單本體（工作區分組由 ViewSessionList 負責）。
+		_ViewSessions = new ViewSessionList();
+		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
+		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
+		_ViewSessions.Vm.Store = Vm.Store;
+		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
+
+		// 4: 底部「更多」。次要入口不再佔用頂部導航列，展開時向上長。
+		var MoreMenu = new StackPanel { Spacing = 2, Margin = AppTheme.SidebarNavMargin };
 		Control NavRow(str Glyph, str Text, Action Act) {
 			var Btn = new Button {
 				Content = new TextBlock {
@@ -366,33 +387,46 @@ public partial class ViewMain {
 				Background = Brushes.Transparent,
 				BorderThickness = new Thickness(0),
 				CornerRadius = new CornerRadius(0),
-				Height = 30,
+				Height = AppTheme.SidebarNavRowHeight,
 				HorizontalAlignment = HAlign.Stretch,
 				HorizontalContentAlignment = HAlign.Left,
-				Padding = new Thickness(8, 0),
+				Padding = AppTheme.SidebarNavRowPadding,
 			};
 			Btn.OnClick(_ => Act());
 			return Btn;
 		}
-		Nav.Children.Add(NavRow("⚙", Todo.I18n("設定"), OpenSettings));
-		Nav.Children.Add(NavRow("◆", Todo.I18n("技能"), () => Vm.StatusText = Todo.I18n("技能：尚未實作")));
-		Nav.Children.Add(NavRow("ⓘ", Todo.I18n("關於"), () => Vm.StatusText = Todo.I18n("Pryts · 本地 AI 轡")));
+		MoreMenu.Children.Add(NavRow("⚙", Todo.I18n("設定"), OpenSettings));
+		MoreMenu.Children.Add(NavRow("ⓘ", Todo.I18n("關於"), () => Vm.StatusText = Todo.I18n("Pryts · 本地 AI 轡")));
+		MoreMenu.IsVisible(Vm, x => x.IsMoreOpen);
 
-		// 4: 會話清單本體（沿用既有清單視圖）。
-		_ViewSessions = new ViewSessionList();
-		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
-		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
-		_ViewSessions.Vm.Store = Vm.Store;
-		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
+		var MoreLabel = new TextBlock {
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextMuted,
+		};
+		MoreLabel.Text(Vm, x => x.MoreText);
+		var MoreBtn = new Button {
+			Content = MoreLabel,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Height = AppTheme.SidebarMoreHeight,
+			HorizontalAlignment = HAlign.Stretch,
+			HorizontalContentAlignment = HAlign.Left,
+			Padding = AppTheme.SidebarMorePadding,
+		};
+		MoreBtn.OnClick(_ => Vm.ToggleMore());
+		var MoreArea = new StackPanel { VerticalAlignment = VAlign.Bottom };
+		MoreArea.Children.Add(MoreMenu);
+		MoreArea.Children.Add(MoreBtn);
 
 		Grid.SetRow(Logo, 0);
 		Grid.SetRow(BtnNew, 1);
-		Grid.SetRow(Nav, 2);
-		Grid.SetRow(_ViewSessions, 3);
+		Grid.SetRow(_ViewSessions, 2);
+		Grid.SetRow(MoreArea, 3);
 		Side.Children.Add(Logo);
 		Side.Children.Add(BtnNew);
-		Side.Children.Add(Nav);
 		Side.Children.Add(_ViewSessions);
+		Side.Children.Add(MoreArea);
 		return Side;
 	}
 
@@ -408,15 +442,60 @@ public partial class ViewMain {
 
 		var Body = new Grid();
 		Body.Children.Add(_ViewChat);
-		var Trail = new TextBlock {
-			Text = Todo.I18n("軌跡檢視尚未實作"),
-			FontSize = AppTheme.FontNormal,
-			Foreground = AppTheme.TextMuted,
-			HorizontalAlignment = HAlign.Center,
-			VerticalAlignment = VAlign.Center,
+		// 軌跡頁: 左邊列出本會話的事件行, 右邊看選中項的詳情。
+		// 資料直接取對話區已投影好的 Items, 不另外再讀一次日誌。
+		var TrailGrid = new Grid();
+		TrailGrid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(340, GridUnitType.Pixel)));
+		TrailGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+		var TrailList = new ListBox {
+			Background = AppTheme.PanelBg,
 		};
-		Trail.IsVisible(Vm, x => x.IsTrailTab);
-		Body.Children.Add(Trail);
+		TrailList.ItemsSource(_ViewChat.Vm, x => x.Items);
+		TrailList.ItemTemplate(new FuncDataTemplate<VmChatItem>((Item, _) => {
+			if (Item is null) {
+				return null;
+			}
+			var Row = new Grid();
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(76, GridUnitType.Pixel)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+			var Kind = new TextBlock {
+				Text = Item.Kind.ToString(),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+			};
+			var Snippet = new TextBlock {
+				Text = MkTrailSnippet(Item),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextPrimary,
+				TextTrimming = TextTrimming.CharacterEllipsis,
+				VerticalAlignment = VAlign.Center,
+			};
+			Grid.SetColumn(Kind, 0);
+			Grid.SetColumn(Snippet, 1);
+			Row.Children.Add(Kind);
+			Row.Children.Add(Snippet);
+			return new Border { Padding = new Thickness(8, 4), Child = Row };
+		}));
+
+		var Detail = new SelectableTextBlock {
+			FontFamily = ChatStyles.MonoFont,
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextPrimary,
+			TextWrapping = TextWrapping.Wrap,
+			Padding = new Thickness(12),
+		};
+		TrailList.SelectionChanged += (_, _) => {
+			Detail.Text = TrailList.SelectedItem is VmChatItem One ? MkTrailDetail(One) : "";
+		};
+
+		Grid.SetColumn(TrailList, 0);
+		Grid.SetColumn(Detail, 1);
+		TrailGrid.Children.Add(TrailList);
+		TrailGrid.Children.Add(Detail);
+		TrailGrid.IsVisible(Vm, x => x.IsTrailTab);
+		Body.Children.Add(TrailGrid);
 		_ViewChat.IsVisible(Vm, x => x.IsChatTab);
 
 		var Status = MkBottomStatus(Vm);
@@ -435,7 +514,7 @@ public partial class ViewMain {
 		var Bar = new Grid {
 			Height = AppTheme.HeaderHeight,
 			Background = AppTheme.WindowBg,
-			Margin = new Thickness(16, 0, 16, 0),
+			Margin = AppTheme.HeaderMargin,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -448,34 +527,46 @@ public partial class ViewMain {
 		};
 		Title.Text(Vm, x => x.TitleText);
 
-		var Caps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VAlign.Center };
-		Border MkCap(TextBlock Text) {
+		var Caps = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = AppTheme.CapsuleSpacing,
+			VerticalAlignment = VAlign.Center,
+		};
+		Border MkCap(Control Child) {
 			return new Border {
 				Background = AppTheme.CapsuleBg,
 				CornerRadius = new CornerRadius(0),
-				Padding = new Thickness(8, 3),
-				Child = Text,
+				Padding = AppTheme.CapsulePadding,
+				Child = Child,
 			};
 		}
 		TextBlock MkCapText() {
 			return new TextBlock {
 				FontSize = AppTheme.FontSmall,
 				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
 			};
 		}
 		var Perm = MkCapText();
-		Perm.Text(Vm, x => x.PermText);
-		var Sub = MkCapText();
-		Sub.Text(Vm, x => x.SubagentText);
+		Perm.Text(Vm, x => x.ModeText);
 		var Job = MkCapText();
 		Job.Text(Vm, x => x.JobText);
+		var JobCap = MkCap(Job);
+		ToolTip.SetTip(JobCap, Todo.I18n("後台任務"));
 		var Quota = MkCapText();
 		Quota.Text(Vm, x => x.QuotaText);
+		var QuotaCap = new Button {
+			Content = Quota,
+			Background = AppTheme.CapsuleBg,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Padding = AppTheme.CapsulePadding,
+		};
+		QuotaCap.OnClick(_ => OpenQuotaDialog());
+		ToolTip.SetTip(QuotaCap, Todo.I18n("子智能體配額"));
 		Caps.Children.Add(MkCap(Perm));
-		Caps.Children.Add(MkCap(Sub));
-		Caps.Children.Add(MkCap(Job));
-		Caps.Children.Add(MkCap(Quota));
-
+		Caps.Children.Add(JobCap);
+		Caps.Children.Add(QuotaCap);
 		Grid.SetColumn(Title, 0);
 		Grid.SetColumn(Caps, 1);
 		Bar.Children.Add(Title);
@@ -486,7 +577,7 @@ public partial class ViewMain {
 	public partial Control MkTabs(VmMain Vm) {
 		var Bar = new Grid {
 			Height = AppTheme.TabHeight,
-			Margin = new Thickness(16, 0, 0, 0),
+			Margin = AppTheme.TabsMargin,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -543,30 +634,183 @@ public partial class ViewMain {
 		var Bar = new Grid {
 			Height = AppTheme.StatusHeight,
 			Background = AppTheme.PanelBg,
-			Margin = new Thickness(16, 0, 0, 0),
+			Margin = AppTheme.StatusBarMargin,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
 		var Left = new TextBlock {
+			Text = Vm.TurnStepsText,
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
+			Margin = AppTheme.StatusLeftMargin,
+			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
-		Left.Text(Vm, x => x.StatusText);
+		Left.Text(Vm, x => x.TurnStepsText);
+		ToolTip.SetTip(Left, Todo.I18n("本會話輪數、助手步數與輸出速度"));
 
-		var Right = new TextBlock {
+		var Center = new TextBlock {
+			Text = Vm.UsageText,
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(12, 0, 16, 0),
+			HorizontalAlignment = HAlign.Center,
+			Margin = AppTheme.StatusCenterMargin,
 		};
-		Right.Text(Vm, x => x.PermText);
+		Center.Text(Vm, x => x.UsageText);
+		ToolTip.SetTip(Center, Todo.I18n("累計 token 與快取命中率"));
+
+		var Context = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = AppTheme.StatusContextSpacing,
+			VerticalAlignment = VAlign.Center,
+			Margin = AppTheme.StatusRightMargin,
+		};
+		var Pct = new TextBlock {
+			Text = Vm.ContextText,
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+		};
+		Pct.Text(Vm, x => x.ContextText);
+		var Progress = new ProgressBar {
+			Minimum = 0,
+			Maximum = 100,
+			Width = AppTheme.ContextBarWidth,
+			Height = AppTheme.ContextBarHeight,
+			VerticalAlignment = VAlign.Center,
+			Foreground = AppTheme.Accent,
+			Background = AppTheme.BorderColor,
+		};
+		Progress.Value(Vm, x => x.ContextPercent);
+		Context.Children.Add(Pct);
+		Context.Children.Add(Progress);
 
 		Grid.SetColumn(Left, 0);
-		Grid.SetColumn(Right, 1);
+		Grid.SetColumn(Center, 1);
+		Grid.SetColumn(Context, 2);
 		Bar.Children.Add(Left);
-		Bar.Children.Add(Right);
+		Bar.Children.Add(Center);
+		Bar.Children.Add(Context);
 		return Bar;
+	}
+
+	public partial void OpenQuotaDialog() {
+		Vm.BeginQuotaEdit();
+		var Panel = new StackPanel { Spacing = AppTheme.QuotaDialogSpacing, Margin = AppTheme.QuotaDialogPadding };
+		Panel.Children.Add(new TextBlock {
+			Text = Todo.I18n("子智能體額度"),
+			FontSize = AppTheme.FontSubTitle,
+			Foreground = AppTheme.TextPrimary,
+		});
+		Panel.Children.Add(new TextBlock {
+			Text = Todo.I18n($"已建立 {Vm.QuotaUsed} · 上限 {Vm.QuotaLimit}"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+		});
+
+		var Draft = new TextBlock {
+			Text = Vm.QuotaLimitDraft.ToString(),
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextPrimary,
+			VerticalAlignment = VAlign.Center,
+			HorizontalAlignment = HAlign.Center,
+			MinWidth = 36,
+		};
+		var Minus = new Button { Content = "－", Width = 32, Height = 28, Padding = new Thickness(0) };
+		Minus.OnClick(_ => {
+			Vm.DecreaseQuotaDraft();
+			Draft.Text = Vm.QuotaLimitDraft.ToString();
+		});
+		var Plus = new Button { Content = "＋", Width = 32, Height = 28, Padding = new Thickness(0) };
+		Plus.OnClick(_ => {
+			Vm.IncreaseQuotaDraft();
+			Draft.Text = Vm.QuotaLimitDraft.ToString();
+		});
+		var Stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+		Stepper.Children.Add(new TextBlock {
+			Text = Todo.I18n("本會話上限"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			Width = 90,
+		});
+		Stepper.Children.Add(Minus);
+		Stepper.Children.Add(Draft);
+		Stepper.Children.Add(Plus);
+		Panel.Children.Add(Stepper);
+
+		Panel.Children.Add(new TextBlock {
+			Text = Todo.I18n("0 表示不限；只有你能改，模型沒有修改工具。"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			TextWrapping = TextWrapping.Wrap,
+		});
+
+		var Buttons = new Grid();
+		Buttons.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Buttons.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		var Cancel = new Button { Content = Todo.I18n("取消"), Height = 32 };
+		var Ok = new Button { Content = Todo.I18n("確定"), Height = 32, Background = AppTheme.Accent };
+		Grid.SetColumn(Cancel, 0);
+		Grid.SetColumn(Ok, 1);
+		Buttons.Children.Add(Cancel);
+		Buttons.Children.Add(Ok);
+		Panel.Children.Add(Buttons);
+
+		var Window = new Window {
+			Title = Todo.I18n("子智能體額度"),
+			Width = 360,
+			Height = 260,
+			CanResize = false,
+			WindowStartupLocation = WindowStartupLocation.CenterOwner,
+			Background = AppTheme.WindowBg,
+			Content = Panel,
+		};
+		Cancel.OnClick(_ => Window.Close());
+		Ok.OnClick(_ => {
+			Vm.ConfirmQuota();
+			Window.Close();
+		});
+		var Owner = TopLevel.GetTopLevel(this) as Window;
+		if (Owner is not null) {
+			_ = Window.ShowDialog(Owner);
+		} else {
+			Window.Show();
+		}
+	}
+
+	[Doc("軌跡列表一行用的摘要；只取第一行，避免長文把清單撐爆。")]
+	private static partial str MkTrailSnippet(VmChatItem Item) {
+		return Item switch {
+			VmChatToolItem T => (T.HasResult ? "✓ " : "… ") + T.Name + " " + FirstLine(T.ArgsDisplay),
+			VmChatAssistantItem A => FirstLine(A.DisplayText),
+			VmChatUserItem U => FirstLine(U.Text),
+			VmChatInfoItem I => I.Text,
+			_ => "",
+		};
+	}
+
+	[Doc("軌跡右側詳情；工具項要把參數與結果都給出來。")]
+	private static partial str MkTrailDetail(VmChatItem Item) {
+		return Item switch {
+			VmChatToolItem T =>
+				"工具: " + T.Name + "\n狀態: " + T.StateText + "\n\n參數:\n" + T.ArgsDisplay + "\n\n結果:\n" + T.ResultDisplay,
+			VmChatAssistantItem A => A.DisplayText + (str.IsNullOrWhiteSpace(A.Thinking) ? "" : "\n\n[思考]\n" + A.Thinking),
+			VmChatUserItem U => U.Text,
+			VmChatInfoItem I => I.Text,
+			_ => Item.Kind.ToString(),
+		};
+	}
+
+	[Doc("取第一行並截短。")]
+	private static str FirstLine(str Text) {
+		if (str.IsNullOrEmpty(Text)) {
+			return "";
+		}
+		var Line = Text.Split('\n')[0];
+		return Line.Length <= 80 ? Line : Line[..80] + "…";
 	}
 }
