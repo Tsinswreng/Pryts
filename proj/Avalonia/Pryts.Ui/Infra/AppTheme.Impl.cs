@@ -31,6 +31,7 @@ public static partial class AppTheme {
 		App.Styles.Add(BuildListItemStyle());
 		App.Styles.Add(BuildListItemSelectedStyle());
 		App.Styles.Add(BuildListItemHoverStyle());
+		App.Styles.Add(BuildMenuStyle());
 	}
 
 	private static partial Style BuildButtonStyle() {
@@ -105,6 +106,17 @@ public static partial class AppTheme {
 			Setters = {
 				new Setter(ListBoxItem.BackgroundProperty, HoverBg),
 				new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(0)),
+			},
+		};
+	}
+
+	private static partial Style BuildMenuStyle() {
+		return new Style(Selector => Selector.OfType<MenuFlyoutPresenter>()) {
+			Setters = {
+				new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(0)),
+				new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
+				new Setter(TemplatedControl.BorderBrushProperty, BorderColor),
+				new Setter(TemplatedControl.BackgroundProperty, PanelBg),
 			},
 		};
 	}

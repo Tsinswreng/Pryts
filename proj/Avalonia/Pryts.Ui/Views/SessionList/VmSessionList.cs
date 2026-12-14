@@ -51,6 +51,54 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("在檔案總管顯示工作區目錄。")]
 	public Action<str>? RevealRequested {get;set;}
 
+	[Doc("分叉會話；由主窗體接到 `VmMain.ForkSession`。")]
+	public Action<SessMeta>? ForkRequested {get;set;}
+
+	[Doc("目前是否可用的分叉能力；主窗體用它判斷會話服務是否就緒。")]
+	public Func<bool>? CanFork {get;set;}
+
+	[Doc("搜尋字串；對標題與 Cwd 做即時、不區分大小寫的過濾。")]
+	public str SearchText {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				FilterChanged?.Invoke();
+			}
+		}
+	} = "";
+
+	[Doc("排序方式；預設最近更新。")]
+	public ESessionSort SortMode {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				FilterChanged?.Invoke();
+			}
+		}
+	} = ESessionSort.Recent;
+
+	[Doc("過濾或排序變動時的通知；由視圖重畫清單。")]
+	public Action? FilterChanged {get;set;}
+
+	[Doc("正在就地重命名的會話；null 表示沒有重命名面板。")]
+	public SessMeta? Renaming {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(IsRenaming));
+			}
+		}
+	}
+
+	[Doc("是否顯示重命名面板。")]
+	public bool IsRenaming => Renaming is not null;
+
+	[Doc("重命名輸入框的值。")]
+	public str RenameText {
+		get;
+		set { SetProperty(ref field, value); }
+	} = "";
+
 	[Doc("刪除當前會話後的通知；主窗體用它切到下一個會話。")]
 	public Action<str>? SessionDeleted {get;set;}
 
@@ -103,6 +151,12 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("為真時 `Selected` 的 setter 不回呼 `OnOpen`；供程式化選中用，避免重入。")]
 	bool _SuppressOpen;
 
+	[Doc("置頂會話 id；只存活在這次行程，重開失效。")]
+	readonly HashSet<str> _PinnedIds = new(StringComparer.Ordinal);
+
+	[Doc("本地歸檔會話 id；只從清單隱藏，不刪除存儲。")]
+	readonly HashSet<str> _ArchivedIds = new(StringComparer.Ordinal);
+
 	[Doc($$"""
 	程式化選中指定會話，不觸發 `{{nameof(OnOpen)}}`。
 	#Prm[{{nameof(SessId)}}][會話 id；不在清單裡時不動。]
@@ -119,4 +173,36 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 
 	[Doc("會話的顯示名；沒有標題時用 id。")]
 	private static partial str TitleOf(SessMeta Meta);
+
+	[Doc("開始重命名；把目前標題放進輸入框。")]
+	public partial void BeginRename(SessMeta Meta);
+
+	[Doc("取消重命名。")]
+	public partial void CancelRename();
+
+	[Doc("確認重命名並寫回 SessMeta.Title。")]
+	public partial void ConfirmRename();
+
+	[Doc("重命名的異步本體；成功後要求主窗體重讀清單。")]
+	public partial Task<nil> ConfirmRenameAsync(CT Ct);
+
+	[Doc("是否已置頂；置頂狀態只存活在這次行程，重開失效。")]
+	public partial bool IsPinned(SessMeta Meta);
+
+	[Doc("切換置頂；置頂後排到組內最前。")]
+	public partial void TogglePin(SessMeta Meta);
+
+	[Doc("是否已歸檔；歸檔只是從本清單隱藏，不是刪除。")]
+	public partial bool IsArchived(SessMeta Meta);
+
+	[Doc("歸檔；本地隱藏，不刪除會話。")]
+	public partial void Archive(SessMeta Meta);
+}
+
+[Doc("會話排序方式。")]
+public enum ESessionSort {
+	[Doc("最近更新優先。")]
+	Recent,
+	[Doc("名稱優先。")]
+	Name,
 }

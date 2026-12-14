@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Layout;
+using Avalonia.Input.Platform;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
 using Pryts.Core.Session;
@@ -90,14 +91,96 @@ public partial class ViewSessionList {
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
 		};
+		_SearchBox = new TextBox {
+			Watermark = Todo.I18n("搜尋標題或 Cwd"),
+			FontSize = AppTheme.FontSmall,
+			Height = AppTheme.ControlHeight,
+			MinHeight = AppTheme.ControlHeight,
+			Margin = AppTheme.SidebarSearchMargin,
+			Background = AppTheme.InputBg,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = new CornerRadius(0),
+			IsVisible = false,
+		};
+		_SearchBox.TextChanged += (_, _) => Vm.SearchText = _SearchBox.Text ?? "";
+
 		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = AppTheme.SidebarIconSpacing };
-		Icons.Children.Add(MkIconBtn("⌕", Todo.I18n("搜尋會話"), () => Vm.StatusText = Todo.I18n("搜尋會話：尚未實作")));
-		Icons.Children.Add(MkIconBtn("⇅", Todo.I18n("排序"), () => Vm.StatusText = Todo.I18n("排序：尚未實作")));
+		Icons.Children.Add(MkIconBtn("⌕", Todo.I18n("搜尋會話"), () => {
+			_SearchBox.IsVisible = !_SearchBox.IsVisible;
+			if (_SearchBox.IsVisible) {
+				_SearchBox.Focus();
+			}
+		}));
+		var SortBtn = MkIconBtn("⇅", Todo.I18n("排序"), () => { });
+		var SortFlyout = new MenuFlyout();
+		var SortRecent = new MenuItem { Header = Todo.I18n("最近更新") };
+		SortRecent.Click += (_, _) => {
+			Vm.SortMode = ESessionSort.Recent;
+			Vm.StatusText = Todo.I18n("排序：最近更新");
+		};
+		var SortName = new MenuItem { Header = Todo.I18n("名稱") };
+		SortName.Click += (_, _) => {
+			Vm.SortMode = ESessionSort.Name;
+			Vm.StatusText = Todo.I18n("排序：名稱");
+		};
+		SortFlyout.Items.Add(SortRecent);
+		SortFlyout.Items.Add(SortName);
+		SortBtn.OnClick(_ => SortFlyout.ShowAt(SortBtn));
+		Icons.Children.Add(SortBtn);
 		Icons.Children.Add(MkIconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSessionRequested?.Invoke(Vm.Selected?.Cwd ?? "")));
 		Grid.SetColumn(AreaTitle, 0);
 		Grid.SetColumn(Icons, 1);
 		AreaHead.Children.Add(AreaTitle);
 		AreaHead.Children.Add(Icons);
+
+		_RenameBox = new TextBox {
+			Text = Vm.RenameText,
+			FontSize = AppTheme.FontSmall,
+			Height = AppTheme.ControlHeight,
+			MinHeight = AppTheme.ControlHeight,
+			Background = AppTheme.InputBg,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = new CornerRadius(0),
+		}.Text(Vm, x => x.RenameText, BindingMode.TwoWay);
+		_RenameBox.TextChanged += (_, _) => Vm.RenameText = _RenameBox.Text ?? "";
+		var RenameSave = new Button {
+			Content = Todo.I18n("保存"),
+			FontSize = AppTheme.FontSmall,
+			MinHeight = AppTheme.ControlHeight,
+			CornerRadius = new CornerRadius(0),
+		}.OnClick(_ => Vm.ConfirmRename());
+		var RenameCancel = new Button {
+			Content = Todo.I18n("取消"),
+			FontSize = AppTheme.FontSmall,
+			MinHeight = AppTheme.ControlHeight,
+			CornerRadius = new CornerRadius(0),
+		}.OnClick(_ => Vm.CancelRename());
+		var RenameRow = new Grid();
+		RenameRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		RenameRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		RenameRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Grid.SetColumn(_RenameBox, 0);
+		Grid.SetColumn(RenameSave, 1);
+		Grid.SetColumn(RenameCancel, 2);
+		RenameRow.Children.Add(_RenameBox);
+		RenameRow.Children.Add(RenameSave);
+		RenameRow.Children.Add(RenameCancel);
+		var RenamePanel = new Border {
+			Background = AppTheme.PanelBg,
+			BorderBrush = AppTheme.BorderColor,
+			BorderThickness = new Thickness(1),
+			Padding = AppTheme.SidebarRenamePadding,
+			Margin = AppTheme.SidebarRenameMargin,
+			Child = new StackPanel { Spacing = AppTheme.SidebarRenameSpacing }.Children(
+				new TextBlock {
+					Text = Todo.I18n("重命名會話"),
+					FontSize = AppTheme.FontSmall,
+					Foreground = AppTheme.TextMuted,
+				},
+				RenameRow
+			),
+		};
+		RenamePanel.IsVisible(Vm, x => x.IsRenaming);
 
 		_GroupsHost = new StackPanel { Spacing = 2 };
 		var Scroll = new ScrollViewer {
@@ -108,15 +191,19 @@ public partial class ViewSessionList {
 
 		Vm.Sessions.CollectionChanged += (_, _) => RebuildGroups();
 		Vm.PropertyChanged += (_, E) => {
-			if (E.PropertyName == nameof(VmSessionList.Selected)) {
+			if (E.PropertyName == nameof(VmSessionList.Selected)
+				|| E.PropertyName == nameof(VmSessionList.SearchText)
+				|| E.PropertyName == nameof(VmSessionList.SortMode)
+				|| E.PropertyName == nameof(VmSessionList.Renaming)) {
 				RebuildGroups();
 			}
 		};
+		Vm.FilterChanged = RebuildGroups;
 		RebuildGroups();
 
 		var Root = new StackGrid(IsRow: true);
-		Root.RowDefinitions = new RowDefinitions("Auto,Auto,*");
-		Root.Children(ConfirmPanel, AreaHead, Scroll);
+		Root.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*");
+		Root.Children(ConfirmPanel, AreaHead, _SearchBox, RenamePanel, Scroll);
 		return Root;
 	}
 
@@ -145,37 +232,84 @@ public partial class ViewSessionList {
 	}
 
 	public partial void RebuildGroups() {
-		if (_GroupsHost is null || _ListSessions is not null) {
-			// 新版不再使用 ListBox；保留 _ListSessions 為 null 以表示已切換。
-		}
 		if (_GroupsHost is null) {
 			return;
 		}
 		_GroupsHost.Children.Clear();
 		var Vm = this.Vm;
+		var Query = Vm.SearchText.Trim();
+
+		bool Match(SessMeta Meta) {
+			if (Vm.IsArchived(Meta)) {
+				return false;
+			}
+			if (Query.Length == 0) {
+				return true;
+			}
+			var Title = str.IsNullOrWhiteSpace(Meta.Title) ? Meta.Id : Meta.Title;
+			return Title.Contains(Query, StringComparison.OrdinalIgnoreCase)
+				|| Meta.Cwd.Contains(Query, StringComparison.OrdinalIgnoreCase);
+		}
+
+		static str DirName(str Cwd) {
+			return Cwd.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault() ?? Cwd;
+		}
+
 		var Groups = Vm.Sessions
+			.Where(Match)
 			.GroupBy(x => str.IsNullOrWhiteSpace(x.Cwd) ? "—" : x.Cwd)
 			.Where(g => !_HiddenCwds.Contains(g.Key))
-			.OrderByDescending(g => g.Max(x => x.UpdatedAt))
+			.Select(g => {
+				var All = g.ToList();
+				All.Sort((A, B) => {
+					var APin = Vm.IsPinned(A);
+					var BPin = Vm.IsPinned(B);
+					if (APin != BPin) {
+						return BPin.CompareTo(APin);
+					}
+					if (Vm.SortMode == ESessionSort.Name) {
+						var AT = str.IsNullOrWhiteSpace(A.Title) ? A.Id : A.Title;
+						var BT = str.IsNullOrWhiteSpace(B.Title) ? B.Id : B.Title;
+						var ByName = str.Compare(AT, BT, StringComparison.OrdinalIgnoreCase);
+						if (ByName != 0) {
+							return ByName;
+						}
+					}
+					return B.UpdatedAt.CompareTo(A.UpdatedAt);
+				});
+				return (Cwd: g.Key, All);
+			})
 			.ToList();
+
+		if (Vm.SortMode == ESessionSort.Name) {
+			Groups.Sort((A, B) => str.Compare(
+				DirName(A.Cwd), DirName(B.Cwd), StringComparison.OrdinalIgnoreCase
+			));
+		} else {
+			Groups.Sort((A, B) => {
+				var AMax = A.All.Count == 0 ? 0 : A.All.Max(x => x.UpdatedAt);
+				var BMax = B.All.Count == 0 ? 0 : B.All.Max(x => x.UpdatedAt);
+				return BMax.CompareTo(AMax);
+			});
+		}
+
 		var SelectedCwd = Vm.Selected is { } Sel
 			? (str.IsNullOrWhiteSpace(Sel.Cwd) ? "—" : Sel.Cwd)
 			: "";
 		var SelectionChanged = !str.Equals(_LastSelectedCwd, SelectedCwd, StringComparison.Ordinal);
+
 		foreach (var G in Groups) {
-			var Cwd = G.Key;
-			var Name = Cwd.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault() ?? Cwd;
+			var Cwd = G.Cwd;
+			var All = G.All;
+			var Name = DirName(Cwd);
 			if (Name.Length > 18) {
 				Name = Name[..18] + "…";
 			}
-			var All = G.OrderByDescending(x => x.UpdatedAt).ToList();
 			if (SelectionChanged && Cwd == SelectedCwd) {
 				_ExpandedCwds.Add(Cwd);
-				_CollapsedCwds.Remove(Cwd);
 			}
-			var Collapsed = _CollapsedCwds.Contains(Cwd);
 			var Expanded = _ExpandedCwds.Contains(Cwd);
-			var Shown = Collapsed ? [] : (Expanded ? All : All.Take(8).ToList());
+			var Shown = Expanded ? All : All.Take(8).ToList();
 
 			var HeadRow = new Grid {
 				Height = AppTheme.SidebarGroupHeadHeight,
@@ -191,7 +325,7 @@ public partial class ViewSessionList {
 				VerticalAlignment = VAlign.Center,
 			};
 			HeadContent.Children.Add(new TextBlock {
-				Text = Collapsed ? "▸" : "▾",
+				Text = Expanded ? "▾" : "▸",
 				FontSize = AppTheme.FontSmall,
 				Foreground = AppTheme.TextMuted,
 				VerticalAlignment = VAlign.Center,
@@ -221,9 +355,8 @@ public partial class ViewSessionList {
 			};
 			Grid.SetColumnSpan(Head, 3);
 			Head.OnClick(_ => {
-				// 點整行是「收起／展開整個工作區」, 不是「顯示更多會話」。
-				if (!_CollapsedCwds.Remove(Cwd)) {
-					_CollapsedCwds.Add(Cwd);
+				if (!_ExpandedCwds.Remove(Cwd)) {
+					_ExpandedCwds.Add(Cwd);
 				}
 				RebuildGroups();
 			});
@@ -259,13 +392,13 @@ public partial class ViewSessionList {
 			Flyout.Items.Add(ItemDelete);
 			MenuBtn.OnClick(_ => Flyout.ShowAt(MenuBtn));
 
-			void ShowActions() {
+			void ShowGroupActions() {
 				HeadRow.Background = AppTheme.GroupHoverBg;
 				Plus.IsVisible = true;
 				MenuBtn.IsVisible = true;
 			}
-			HeadRow.PointerEntered += (_, _) => ShowActions();
-			Head.PointerEntered += (_, _) => ShowActions();
+			HeadRow.PointerEntered += (_, _) => ShowGroupActions();
+			Head.PointerEntered += (_, _) => ShowGroupActions();
 			HeadRow.PointerExited += (_, _) => {
 				HeadRow.Background = Brushes.Transparent;
 				Plus.IsVisible = false;
@@ -283,6 +416,7 @@ public partial class ViewSessionList {
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 				var T = new TextBlock {
 					Text = Title,
 					FontSize = AppTheme.FontNormal,
@@ -297,22 +431,33 @@ public partial class ViewSessionList {
 					Foreground = AppTheme.TextMuted,
 					VerticalAlignment = VAlign.Center,
 				};
+				var PinMark = new TextBlock {
+					Text = "📌",
+					FontSize = AppTheme.FontSmall,
+					Foreground = AppTheme.TextMuted,
+					VerticalAlignment = VAlign.Center,
+					IsVisible = Vm.IsPinned(Meta),
+					Margin = AppTheme.SidebarPinMargin,
+				};
+				var Actions = new StackPanel {
+					Orientation = Orientation.Horizontal,
+					Spacing = 2,
+					IsVisible = false,
+				};
+				var More = MkIconBtn("⋯", Todo.I18n("會話選單"), () => { });
+				var Del = MkIconBtn("✕", Todo.I18n("刪除會話"), () => Vm.RequestDelete(Meta));
+				Actions.Children.Add(More);
+				Actions.Children.Add(Del);
+
 				Grid.SetColumn(T, 0);
 				Grid.SetColumn(Ago, 1);
+				Grid.SetColumn(PinMark, 2);
+				Grid.SetColumn(Actions, 3);
 				Row.Children.Add(T);
 				Row.Children.Add(Ago);
-				if (Selected) {
-					var Del = new Button {
-						Content = new TextBlock { Text = Todo.I18n("刪除"), FontSize = AppTheme.FontSmall, Foreground = AppTheme.TextPrimary },
-						Background = Brushes.Transparent,
-						BorderThickness = new Thickness(0),
-						CornerRadius = new CornerRadius(0),
-						Padding = AppTheme.SidebarDeletePadding,
-					};
-					Del.OnClick(_ => Vm.RequestDelete(Meta));
-					Grid.SetColumn(Del, 2);
-					Row.Children.Add(Del);
-				}
+				Row.Children.Add(PinMark);
+				Row.Children.Add(Actions);
+
 				var Btn = new Button {
 					Content = Row,
 					Background = Selected ? AppTheme.SelectedBg : Brushes.Transparent,
@@ -322,12 +467,28 @@ public partial class ViewSessionList {
 					HorizontalContentAlignment = HAlign.Stretch,
 					Padding = new Thickness(0),
 				};
-				Btn.OnClick(_ => {
-					Vm.Selected = Meta;
-				});
+				Btn.OnClick(_ => Vm.Selected = Meta);
+				Btn.PointerEntered += (_, _) => {
+					if (!Selected) {
+						Btn.Background = AppTheme.HoverBg;
+					}
+					Actions.IsVisible = true;
+				};
+				Btn.PointerExited += (_, _) => {
+					if (!Selected) {
+						Btn.Background = Brushes.Transparent;
+					}
+					Actions.IsVisible = false;
+				};
+				Btn.ContextMenu = MkSessionContextMenu(Meta);
+				var MoreFlyout = new MenuFlyout();
+				foreach (var Item in MkSessionMenuItems(Meta)) {
+					MoreFlyout.Items.Add(Item);
+				}
+				More.OnClick(_ => MoreFlyout.ShowAt(More));
 				_GroupsHost.Children.Add(Btn);
 			}
-			if (!Collapsed && All.Count > 8) {
+			if (All.Count > 8) {
 				var More = new Button {
 					Content = new TextBlock {
 						Text = Expanded
@@ -352,7 +513,75 @@ public partial class ViewSessionList {
 				_GroupsHost.Children.Add(More);
 			}
 		}
+
+		if (Groups.Count == 0) {
+			_GroupsHost.Children.Add(new TextBlock {
+				Text = Query.Length == 0 ? Todo.I18n("尚無會話") : Todo.I18n("沒有符合的會話"),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				Margin = AppTheme.SidebarEmptyMargin,
+			});
+		}
 		_LastSelectedCwd = SelectedCwd;
+	}
+
+	ContextMenu MkSessionContextMenu(SessMeta Meta) {
+		var Ctx = new ContextMenu();
+		foreach (var Item in MkSessionMenuItems(Meta)) {
+			Ctx.Items.Add(Item);
+		}
+		return Ctx;
+	}
+
+	IList<MenuItem> MkSessionMenuItems(SessMeta Meta) {
+		var Vm = this.Vm;
+		var Pin = new MenuItem {
+			Header = Vm.IsPinned(Meta) ? Todo.I18n("📌 取消置頂") : Todo.I18n("📌 置頂會話"),
+		};
+		Pin.Click += (_, _) => Vm.TogglePin(Meta);
+
+		var Rename = new MenuItem { Header = Todo.I18n("✎ 重命名") };
+		Rename.IsEnabled = Vm.Store is not null;
+		if (!Rename.IsEnabled) {
+			ToolTip.SetTip(Rename, Todo.I18n("會話存儲尚未註冊"));
+		}
+		Rename.Click += (_, _) => Vm.BeginRename(Meta);
+
+		var Fork = new MenuItem { Header = Todo.I18n("⑂ 分叉會話") };
+		Fork.IsEnabled = Vm.ForkRequested is not null
+			&& (Vm.CanFork?.Invoke() ?? true);
+		if (!Fork.IsEnabled) {
+			ToolTip.SetTip(Fork, Todo.I18n("會話服務尚未就緒，無法分叉"));
+		}
+		Fork.Click += (_, _) => Vm.ForkRequested?.Invoke(Meta);
+
+		var Copy = new MenuItem { Header = Todo.I18n("⧉ 複製 Session ID") };
+		Copy.Click += (_, _) => CopySessionId(Meta);
+
+		var Archive = new MenuItem { Header = Todo.I18n("▣ 歸檔會話") };
+		Archive.Click += (_, _) => Vm.Archive(Meta);
+
+		var Delete = new MenuItem { Header = Todo.I18n("🗑 刪除會話") };
+		Delete.IsEnabled = Vm.Store is not null;
+		if (!Delete.IsEnabled) {
+			ToolTip.SetTip(Delete, Todo.I18n("會話存儲尚未註冊"));
+		}
+		Delete.Click += (_, _) => Vm.RequestDelete(Meta);
+		return [Pin, Rename, Fork, Copy, Archive, Delete];
+	}
+
+	async void CopySessionId(SessMeta Meta) {
+		try {
+			var Top = TopLevel.GetTopLevel(this);
+			if (Top?.Clipboard is null) {
+				Vm.StatusText = Todo.I18n("複製失敗：剪貼簿不可用");
+				return;
+			}
+			await Top.Clipboard.SetTextAsync(Meta.Id);
+			Vm.StatusText = Todo.I18n($"已複製 Session ID：{Meta.Id}");
+		} catch (Exception Ex) {
+			Vm.StatusText = Todo.I18n($"複製失敗：{Ex.Message}");
+		}
 	}
 
 	static str Relative(i64 Ms) {

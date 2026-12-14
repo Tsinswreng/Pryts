@@ -50,12 +50,31 @@ public abstract partial class VmChatItem : ObservableObject {
 	[Doc("是否顯示正常內容（非編輯模式）；操作列靠它隱藏。")]
 	public virtual bool ShowDisplay => true;
 
+	[Doc("行首圖標：助手／用戶／工具各自不同。")]
+	public virtual str Glyph => "•";
+
+	[Doc("本輪用量摘要（例如「用量 12.3K tok」）；沒有時為空。")]
+	public str UsageText {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(MetaText));
+			}
+		}
+	} = "";
+
+	[Doc("底部右側文字：有用量時「用量 … · 時間」，否則只有時間。")]
+	public str MetaText => str.IsNullOrWhiteSpace(UsageText)
+		? TimeText
+		: $"{UsageText} · {TimeText}";
+
 	[Doc("事件時刻的顯示文字（HH:mm）；串流補上時要通知底部操作列。")]
 	public str TimeText {
 		get;
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(TimeText));
+				OnPropertyChanged(nameof(MetaText));
 			}
 		}
 	} = "";
@@ -125,6 +144,9 @@ public partial class VmChatUserItem : VmChatItem {
 
 	[Doc("顯示用文字加上斷行機會；氣泡綁這一個，長 token 才不會溢出色塊。")]
 	public partial str WrappedText { get; }
+
+	[Doc("用戶訊息的行首圖標。")]
+	public override str Glyph => "▸";
 }
 
 [Doc("助手訊息氣泡；串流期間由增量不斷追加。")]
@@ -176,6 +198,9 @@ public partial class VmChatAssistantItem : VmChatItem {
 
 	[Doc("顯示用正文加上斷行機會；氣泡綁這一個。")]
 	public partial str WrappedText { get; }
+
+	[Doc("助手訊息的行首圖標。")]
+	public override str Glyph => "✦";
 
 	[Doc("思考區塊是否展開；默認收起，避免整段 reasoning 鋪滿畫面。")]
 	public bool ThinkingExpanded {
@@ -290,6 +315,10 @@ public partial class VmChatToolItem : VmChatItem {
 	把它壓成單一布林屬性再綁 `IsVisible` 才不會在執行期丟 ViewBuildingException。
 	""")]
 	public partial bool ShowResult { get; }
+
+	[Doc("工具行的行首圖標：讀檔類用 ▤，其餘命令用 ›。")]
+	public override str Glyph => ToolCallId.Length >= 0 && (Name.Contains("read") || Name.Contains("file") || Name.Contains("glob") || Name.Contains("grep"))
+		? "▤" : "›";
 
 	[Doc("工具開始執行的時刻（Unix 毫秒）；來自調用事件。")]
 	public i64 StartedTs { get; set; }

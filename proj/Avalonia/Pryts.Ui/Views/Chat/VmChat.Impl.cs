@@ -57,6 +57,21 @@ public partial class VmChat {
 		}
 	}
 
+	public partial str InputHint {
+		get {
+			var T = InputText.TrimStart();
+			if (T.StartsWith('/')) {
+				return SlashCmd.Usage();
+			}
+			if (T.StartsWith('@')) {
+				return Todo.I18n("@ 檔案：路徑以本會話工作目錄為準（檔案補全尚未實作）。");
+			}
+			return "";
+		}
+	}
+
+	public partial bool HasInputHint => !str.IsNullOrWhiteSpace(InputHint);
+
 	public partial bool HasUsage {
 		get {
 			return !str.IsNullOrWhiteSpace(UsageText);
@@ -117,6 +132,41 @@ public partial class VmChat {
 		}
 	}
 
+	private partial async Task<nil> UpdateModelAsync(str ModelId, CT Ct) {
+		if (Store is null || str.IsNullOrWhiteSpace(SessionId)) {
+			return NIL;
+		}
+		try {
+			var Meta = await Store.Get(SessionId, Ct);
+			if (Meta is null) {
+				return NIL;
+			}
+			Meta.Model = ModelId;
+			await Store.UpdateMeta(Meta, Ct);
+			StatusText = Todo.I18n($"模型已切換：{ModelId}（下一輪生效）");
+		} catch (Exception Ex) {
+			ReportErr(Ex.Message);
+		}
+		return NIL;
+	}
+
+	[Doc("依配置與當前會話載入模型清單與選中項。")]
+	public partial async Task<nil> LoadModelsAsync(CT Ct) {
+		Models.Clear();
+		foreach (var One in ModelCatalog.Parse(AppCfg.Inst.Get(KeysAppCfg.Models))) {
+			Models.Add(One);
+		}
+		OnPropertyChanged(nameof(HasModels));
+		var Cur = "";
+		if (Store is not null && !str.IsNullOrWhiteSpace(SessionId)) {
+			var Meta = await Store.Get(SessionId, Ct);
+			Cur = Meta?.Model ?? "";
+		}
+		SelectedModel = Models.FirstOrDefault(x => x.Id == Cur)
+			?? Models.FirstOrDefault();
+		return NIL;
+	}
+
 	public partial void OpenSession(str SessId) {
 		if (str.IsNullOrWhiteSpace(SessId)) {
 			return;
@@ -152,6 +202,7 @@ public partial class VmChat {
 		var Cts = new CancellationTokenSource();
 		_FollowCts = Cts;
 		Fire(FollowAsync(SessId, Cts.Token));
+		Fire(LoadModelsAsync(default));
 	}
 
 	public partial void Send() {
@@ -695,6 +746,14 @@ public partial class VmChat {
 			}
 
 			case ESessEvType.Usage:
+				// 用量歸到當前輪最後一條助手訊息：底部顯示「用量 … · 時間」。
+				var LastAsst = Items.OfType<VmChatAssistantItem>().LastOrDefault();
+				if (LastAsst is not null && Ev.InTokens is not null) {
+					var K = (Ev.InTokens.Value + (Ev.OutTokens ?? 0)) / 1000.0;
+					LastAsst.UsageText = K >= 1
+						? Todo.I18n($"用量 {K:0.#}K tok")
+						: Todo.I18n($"用量 {Ev.InTokens + (Ev.OutTokens ?? 0)} tok");
+				}
 				UsageText = Todo.I18n(
 					$"用量：輸入 {Ev.InTokens?.ToString() ?? "?"}／輸出 {Ev.OutTokens?.ToString() ?? "?"}"
 					+ (Ev.CacheHitTokens is null ? "" : $"／快取 {Ev.CacheHitTokens}")
@@ -731,8 +790,18 @@ public partial class VmChat {
 				});
 				break;
 
+			case ESessEvType.Subagent: {
+				// 子智能體只做「看得到」：名稱／狀態／提示詞摘要一行，不提供中斷。
+				var Name = Ev.SubagentId ?? "子智能體";
+				var State = Ev.SubagentState ?? "";
+				var Summary = Ev.Text ?? "";
+				AddItem(new VmChatInfoItem {
+					Text = $"◈ {Name} · {State} {Summary}".Trim(),
+				});
+				break;
+			}
+
 			default:
-				// SessMeta／CfgChange／Subagent 不是對話內容，畫面上不呈現。
 				break;
 		}
 	}

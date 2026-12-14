@@ -247,6 +247,12 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("在指定工作區新建會話；不改變全局 Cwd。")]
 	public partial void NewSessionAt(str Cwd);
 
+	[Doc("分叉指定會話並選中新會話。")]
+	public partial void ForkSession(SessMeta Meta);
+
+	[Doc("分叉會話的異步本體。")]
+	private partial Task<nil> ForkSessionAsync(SessMeta Meta, CT Ct);
+
 	[Doc("新建會話的異步本體；Cwd 為 null 時用配置或應用儲存區。")]
 	private partial Task<nil> NewSessionAtAsync(str? Cwd, CT Ct);
 

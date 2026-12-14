@@ -142,6 +142,24 @@ public static partial class AppTheme {
 	[Doc("工作區組頭 hover 時的底色。")]
 	public static readonly IBrush GroupHoverBg = new SolidColorBrush(Color.Parse("#20252C"));
 
+	[Doc("搜尋框外距。")]
+	public static readonly Thickness SidebarSearchMargin = new(12, 2, 12, 6);
+
+	[Doc("重命名面板內距。")]
+	public static readonly Thickness SidebarRenamePadding = new(10);
+
+	[Doc("重命名面板外距。")]
+	public static readonly Thickness SidebarRenameMargin = new(8, 0, 8, 8);
+
+	[Doc("重命名面板內容間距。")]
+	public const f64 SidebarRenameSpacing = 6;
+
+	[Doc("置頂圖標的外距。")]
+	public static readonly Thickness SidebarPinMargin = new(2, 0, 4, 0);
+
+	[Doc("搜尋無結果提示的外距。")]
+	public static readonly Thickness SidebarEmptyMargin = new(12, 8);
+
 	[Doc("標題列分段膠囊的高度。")]
 	public const f64 HeaderCapsuleHeight = 26;
 
@@ -273,4 +291,7 @@ public static partial class AppTheme {
 
 	[Doc("建立清單 hover 項的樣式；顏色集中在主題，不在各視圖重複。")]
 	private static partial Style BuildListItemHoverStyle();
+
+	[Doc("建立選單外觀樣式；統一 0 圓角，不跟隨 Fluent 的圓角。")]
+	private static partial Style BuildMenuStyle();
 }

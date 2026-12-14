@@ -127,6 +127,33 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 		}
 	}
 
+	[Doc("可選的模型清單；來自 `KeysAppCfg.Models`。")]
+	public ObservableCollection<ModelEntry> Models { get; } = [];
+
+	[Doc("當前選中的模型；切換時寫回會話中繼資料。")]
+	public ModelEntry? SelectedModel {
+		get;
+		set {
+			if (SetProperty(ref field, value) && IsInited && value is not null) {
+				Fire(UpdateModelAsync(value.Id, default));
+			}
+		}
+	}
+
+	[Doc("是否有可選模型；為 false 時顯示「未配置模型」。")]
+	public bool HasModels => Models.Count > 0;
+
+	[Doc("依配置與當前會話載入模型清單與選中項。")]
+	public partial Task<nil> LoadModelsAsync(CT Ct);
+
+	private partial Task<nil> UpdateModelAsync(str ModelId, CT Ct);
+
+	[Doc("輸入中的 / 或 @ 提示；沒有提示時為空。")]
+	public partial str InputHint { get; }
+
+	[Doc("是否顯示輸入提示。")]
+	public partial bool HasInputHint { get; }
+
 	[Doc("是否可以發送：不在執行中，且輸入框或待送圖片至少有一項。")]
 	public partial bool CanSend { get; }
 

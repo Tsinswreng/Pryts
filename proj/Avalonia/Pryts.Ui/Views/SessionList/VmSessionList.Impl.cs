@@ -93,3 +93,83 @@ public partial class VmSessionList {
 		return str.IsNullOrWhiteSpace(Meta.Title) ? Meta.Id : Meta.Title;
 	}
 }
+
+
+public partial class VmSessionList {
+	public partial void BeginRename(SessMeta Meta) {
+		if (Meta is null || str.IsNullOrWhiteSpace(Meta.Id)) {
+			return;
+		}
+		Renaming = Meta;
+		RenameText = TitleOf(Meta);
+	}
+
+	public partial void CancelRename() {
+		Renaming = null;
+		RenameText = "";
+	}
+
+	public partial void ConfirmRename() {
+		Fire(ConfirmRenameAsync(default));
+	}
+
+	public partial async Task<nil> ConfirmRenameAsync(CT Ct) {
+		var Meta = Renaming;
+		if (Meta is null) {
+			return NIL;
+		}
+		if (Store is null) {
+			StatusText = Todo.I18n("未就緒：會話存儲尚未註冊");
+			return NIL;
+		}
+		var NewTitle = RenameText.Trim();
+		if (str.IsNullOrWhiteSpace(NewTitle)) {
+			StatusText = Todo.I18n("標題不能為空");
+			return NIL;
+		}
+		try {
+			Meta.Title = NewTitle;
+			await Store.UpdateMeta(Meta, Ct);
+			Renaming = null;
+			StatusText = Todo.I18n($"已重命名會話：{NewTitle}");
+			ReloadRequested?.Invoke();
+		} catch (Exception Ex) {
+			StatusText = Todo.I18n($"重命名失敗：{Ex.Message}");
+		}
+		return NIL;
+	}
+
+	public partial bool IsPinned(SessMeta Meta) {
+		return Meta is not null && _PinnedIds.Contains(Meta.Id);
+	}
+
+	public partial void TogglePin(SessMeta Meta) {
+		if (Meta is null || str.IsNullOrWhiteSpace(Meta.Id)) {
+			return;
+		}
+		if (!_PinnedIds.Remove(Meta.Id)) {
+			_PinnedIds.Add(Meta.Id);
+		}
+		StatusText = IsPinned(Meta)
+			? Todo.I18n($"已置頂會話：{TitleOf(Meta)}")
+			: Todo.I18n($"已取消置頂：{TitleOf(Meta)}");
+		FilterChanged?.Invoke();
+	}
+
+	public partial bool IsArchived(SessMeta Meta) {
+		return Meta is not null && _ArchivedIds.Contains(Meta.Id);
+	}
+
+	public partial void Archive(SessMeta Meta) {
+		if (Meta is null || str.IsNullOrWhiteSpace(Meta.Id)) {
+			return;
+		}
+		// 本地隱藏：不呼叫 Store.Delete，重開或重新載入仍會回來。
+		_ArchivedIds.Add(Meta.Id);
+		if (Selected?.Id == Meta.Id) {
+			Selected = null;
+		}
+		StatusText = Todo.I18n($"已歸檔會話（本地隱藏）：{TitleOf(Meta)}");
+		FilterChanged?.Invoke();
+	}
+}

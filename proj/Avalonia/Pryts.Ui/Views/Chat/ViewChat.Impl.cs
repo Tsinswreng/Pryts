@@ -220,7 +220,9 @@ public partial class ViewChat {
 		var Bottom = new Grid { Margin = new Thickness(0, 6, 0, 0) };
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
@@ -288,21 +290,74 @@ public partial class ViewChat {
 		Stop.OnClick(_ => Vm.Stop());
 		Stop.IsVisible(Vm, x => x.CanStop);
 
+		var ModelCombo = new ComboBox {
+			MinWidth = 170,
+			Height = 28,
+			Background = AppTheme.InputBg,
+			Foreground = AppTheme.TextPrimary,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Margin = new Thickness(8, 0),
+			PlaceholderText = Todo.I18n("未配置模型"),
+		};
+		ModelCombo.ItemsSource(Vm, x => x.Models);
+		ModelCombo.SelectedItem(Vm, x => x.SelectedModel, BindingMode.TwoWay);
+		ModelCombo.ItemTemplate(new Avalonia.Controls.Templates.FuncDataTemplate<ModelEntry>((Item, _) => {
+			if (Item is null) {
+				return null;
+			}
+			return new TextBlock {
+				Text = str.IsNullOrWhiteSpace(Item.Name) ? Item.Id : Item.Name,
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+			};
+		}));
+		ToolTip.SetTip(ModelCombo, Todo.I18n("在設定頁的 Models 填入模型清單（JSON 陣列，每項含 Id／Name）"));
+		ModelCombo.IsVisible(Vm, x => x.HasModels);
+		var NoModel = new TextBlock {
+			Text = Todo.I18n("未配置模型"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(8, 0),
+		};
+		NoModel.IsVisible(Vm, x => !x.HasModels);
+		ToolTip.SetTip(NoModel, Todo.I18n("在設定頁的 Models 填入模型清單（JSON 陣列，每項含 Id／Name）"));
+
 		Grid.SetColumn(Attach, 0);
 		Grid.SetColumn(Perm, 1);
 		Grid.SetColumn(Metrics, 2);
-		Grid.SetColumn(Send, 3);
-		Grid.SetColumn(Stop, 4);
+		Grid.SetColumn(ModelCombo, 3);
+		Grid.SetColumn(Send, 4);
+		Grid.SetColumn(Stop, 5);
 		Bottom.Children.Add(Attach);
 		Bottom.Children.Add(Perm);
 		Bottom.Children.Add(Metrics);
+		Bottom.Children.Add(ModelCombo);
+		Bottom.Children.Add(NoModel);
 		Bottom.Children.Add(Send);
 		Bottom.Children.Add(Stop);
 
-		Grid.SetRow(Box, 0);
-		Grid.SetRow(Bottom, 1);
-		Card.Children.Add(Box);
-		Card.Children.Add(Bottom);
+		var Hint = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			TextWrapping = TextWrapping.Wrap,
+			Margin = new Thickness(4, 2, 4, 0),
+		};
+		Hint.Text(Vm, x => x.InputHint);
+		Hint.IsVisible(Vm, x => x.HasInputHint);
+		var Cont = new Grid();
+		Cont.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
+		Grid.SetRow(Hint, 0);
+		Grid.SetRow(Box, 1);
+		Grid.SetRow(Bottom, 2);
+		Cont.Children.Add(Hint);
+		Cont.Children.Add(Box);
+		Cont.Children.Add(Bottom);
+		Grid.SetRow(Cont, 0);
+		Card.RowDefinitions = new RowDefinitions("*");
+		Card.Children.Clear();
+		Card.Children.Add(Cont);
 		return new Border {
 			Background = Brushes.Transparent,
 			Child = Card,
@@ -847,8 +902,12 @@ public partial class ViewChat {
 			VerticalAlignment = VAlign.Center,
 			Margin = new Thickness(8, 0, 0, 0),
 		};
-		Time.Text(Item, x => x.TimeText);
+		Time.Text(Item, x => x.MetaText);
 		Bar.Children.Add(Time);
+		// 預設低調，滑入該行才明顯：不搶正文的視線。
+		Bar.Opacity = 0.35;
+		Bar.PointerEntered += (_, _) => Bar.Opacity = 1;
+		Bar.PointerExited += (_, _) => Bar.Opacity = 0.35;
 		return Bar;
 	}
 

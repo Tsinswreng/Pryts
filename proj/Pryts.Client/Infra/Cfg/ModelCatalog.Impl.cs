@@ -55,9 +55,18 @@ public static partial class ModelCatalog{
 		if(Obj.ValueKind != JsonValueKind.Object){
 			return null;
 		}
-		if(!Obj.TryGetProperty(Name, out var El) || El.ValueKind != JsonValueKind.String){
-			return null;
+		// 鍵名大小寫不敏感: 配置文件常見 `Id`/`Name`, 程式內部用 `id`/`name`;
+		// 大小寫不同就當成沒配置, 使用者只會看到「未配置模型」而查不出原因。
+		if(Obj.TryGetProperty(Name, out var El) && El.ValueKind == JsonValueKind.String){
+			return El.GetString();
 		}
+		foreach(var Prop in Obj.EnumerateObject()){
+			if(str.Equals(Prop.Name, Name, StringComparison.OrdinalIgnoreCase)
+				&& Prop.Value.ValueKind == JsonValueKind.String){
+				return Prop.Value.GetString();
+			}
+		}
+		return null;
 		return El.GetString();
 	}
 }

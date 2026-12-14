@@ -63,6 +63,12 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	[Doc("使用者明確刪除的空工作區；不顯示在工作區清單。")]
 	readonly HashSet<str> _HiddenCwds = new(StringComparer.Ordinal);
 
+	[Doc("搜尋輸入框；搜尋圖標切換顯示與焦點。")]
+	TextBox? _SearchBox;
+
+	[Doc("重命名輸入框。")]
+	TextBox? _RenameBox;
+
 	[Doc("重建工作區分組。")]
 	public partial void RebuildGroups();
 

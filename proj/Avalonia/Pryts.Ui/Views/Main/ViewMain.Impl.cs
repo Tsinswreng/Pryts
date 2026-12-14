@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
@@ -23,6 +24,9 @@ public partial class ViewMain {
 
 	[Doc("側邊欄上次的寬度；折疊再展開時還原。")]
 	f64 _SidebarWidth = AppTheme.SidebarWidthPx;
+
+	[Doc("全域快捷鍵是否已掛上；避免 Build 重入時重複註冊。")]
+	bool _ShortcutsWired;
 
 	public partial ViewMain() {
 		// Vm 由業務層的 Di 門面解析；容器尚未建立或未註冊時退回 Mk()。
@@ -74,6 +78,14 @@ public partial class ViewMain {
 	}
 
 	protected override partial void OnAfterInitialized() {
+		if (!_ShortcutsWired) {
+			_ShortcutsWired = true;
+			if (TopLevel.GetTopLevel(this) is { } Top) {
+				Top.KeyDown += OnGlobalKeyDown;
+			} else {
+				Root.KeyDown += OnGlobalKeyDown;
+			}
+		}
 		// 耗時初始化不能在建構器或 Build 裡做；由 Vm 的 Fire 啟動。
 		Vm.Reload();
 		Vm.RefreshStats();
@@ -197,6 +209,8 @@ public partial class ViewMain {
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
 		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
 		_ViewSessions.Vm.RevealRequested = RevealFolder;
+		_ViewSessions.Vm.ForkRequested = Meta => Vm.ForkSession(Meta);
+		_ViewSessions.Vm.CanFork = () => Vm.Agent is not null;
 
 		// 對話區（重新生成／fork）切到新會話時，同步左側清單的選中項。
 		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
@@ -360,6 +374,8 @@ public partial class ViewMain {
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
 		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
 		_ViewSessions.Vm.RevealRequested = RevealFolder;
+		_ViewSessions.Vm.ForkRequested = Meta => Vm.ForkSession(Meta);
+		_ViewSessions.Vm.CanFork = () => Vm.Agent is not null;
 
 		// 4: 底部「更多」。次要入口不再佔用頂部導航列，展開時向上長。
 		var MoreMenu = new StackPanel { Spacing = 2, Margin = AppTheme.SidebarNavMargin };
@@ -427,6 +443,38 @@ public partial class ViewMain {
 			});
 		} catch (Exception Ex) {
 			Vm.StatusText = Todo.I18n($"無法開啟資料夾：{Ex.Message}");
+		}
+	}
+
+	[Doc("全域快捷鍵：Ctrl+Alt+N 新建、Ctrl+Shift+F 分叉；失敗時寫狀態列。")]
+	private void OnGlobalKeyDown(object? Sender, KeyEventArgs E) {
+		var Mods = E.KeyModifiers;
+		if (E.Key == Key.N
+			&& (Mods & KeyModifiers.Control) != 0
+			&& (Mods & KeyModifiers.Alt) != 0) {
+			E.Handled = true;
+			var Sel = Vm.SelectedSession;
+			if (Sel is null) {
+				Vm.StatusText = Todo.I18n("快捷鍵失效：沒有選中會話");
+				return;
+			}
+			Vm.NewSessionAt(Sel.Cwd);
+			return;
+		}
+		if (E.Key == Key.F
+			&& (Mods & KeyModifiers.Control) != 0
+			&& (Mods & KeyModifiers.Shift) != 0) {
+			E.Handled = true;
+			var Sel = Vm.SelectedSession;
+			if (Sel is null) {
+				Vm.StatusText = Todo.I18n("快捷鍵失效：沒有選中會話");
+				return;
+			}
+			if (Vm.Agent is null) {
+				Vm.StatusText = Todo.I18n("快捷鍵失效：會話服務尚未註冊");
+				return;
+			}
+			Vm.ForkSession(Sel);
 		}
 	}
 

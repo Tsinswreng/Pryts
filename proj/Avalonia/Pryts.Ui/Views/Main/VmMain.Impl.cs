@@ -58,6 +58,36 @@ public partial class VmMain {
 		Fire(NewSessionAtAsync(Cwd, default));
 	}
 
+	public partial void ForkSession(SessMeta Meta) {
+		Fire(ForkSessionAsync(Meta, default));
+	}
+
+	private partial async Task<nil> ForkSessionAsync(SessMeta Meta, CT Ct) {
+		if (Meta is null || str.IsNullOrWhiteSpace(Meta.Id)) {
+			StatusText = Todo.I18n("分叉失敗：沒有選中會話");
+			return NIL;
+		}
+		if (Agent is null) {
+			StatusText = Todo.I18n("分叉失敗：會話服務尚未註冊");
+			return NIL;
+		}
+		try {
+			var New = await Agent.Fork(Meta.Id, null, Ct);
+			StatusText = Todo.I18n($"已分叉會話：{TitleOf(Meta)}");
+			await Load(Ct);
+			var Target = Sessions.FirstOrDefault(One => One.Id == New.Id);
+			if (Target is not null) {
+				ActivateSession(Target);
+			} else {
+				_PendingSelectId = New.Id;
+				Reload();
+			}
+		} catch (Exception Ex) {
+			StatusText = Todo.I18n($"分叉失敗：{Ex.Message}");
+		}
+		return NIL;
+	}
+
 	public partial void TogglePerm() {
 		IsReadOnly = !IsReadOnly;
 		StatusText = PermText;
