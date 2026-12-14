@@ -42,9 +42,13 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	[Doc("建立控件樹。")]
 	protected override partial obj Build(VmSessionList Vm);
 
-	[Doc("把 Unix 毫秒格式化成兩行佈局用的本地時間；0 或非法值回空串。")]
-	private static partial str FormatTime(i64 Ms);
+	[Doc("工作區分組容器；選中項或清單變動時整批重建。")]
+	StackPanel? _GroupsHost;
 
-	[Doc("依當前選中項更新每列刪除按鈕的可見性。")]
-	private partial void UpdateDeleteButtons(VmSessionList Vm);
+	[Doc("已展開的工作區目錄。")]
+	readonly HashSet<str> _ExpandedCwds = new(StringComparer.Ordinal);
+
+	[Doc("重建工作區分組。")]
+	public partial void RebuildGroups();
+
 }

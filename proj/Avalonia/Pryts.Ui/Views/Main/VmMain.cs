@@ -1,6 +1,7 @@
 namespace Pryts.Ui.Views.Main;
 
 using System.Collections.ObjectModel;
+using Pryts.Client.Infra.Cfg;
 using Pryts.Core.Agent;
 using Pryts.Core.Infra;
 using Pryts.Core.Session;
@@ -25,9 +26,6 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 
 	[Doc("權限模式「只讀」在配置裡的字面值。")]
 	public const str PermReadOnly = "readonly";
-
-	[Doc("模型下拉的預設候選；配置裡的模型若不在其中會補進來。")]
-	static readonly str[] DefaultModelNames = ["deepseek-chat", "deepseek-reasoner"];
 
 	[Doc("供 `Mk()` 與依賴注入使用的無參構造器；解析不到服務時留 null。")]
 	protected partial VmMain();
@@ -66,12 +64,25 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 		}
 	}
 
-	[Doc("當前選中的模型；變動時寫回配置。")]
+	[Doc("把選中的模型寫進會話中繼資料；實現在 .Impl.cs。")]
+	private partial Task<nil> SaveSessModelAsync(SessMeta Meta, CT Ct);
+
+	[Doc("""
+	當前選中的模型；變動時寫回配置, 並更新當前會話的中繼資料。
+
+	*為何要寫回會話*: 頂欄的模型下拉如果不影響請求, 它就只是一個裝飾。
+	引擎每輪從會話中繼資料取模型(見 `SvcAgent.ResolveModel`), 故選中值必須落到會話上。
+	""")]
 	public str? SelectedModel {
 		get;
 		set {
 			if (SetProperty(ref field, value) && IsInited) {
 				WriteCfg(KeysAppCfg.Model, value ?? "");
+				// 選中模型要落到當前會話, 否則下一輪請求還是用會話原本的模型。
+				if (SelectedSession is { } Cur && !str.IsNullOrWhiteSpace(value)) {
+					Cur.Model = value;
+					Fire(SaveSessModelAsync(Cur, default));
+				}
 			}
 		}
 	}

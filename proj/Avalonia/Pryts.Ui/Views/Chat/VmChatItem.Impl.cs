@@ -197,8 +197,9 @@ public partial class VmChatToolItem {
 		// 2: 狀態只有兩種終態；失敗時連顏色與標題一起換，不讓人以為是成功輸出。
 		State = IsError ? EToolState.Failed : EToolState.Ok;
 
-		// 3: 結果預設展開：使用者最想知道的是「做了什麼、成了沒有」。
-		ResultExpanded = true;
+		// 3: 結果不自動展開；訊息流保持一行一行，要看結果再點開整張卡。
+		//    （狀態與耗時在標題列已經看得到，不必為了顯示成敗而展開正文。）
+		ResultExpanded = false;
 	}
 
 	public partial void ToggleArgs() {
@@ -241,6 +242,21 @@ public partial class VmChatToolItem {
 	public partial bool ShowResult {
 		get {
 			return ResultExpanded && HasResult;
+		}
+	}
+}
+
+public partial class VmChatToolItem {
+	[Doc("折疊指示符；展開時朝下，收起時朝右。")]
+	public partial bool ShowBody {
+		get {
+			return CardExpanded && HasResult;
+		}
+	}
+
+	public partial str HeaderGlyph {
+		get {
+			return CardExpanded ? "▾" : "▸";
 		}
 	}
 }

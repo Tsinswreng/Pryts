@@ -63,6 +63,14 @@ public partial class VmChat {
 		}
 	}
 
+	public partial str MetricsText {
+		get {
+			return str.IsNullOrWhiteSpace(UsageText)
+				? Todo.I18n("0 輪 · 0 步 · 0 tok · 快取 0 · 上下文 0%")
+				: UsageText;
+		}
+	}
+
 	public partial bool CanSend {
 		get {
 			return !IsRunning

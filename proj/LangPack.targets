@@ -19,7 +19,21 @@
 		<SkipLangPack Condition="'$(SkipLangPack)' == ''">false</SkipLangPack>
 	</PropertyGroup>
 
-	<Target Name="MkLangPack" BeforeTargets="BeforeBuild" Condition="'$(SkipLangPack)' != 'true'">
+	<!-- 語言包的輸入與輸出。
+		 每次建置都巢狀跑一次 `dotnet run` 會讓整個解決方案的建置序列化, 也讓
+		 多專案並行建置互相搶鎖。用 Inputs/Outputs 做增量: 譯文或生成器沒變就不跑。 -->
+	<ItemGroup>
+		<LangPackInputs Include="$(MSBuildThisFileDirectory)Pryts.I18nPack\**\*.cs" />
+		<LangPackInputs Include="$(MSBuildThisFileDirectory)Pryts.I18nPack\**\*.json" />
+		<LangPackInputs Include="$(MSBuildThisFileDirectory)Pryts.LangPack\**\*.cs" />
+		<LangPackInputs Include="$(MSBuildThisFileDirectory)Pryts.LangPack\**\*.csproj" />
+		<LangPackOutputs Include="$(LangPackOutDir)*.json" />
+	</ItemGroup>
+
+	<Target Name="MkLangPack" BeforeTargets="BeforeBuild"
+		Condition="'$(SkipLangPack)' != 'true'"
+		Inputs="@(LangPackInputs)"
+		Outputs="@(LangPackOutputs)">
 		<Exec Command="dotnet run --project &quot;$(LangPackProject)&quot; -c $(Configuration) -- &quot;$(LangPackArgDir)&quot;" />
 	</Target>
 

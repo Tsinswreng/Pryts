@@ -189,158 +189,118 @@ public partial class ViewChat {
 	}
 
 	public partial Control MkInputArea(Vm Vm) {
-		var Area = new StackGrid(IsRow: true);
-		// 四列都要有定義：StackGrid 只負責「第幾個孩子放第幾列」，
-		// 沒有 RowDefinitions 時四個孩子會全疊在同一個隱含列上。
-		Area.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto");
-		Area.Classes.Add(Cls.InputArea);
-		Area.Children(
-			MkImageRow(Vm),
-			MkEditor(Vm),
-			MkButtonBar(Vm),
-			MkStatusRow(Vm)
-		);
-		// StackGrid 是 Grid 的子類，沒有 Padding；要內距就包一層 Border，背景也順便由它提供。
-		return new Border {
-			Background = AppTheme.PanelBg,
-			Padding = ChatStyles.InputAreaPadding,
-			Child = Area,
+		// 一張撐滿寬的輸入卡片：上面是多行輸入，下面左「+」與權限、右用量與發送。
+		var Card = new Grid {
+			Background = AppTheme.CardBg,
+			Margin = new Thickness(16, 6, 16, 12),
+			MinHeight = 96,
 		};
-	}
+		Card.RowDefinitions = new RowDefinitions("*,Auto");
 
-	public partial Control MkImageRow(Vm Vm) {
-		// 只有附加圖片時才佔高度；沒有圖片時整列收起，輸入區維持緊湊。
-		var Row = new StackPanel {
-			Orientation = Orientation.Horizontal,
-			Spacing = 8,
-			Margin = new Thickness(0, 0, 0, 6),
-		};
-		Row.IsVisible(Vm, x => x.HasImages);
-
-		var Note = new TextBlock {
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-		};
-		Note.Text(Vm, x => x.ImageSummary);
-		_TxtImages = Note;
-
-		var Clear = new Button()
-			.With(B => {
-				_BtnClearImages = B;
-				B.OnClick(_ => Vm.ClearImages());
-			})
-			.Content(Todo.I18n("清除圖片"));
-		Clear.IsVisible(Vm, x => x.HasImages);
-
-		Row.Children.Add(Note);
-		Row.Children.Add(Clear);
-		return Row;
-	}
-
-	public partial Control MkEditor(Vm Vm) {
 		var Box = new TextBox {
 			AcceptsReturn = true,
 			TextWrapping = TextWrapping.Wrap,
-			MinHeight = ChatStyles.InputMinHeight,
-			MaxHeight = ChatStyles.InputMaxHeight,
-			Padding = ChatStyles.InputPadding,
-			Background = AppTheme.InputBg,
+			MinHeight = 48,
+			MaxHeight = 140,
+			Padding = new Thickness(4, 6, 4, 6),
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
 			Foreground = AppTheme.TextPrimary,
-			// 多行輸入時從上方開始排，文字不會在中間跳。
 			VerticalContentAlignment = VAlign.Top,
-			PlaceholderText = Todo.I18n("輸入訊息；Enter 發送、Shift+Enter 換行"),
+			PlaceholderText = Todo.I18n("發送訊息或建立任務，/ 呼叫指令，@ 檔案"),
 		};
 		_InputBox = Box;
 		Box.Text(Vm, x => x.InputText, BindingMode.TwoWay);
 		Box.OnKeyDown(OnInputKeyDown);
-		return Box;
-	}
 
-	public partial Control MkButtonBar(Vm Vm) {
-		// 四顆等寬：每個按鈕都撐滿自己的欄，欄與欄之間沒有 Margin，點擊判定不會出現空隙。
-		var Bar = new Grid {
-			MinHeight = AppTheme.BarHeight,
-			Margin = new Thickness(0, 8, 0, 0),
+		var Bottom = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+		var Attach = new Button {
+			Content = Todo.I18n("＋"),
+			Background = AppTheme.CapsuleBg,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = ChatStyles.ZeroRadius,
+			BorderThickness = new Thickness(0),
+			Width = 32,
+			Height = 28,
+			Padding = new Thickness(0),
+			HorizontalContentAlignment = HAlign.Center,
 		};
-		Bar.Classes.Add(Cls.InputBar);
-		for (var i = 0; i < 4; i++) {
-			Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		}
+		_BtnAttach = Attach;
+		Attach.OnClick(_ => PickImages());
 
-		var Attach = new Button()
-			.With(B => {
-				_BtnAttach = B;
-				B.OnClick(_ => PickImages());
-			})
-			.Content(Todo.I18n("附圖"));
+		var Perm = new Button {
+			Content = Todo.I18n("完全權限 ▾"),
+			Background = Brushes.Transparent,
+			Foreground = AppTheme.TextMuted,
+			CornerRadius = ChatStyles.ZeroRadius,
+			BorderThickness = new Thickness(0),
+			Height = 28,
+			Padding = new Thickness(8, 0),
+		};
+		Perm.OnClick(_ => Vm.StatusText = Todo.I18n("權限：完全"));
 
-		var Send = new Button()
-			.With(B => {
-				_BtnSend = B;
-				B.OnClick(_ => Vm.Send());
-			})
-			.Content(Todo.I18n("發送"));
+		var Metrics = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			HorizontalAlignment = HAlign.Right,
+			Margin = new Thickness(8, 0),
+		};
+		Metrics.Text(Vm, x => x.MetricsText);
+
+		var Send = new Button {
+			Content = Todo.I18n("發送"),
+			Background = AppTheme.Accent,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = ChatStyles.ZeroRadius,
+			BorderThickness = new Thickness(0),
+			Height = 28,
+			MinWidth = 64,
+			Padding = new Thickness(12, 0),
+		};
+		_BtnSend = Send;
+		Send.OnClick(_ => Vm.Send());
 		Send.IsEnabled(Vm, x => x.CanSend);
 
-		var StopBtn = new Button()
-			.With(B => {
-				_BtnStop = B;
-				B.OnClick(_ => Vm.Stop());
-			})
-			.Content(Todo.I18n("停止"));
-		StopBtn.IsEnabled(Vm, x => x.CanStop);
-
-		var Regen = new Button()
-			.With(B => {
-				_BtnRegenerate = B;
-				B.OnClick(_ => Vm.Regenerate());
-			})
-			.Content(Todo.I18n("重新生成"));
-		Regen.IsEnabled(Vm, x => x.CanRegenerate);
+		var Stop = new Button {
+			Content = Todo.I18n("停止"),
+			Background = AppTheme.CapsuleBg,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = ChatStyles.ZeroRadius,
+			BorderThickness = new Thickness(0),
+			Height = 28,
+			Padding = new Thickness(10, 0),
+			Margin = new Thickness(8, 0, 0, 0),
+		};
+		_BtnStop = Stop;
+		Stop.OnClick(_ => Vm.Stop());
+		Stop.IsVisible(Vm, x => x.CanStop);
 
 		Grid.SetColumn(Attach, 0);
-		Grid.SetColumn(Send, 1);
-		Grid.SetColumn(StopBtn, 2);
-		Grid.SetColumn(Regen, 3);
-		Bar.Children.Add(Attach);
-		Bar.Children.Add(Send);
-		Bar.Children.Add(StopBtn);
-		Bar.Children.Add(Regen);
-		return Bar;
-	}
+		Grid.SetColumn(Perm, 1);
+		Grid.SetColumn(Metrics, 2);
+		Grid.SetColumn(Send, 3);
+		Grid.SetColumn(Stop, 4);
+		Bottom.Children.Add(Attach);
+		Bottom.Children.Add(Perm);
+		Bottom.Children.Add(Metrics);
+		Bottom.Children.Add(Send);
+		Bottom.Children.Add(Stop);
 
-	public partial Control MkStatusRow(Vm Vm) {
-		var Row = new Grid {
-			Margin = new Thickness(0, 6, 0, 0),
+		Grid.SetRow(Box, 0);
+		Grid.SetRow(Bottom, 1);
+		Card.Children.Add(Box);
+		Card.Children.Add(Bottom);
+		return new Border {
+			Background = Brushes.Transparent,
+			Child = Card,
 		};
-		Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-
-		var Status = new TextBlock {
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-			TextTrimming = TextTrimming.CharacterEllipsis,
-		};
-		Status.Text(Vm, x => x.StatusText);
-		_TxtStatus = Status;
-
-		var Usage = new TextBlock {
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(12, 0, 0, 0),
-		};
-		Usage.Text(Vm, x => x.UsageText);
-		Usage.IsVisible(Vm, x => x.HasUsage);
-		_TxtUsage = Usage;
-
-		Grid.SetColumn(Status, 0);
-		Grid.SetColumn(Usage, 1);
-		Row.Children.Add(Status);
-		Row.Children.Add(Usage);
-		return Row;
 	}
 
 	public partial Control MkItem(VmChatItem Item) {
@@ -390,7 +350,8 @@ public partial class ViewChat {
 	public partial Control MkUserBubble(VmChatUserItem Item) {
 		var Stack = new StackPanel { Spacing = 4 };
 
-		var Text = new TextBlock {
+		// 訊息是使用者要複製的東西; 用 SelectableTextBlock, 不可選取等於只能看不能帶走。
+		var Text = new SelectableTextBlock {
 			TextWrapping = TextWrapping.Wrap,
 			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextPrimary,
@@ -419,7 +380,7 @@ public partial class ViewChat {
 		var Stack = new StackPanel { Spacing = 6 };
 		Stack.Children.Add(MkThinking(Item));
 
-		var Text = new TextBlock {
+		var Text = new SelectableTextBlock {
 			TextWrapping = TextWrapping.Wrap,
 			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextPrimary,
@@ -436,12 +397,11 @@ public partial class ViewChat {
 
 		Stack.Children.Add(Text);
 		Stack.Children.Add(Mark);
+		// 助手正文不再套框: DSH 的行形態是「文字直接排在行裡」, 只有用戶訊息才有底色。
 		return new Border {
-			Background = ChatStyles.BubbleAssistantBg,
-			BorderBrush = ChatStyles.BubbleAssistantBorder,
-			BorderThickness = new Thickness(1),
-			CornerRadius = ChatStyles.ZeroRadius,
-			Padding = ChatStyles.BubblePadding,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			Padding = new Thickness(0, 2, 0, 2),
 			HorizontalAlignment = HAlign.Stretch,
 			Child = Stack,
 		};
@@ -531,31 +491,20 @@ public partial class ViewChat {
 		Elapsed.Text(Item, x => x.ElapsedText);
 		Elapsed.IsVisible(Item, x => x.HasElapsed);
 
-		// 兩顆切換鈕排在同一行、等寬，貼齊卡片右緣；不要一顆在標頭、一顆在結果區，
-		// 那會被看成兩塊互不相干的控件。
-		var Toggle = new StackPanel {
-			Orientation = Orientation.Horizontal,
-			Spacing = 0,
-			VerticalAlignment = VAlign.Center,
-		};
-		var ArgsBtn = new Button()
+		// 單一折疊鈕: DSH 的行形態只有一個 chevron, 不是兩顆切換鈕。
+		var Toggle = new Button()
 			.With(B => {
-				B.OnClick(_ => Item.ToggleArgs());
+				B.OnClick(_ => {
+					Item.CardExpanded = !Item.CardExpanded;
+					Item.ResultExpanded = Item.CardExpanded;
+				});
 				B.FontSize = AppTheme.FontSmall;
-				B.Padding = new Thickness(10, 2, 10, 2);
-				B.MinWidth = 56;
-			})
-			.Content(Todo.I18n("參數"));
-		var ResultBtn = new Button()
-			.With(B => {
-				B.OnClick(_ => Item.ToggleResult());
-				B.FontSize = AppTheme.FontSmall;
-				B.Padding = new Thickness(10, 2, 10, 2);
-				B.MinWidth = 56;
-			})
-			.Content(Todo.I18n("結果"));
-		Toggle.Children.Add(ArgsBtn);
-		Toggle.Children.Add(ResultBtn);
+				B.Padding = new Thickness(8, 2, 8, 2);
+				B.MinWidth = 32;
+				B.Background = Brushes.Transparent;
+				B.BorderThickness = new Thickness(0);
+			});
+		Toggle.Content(Item, x => x.HeaderGlyph);
 
 		Grid.SetColumn(Dot, 0);
 		Grid.SetColumn(Name, 1);
@@ -584,7 +533,7 @@ public partial class ViewChat {
 			Padding = new Thickness(6),
 			Content = ArgsText,
 		};
-		ArgsScroll.IsVisible(Item, x => x.ArgsExpanded);
+		ArgsScroll.IsVisible(Item, x => x.CardExpanded);
 
 		// 3: 結果區塊。標題隨成敗改變，正文超長時截斷（全文仍在 Vm 裡，可複製）。
 		var ResultHead = new Grid();
@@ -600,8 +549,9 @@ public partial class ViewChat {
 
 		Grid.SetColumn(ResultTitle, 0);
 		ResultHead.Children.Add(ResultTitle);
+		ResultHead.IsVisible(Item, x => x.ShowBody);
 
-		var ResultText = new TextBlock {
+		var ResultText = new SelectableTextBlock {
 			FontFamily = ChatStyles.MonoFont,
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextPrimary,
@@ -617,7 +567,7 @@ public partial class ViewChat {
 			Padding = new Thickness(6),
 			Content = ResultText,
 		};
-		ResultScroll.IsVisible(Item, x => x.ShowResult);
+		ResultScroll.IsVisible(Item, x => x.ShowBody);
 
 		Stack.Children.Add(Head);
 		Stack.Children.Add(ArgsScroll);

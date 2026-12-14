@@ -80,18 +80,6 @@ public partial class ViewChat : AppViewBase<Vm> {
 	[Doc("建立輸入區塊。")]
 	public partial Control MkInputArea(Vm Vm);
 
-	[Doc("已附加圖片的說明列。")]
-	public partial Control MkImageRow(Vm Vm);
-
-	[Doc("多行輸入框。")]
-	public partial Control MkEditor(Vm Vm);
-
-	[Doc("按鈕列：附圖／發送／停止／重新生成，四顆等寬且無縫。")]
-	public partial Control MkButtonBar(Vm Vm);
-
-	[Doc("狀態列：左邊狀態文字、右邊用量。")]
-	public partial Control MkStatusRow(Vm Vm);
-
 	[Doc("輸入框的按鍵處理：Enter 發送、Shift+Enter 換行、Ctrl+V 嘗試貼上圖片。")]
 	public partial void OnInputKeyDown(Avalonia.Input.KeyEventArgs E);
 

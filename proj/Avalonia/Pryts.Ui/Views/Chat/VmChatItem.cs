@@ -216,6 +216,7 @@ public partial class VmChatToolItem : VmChatItem {
 				OnPropertyChanged(nameof(ResultDisplay));
 				OnPropertyChanged(nameof(ResultHeader));
 				OnPropertyChanged(nameof(ShowResult));
+				OnPropertyChanged(nameof(ShowBody));
 			}
 		}
 	}
@@ -228,6 +229,7 @@ public partial class VmChatToolItem : VmChatItem {
 				OnPropertyChanged(nameof(ResultDisplay));
 				OnPropertyChanged(nameof(ResultHeader));
 				OnPropertyChanged(nameof(ShowResult));
+				OnPropertyChanged(nameof(ShowBody));
 			}
 		}
 	} = "";
@@ -271,7 +273,28 @@ public partial class VmChatToolItem : VmChatItem {
 		set { SetProperty(ref field, value); }
 	}
 
-	[Doc("結果區塊是否展開；預設展開，因為成敗通常是最想看的。")]
+	[Doc("整張工具卡是否展開；預設收起，訊息流才是一行一行的。")]
+	public bool CardExpanded {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(HeaderGlyph));
+				OnPropertyChanged(nameof(ShowBody));
+			}
+		}
+	}
+
+	[Doc("折疊指示符；展開時朝下，收起時朝右。")]
+	public partial str HeaderGlyph { get; }
+
+	[Doc("""
+	展開且確有結果時才顯示結果區。
+	*為何不寫在綁定裡*: Avalonia 的編譯期綁定不支援 `&&` 這類複合運算式,
+	寫成 `x => x.A && x.B` 會在執行期丟 ViewBuildingException。
+	""")]
+	public partial bool ShowBody { get; }
+
+	[Doc("結果區塊是否展開；預設收起，訊息流才是一行一行的，要看再點開。")]
 	public bool ResultExpanded {
 		get;
 		set {
@@ -279,7 +302,7 @@ public partial class VmChatToolItem : VmChatItem {
 				OnPropertyChanged(nameof(ShowResult));
 			}
 		}
-	} = true;
+	} = false;
 
 	[Doc($$"""
 	設定工具結果。

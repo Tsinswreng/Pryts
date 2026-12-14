@@ -74,16 +74,16 @@ public partial class TestVmChat {
 		await Vm.SendAsync("跑", CT.None);
 
 		var Card = Vm.Items.OfType<VmChatToolItem>().Single();
-		// 1: 預設：參數收起、結果展開，清單才不會一進來就被參數淹沒。
+		// 1: 預設全收起：訊息流是一行一行的，要看再點開（與 DSH 的行形態一致）。
 		T(!Card.ArgsExpanded, "參數預設應收起");
-		T(Card.ResultExpanded, "結果預設應展開");
+		T(!Card.ResultExpanded, "結果預設應收起");
 		T(Card.ArgsDisplay.Contains("\"y\":2", StringComparison.Ordinal), "參數文字應可取得");
 
 		// 2: 切換後狀態翻轉。
 		Card.ToggleArgs();
 		T(Card.ArgsExpanded, "切換後參數應展開");
 		Card.ToggleResult();
-		T(!Card.ResultExpanded, "切換後結果應收起");
+		T(Card.ResultExpanded, "切換後結果應展開");
 		Card.ToggleArgs();
 		T(!Card.ArgsExpanded, "再切換一次應回到收起");
 		return NIL;

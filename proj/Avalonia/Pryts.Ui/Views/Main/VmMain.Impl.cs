@@ -1,6 +1,7 @@
 namespace Pryts.Ui.Views.Main;
 
 using Microsoft.Extensions.DependencyInjection;
+using Pryts.Client.Infra.Cfg;
 using Pryts.Core.Agent;
 using Pryts.Core.Infra;
 using Pryts.Core.Session;
@@ -220,9 +221,11 @@ public partial class VmMain {
 	}
 
 	private partial void LoadCfg() {
-		// 1: 模型候選。配置裡的模型優先，且一定要出現在下拉裡。
-		foreach (var Name in DefaultModelNames) {
-			if (!Models.Contains(Name, StringComparer.Ordinal)) {
+		// 1: 模型候選只來自配置的模型目錄與當前模型, 不再寫死任何供應商名字。
+		Models.Clear();
+		foreach (var One in ModelCatalog.Parse(AppCfg.Inst.Get(KeysAppCfg.Models))) {
+			var Name = str.IsNullOrWhiteSpace(One.Name) ? One.Id : One.Name;
+			if (!str.IsNullOrWhiteSpace(Name) && !Models.Contains(Name, StringComparer.Ordinal)) {
 				Models.Add(Name);
 			}
 		}
@@ -241,6 +244,19 @@ public partial class VmMain {
 
 		// 3: 工作目錄；空串表示由 ResolveCwd 在建立會話時再決定。
 		Cwd = AppCfg.Inst.Get(KeysAppCfg.Cwd);
+	}
+
+	[Doc("把當前選中的模型寫進會話中繼資料; 失敗只記狀態列, 不影響界面。")]
+	private partial async Task<nil> SaveSessModelAsync(SessMeta Meta, CT Ct) {
+		if (Store is null) {
+			return NIL;
+		}
+		try {
+			await Store.UpdateMeta(Meta, Ct);
+		} catch (Exception Ex) {
+			HandleErr(Ex);
+		}
+		return NIL;
 	}
 
 	private static partial void WriteCfg<T>(Tsinswreng.CsKeyNode.IKeyNode<T> Key, T Value) {

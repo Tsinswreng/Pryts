@@ -80,133 +80,193 @@ public partial class ViewSessionList {
 		};
 		ConfirmPanel.IsVisible(Vm, x => x.IsConfirmingDelete);
 
-		// 3: 清單。外層 ScrollViewer 負責「內容超過高度時仍可滾動」；
-		//    ListBox 的內部滾動區只保留虛擬化，不另外顯示滾動條。
-		var List = new ListBox {
-			Background = Brushes.Transparent,
-			BorderThickness = new Thickness(0),
+		// 3: 工作區分組清單。資料仍來自 Vm.Sessions；分組與展開狀態只活在視圖層。
+		var AreaHead = new Grid { Margin = new Thickness(12, 6, 8, 4) };
+		AreaHead.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		AreaHead.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		var AreaTitle = new TextBlock {
+			Text = Todo.I18n("工作區"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
 		};
-		_ListSessions = List;
-		List.ItemsSource(Vm, x => x.Sessions);
-		List.SelectedItem(Vm, x => x.Selected, BindingMode.TwoWay);
-		List.SelectionChanged += (_, _) => UpdateDeleteButtons(Vm);
-
-		_DeleteButtons.Clear();
-		List.ItemTemplate(new FuncDataTemplate<SessMeta>((Item, _) => {
-			if (Item is null) {
-				return null;
-			}
-
-			var TitleText = string.IsNullOrWhiteSpace(Item.Title) ? Item.Id : Item.Title;
-			var TitleBlock = new TextBlock {
-				Text = TitleText,
-				FontSize = AppTheme.FontNormal,
-				Foreground = AppTheme.TextPrimary,
-				TextWrapping = TextWrapping.NoWrap,
-				TextTrimming = TextTrimming.CharacterEllipsis,
-				HorizontalAlignment = HorizontalAlignment.Stretch,
-				VerticalAlignment = VAlign.Center,
+		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+		foreach (var Glyph in new[] { "⌕", "⇅", "＋" }) {
+			var B = new Button {
+				Content = new TextBlock { Text = Glyph, FontSize = 14, Foreground = AppTheme.TextMuted },
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0),
+				CornerRadius = new CornerRadius(0),
+				Width = 22,
+				Height = 22,
+				Padding = new Thickness(0),
+				HorizontalContentAlignment = HAlign.Center,
 			};
-			var TimeBlock = new TextBlock {
-				Text = FormatTime(Item.UpdatedAt == 0 ? Item.CreatedAt : Item.UpdatedAt),
-				FontSize = AppTheme.FontSmall,
-				Foreground = AppTheme.TextMuted,
-				TextWrapping = TextWrapping.NoWrap,
-				TextTrimming = TextTrimming.CharacterEllipsis,
-				HorizontalAlignment = HorizontalAlignment.Stretch,
-			};
-			var Left = new StackPanel {
-				Spacing = 3,
-				VerticalAlignment = VAlign.Center,
-				HorizontalAlignment = HorizontalAlignment.Stretch,
-			}.Children(TitleBlock, TimeBlock);
+			B.OnClick(_ => Vm.StatusText = Todo.I18n("尚未實作"));
+			Icons.Children.Add(B);
+		}
+		Grid.SetColumn(AreaTitle, 0);
+		Grid.SetColumn(Icons, 1);
+		AreaHead.Children.Add(AreaTitle);
+		AreaHead.Children.Add(Icons);
 
-			var BtnDelete = new Button {
-				Content = Todo.I18n("刪除"),
-				FontSize = AppTheme.FontSmall,
-				Padding = new Thickness(8, 4),
-				MinHeight = 28,
-				VerticalAlignment = VAlign.Center,
-				HorizontalAlignment = HorizontalAlignment.Stretch,
-				IsVisible = Vm.Selected?.Id == Item.Id,
-			};
-			BtnDelete.OnClick(_ => Vm.RequestDelete(Item));
-			_DeleteButtons[Item.Id] = BtnDelete;
-
-			var Row = new Grid {
-				Margin = AppTheme.SessionRowMargin,
-				Height = AppTheme.SessionRowHeight,
-			};
-			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-			Grid.SetColumn(Left, 0);
-			Grid.SetColumn(BtnDelete, 1);
-			Row.Children.Add(Left);
-			Row.Children.Add(BtnDelete);
-
-			// 刪除按鈕只在 hover 或選中時出現，避免每一列都掛一顆按鈕搶視覺。
-			Row.PointerEntered += (_, _) => BtnDelete.IsVisible = true;
-			Row.PointerExited += (_, _) => BtnDelete.IsVisible = Vm.Selected?.Id == Item.Id;
-			return Row;
-		}));
-
-		// 4: 空狀態。清單為空時在中央給出下一步，而不是一片空白。
-		var Empty = new StackPanel {
-			Spacing = 8,
-			HorizontalAlignment = HorizontalAlignment.Center,
-			VerticalAlignment = VerticalAlignment.Center,
-		}.Children(
-			new TextBlock {
-				Text = Todo.I18n("還沒有會話"),
-				FontSize = AppTheme.FontSubTitle,
-				Foreground = AppTheme.TextPrimary,
-				HorizontalAlignment = HorizontalAlignment.Center,
-			},
-			new TextBlock {
-				Text = Todo.I18n("點左上「新建會話」開始"),
-				FontSize = AppTheme.FontSmall,
-				Foreground = AppTheme.TextMuted,
-				HorizontalAlignment = HorizontalAlignment.Center,
-			}
-		);
-		Empty.IsVisible(Vm, x => x.IsEmpty);
-
-		var ListHost = new Grid();
-		ListHost.Children.Add(List);
-		ListHost.Children.Add(Empty);
-
+		_GroupsHost = new StackPanel { Spacing = 2 };
 		var Scroll = new ScrollViewer {
 			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-			Content = ListHost,
-			Background = AppTheme.WindowBg,
+			Content = _GroupsHost,
 		};
 
-		// 5: 組裝。Rows 的 * 讓清單吃掉剩餘高度；View 本身撐滿父容器。
-		Root.Rows("Auto,Auto,*")
-			.Background(AppTheme.WindowBg)
-			.Children(Header, ConfirmPanel, Scroll);
+		Vm.Sessions.CollectionChanged += (_, _) => RebuildGroups();
+		Vm.PropertyChanged += (_, E) => {
+			if (E.PropertyName == nameof(VmSessionList.Selected)) {
+				RebuildGroups();
+			}
+		};
+		RebuildGroups();
+
+		var Root = new StackGrid(IsRow: true);
+		Root.RowDefinitions = new RowDefinitions("Auto,Auto,*");
+		Root.Children(ConfirmPanel, AreaHead, Scroll);
 		return Root;
 	}
 
-	[Doc("依當前選中項更新每列刪除按鈕的可見性。")]
-	private partial void UpdateDeleteButtons(VmSessionList Vm) {
-		foreach (var (Id, Button) in _DeleteButtons) {
-			Button.IsVisible = Vm.Selected?.Id == Id;
+	public partial void RebuildGroups() {
+		if (_GroupsHost is null || _ListSessions is not null) {
+			// 新版不再使用 ListBox；保留 _ListSessions 為 null 以表示已切換。
+		}
+		if (_GroupsHost is null) {
+			return;
+		}
+		_GroupsHost.Children.Clear();
+		var Vm = this.Vm;
+		var Groups = Vm.Sessions
+			.GroupBy(x => str.IsNullOrWhiteSpace(x.Cwd) ? "—" : x.Cwd)
+			.OrderByDescending(g => g.Max(x => x.UpdatedAt))
+			.ToList();
+		foreach (var G in Groups) {
+			var Cwd = G.Key;
+			var Name = Cwd.TrimEnd('/', '\\').Split('/', '\\').LastOrDefault() ?? Cwd;
+			if (Name.Length > 18) {
+				Name = Name[..18] + "…";
+			}
+			var Expanded = _ExpandedCwds.Contains(Cwd);
+			var All = G.OrderByDescending(x => x.UpdatedAt).ToList();
+			var Shown = Expanded ? All : All.Take(8).ToList();
+
+			var Head = new Button {
+				Content = new TextBlock {
+					Text = $"📁 {Name}  {(Expanded ? "▾" : "▸")}",
+					FontSize = AppTheme.FontSmall,
+					Foreground = AppTheme.TextMuted,
+				},
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0),
+				CornerRadius = new CornerRadius(0),
+				HorizontalAlignment = HAlign.Stretch,
+				HorizontalContentAlignment = HAlign.Left,
+				Padding = new Thickness(12, 4),
+			};
+			Head.OnClick(_ => {
+				if (!_ExpandedCwds.Remove(Cwd)) {
+					_ExpandedCwds.Add(Cwd);
+				}
+				RebuildGroups();
+			});
+			_GroupsHost.Children.Add(Head);
+
+			foreach (var Meta in Shown) {
+				var Selected = Vm.Selected?.Id == Meta.Id;
+				var Title = str.IsNullOrWhiteSpace(Meta.Title) ? Meta.Id : Meta.Title;
+				var Row = new Grid { Height = 44 };
+				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+				Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+				var T = new TextBlock {
+					Text = Title,
+					FontSize = AppTheme.FontNormal,
+					Foreground = AppTheme.TextPrimary,
+					TextTrimming = TextTrimming.CharacterEllipsis,
+					VerticalAlignment = VAlign.Center,
+					Margin = new Thickness(24, 0, 6, 0),
+				};
+				var Ago = new TextBlock {
+					Text = Relative(Meta.UpdatedAt),
+					FontSize = AppTheme.FontSmall,
+					Foreground = AppTheme.TextMuted,
+					VerticalAlignment = VAlign.Center,
+				};
+				Grid.SetColumn(T, 0);
+				Grid.SetColumn(Ago, 1);
+				Row.Children.Add(T);
+				Row.Children.Add(Ago);
+				if (Selected) {
+					var Del = new Button {
+						Content = new TextBlock { Text = Todo.I18n("刪除"), FontSize = AppTheme.FontSmall, Foreground = AppTheme.TextPrimary },
+						Background = Brushes.Transparent,
+						BorderThickness = new Thickness(0),
+						CornerRadius = new CornerRadius(0),
+						Padding = new Thickness(8, 2),
+					};
+					Del.OnClick(_ => Vm.RequestDelete(Meta));
+					Grid.SetColumn(Del, 2);
+					Row.Children.Add(Del);
+				}
+				var Btn = new Button {
+					Content = Row,
+					Background = Selected ? AppTheme.SelectedBg : Brushes.Transparent,
+					BorderThickness = new Thickness(0),
+					CornerRadius = new CornerRadius(0),
+					HorizontalAlignment = HAlign.Stretch,
+					HorizontalContentAlignment = HAlign.Stretch,
+					Padding = new Thickness(0),
+				};
+				Btn.OnClick(_ => {
+					Vm.Selected = Meta;
+				});
+				_GroupsHost.Children.Add(Btn);
+			}
+			if (All.Count > 8) {
+				var More = new Button {
+					Content = new TextBlock {
+						Text = Expanded
+							? Todo.I18n("收起")
+							: Todo.I18n($"展開其餘 {All.Count - 8} 個會話"),
+						FontSize = AppTheme.FontSmall,
+						Foreground = AppTheme.TextMuted,
+					},
+					Background = Brushes.Transparent,
+					BorderThickness = new Thickness(0),
+					CornerRadius = new CornerRadius(0),
+					HorizontalAlignment = HAlign.Stretch,
+					HorizontalContentAlignment = HAlign.Left,
+					Padding = new Thickness(24, 4),
+				};
+				More.OnClick(_ => {
+					if (!_ExpandedCwds.Remove(Cwd)) {
+						_ExpandedCwds.Add(Cwd);
+					}
+					RebuildGroups();
+				});
+				_GroupsHost.Children.Add(More);
+			}
 		}
 	}
 
-	[Doc("把 Unix 毫秒格式化成兩行佈局用的本地時間；0 或非法值回空串。")]
-	private static partial str FormatTime(i64 Ms) {
+	static str Relative(i64 Ms) {
 		if (Ms <= 0) {
 			return "";
 		}
-		try {
-			return DateTimeOffset.FromUnixTimeMilliseconds(Ms)
-				.ToLocalTime()
-				.ToString("yyyy-MM-dd HH:mm");
-		} catch (ArgumentOutOfRangeException) {
-			return "";
-		}
+		var Delta = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - Ms;
+		var Min = Delta / 60000;
+		if (Min < 1) return Todo.I18n("剛剛");
+		if (Min < 60) return Todo.I18n($"{Min} 分鐘");
+		var H = Min / 60;
+		if (H < 24) return Todo.I18n($"{H} 小時");
+		var D = H / 24;
+		return Todo.I18n($"{D} 天");
 	}
+
+
+
 }
