@@ -32,8 +32,8 @@ public partial class SvcMcpClient : IAsyncDisposable{
 	[Doc("收到的伺服器通知(原始 JSON 行), 供排查; 只保留最近若干條。")]
 	public IList<str> Notifications {get;} = [];
 
-	[Doc("是否已啟動且子進程還在。")]
-	public bool IsRunning => Transport.Pid is not null;
+	[Doc("是否已啟動、子進程還在, 且讀取迴圈沒有失敗。")]
+	public bool IsRunning => Transport.Pid is not null && Failure is null;
 
 	[Doc("子進程 id; 未啟動或已釋放時為 null。測試靠它確認進程真的被回收。")]
 	public i32? Pid => Transport.Pid;
@@ -49,6 +49,14 @@ public partial class SvcMcpClient : IAsyncDisposable{
 
 	[Doc("讀取迴圈; 啟動後一直跑到子進程關閉輸出。")]
 	private Task? _ReadLoop;
+
+	[Doc("""
+	讀取迴圈失敗的原因; null 表示沒有失敗。
+
+	*為何要有這個狀態*: 迴圈是 detached 任務, 例外若只往上拋就變成未觀察任務,
+	呼叫方只會看到請求逾時, 查不到真正原因; 記在這裡之後, `IsRunning` 與錯誤訊息都能反映它。
+	""")]
+	public McpErr? Failure {get;set;}
 
 	[Doc($$"""
 	建立客戶端(尚未啟動), 使用預設選項。

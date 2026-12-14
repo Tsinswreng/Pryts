@@ -48,12 +48,18 @@ public partial class AcpMethodHandlers {
 			W.WriteStartObject();
 			W.WriteString(AcpWire.Id, AcpWire.ConfigModelId);
 			W.WriteString(AcpWire.Name, AcpTexts.ModelOptionName);
+			// 1: 沒有當前值也沒有候選值 = 宿主沒配置模型。空下拉本身看不出原因,
+			//    故用 description 明確說明「未配置」, 而不是讓客戶端以為壞了。
+			var Choices = MkModelChoices(Sess);
+			if (Choices.Count == 0) {
+				W.WriteString(AcpWire.Description, AcpTexts.ModelNotConfigured);
+			}
 			W.WriteString(AcpWire.ContentType, AcpWire.ConfigType);
-			// 1: 當前值一定寫(可能是空字串: 表示還沒選); 客戶端靠它顯示目前模型。
+			// 2: 當前值一定寫(可能是空字串: 表示還沒選); 客戶端靠它顯示目前模型。
 			W.WriteString(AcpWire.CurrentValue, Sess.Model ?? "");
 			W.WriteStartArray(AcpWire.Options);
-			// 2: 可選值 = 宿主給的清單 + 當前值(避免「當前值不在清單裡」這種不一致)。
-			foreach (var Model in MkModelChoices(Sess)) {
+			// 3: 可選值 = 宿主給的清單 + 當前值(避免「當前值不在清單裡」這種不一致)。
+			foreach (var Model in Choices) {
 				W.WriteStartObject();
 				W.WriteString(AcpWire.Value, Model);
 				W.WriteString(AcpWire.Name, Model);

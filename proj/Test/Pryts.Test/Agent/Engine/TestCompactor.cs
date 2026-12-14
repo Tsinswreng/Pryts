@@ -23,4 +23,7 @@ public partial class TestAgentEngine {
 
 	[Doc("每條工具結果都先壓成頭尾短版，避免大量檔案內容吃掉摘要預算。")]
 	public partial Task<nil> Compact_SlimsToolContent(obj? O);
+
+	[Doc("壓縮輸入要回新清單，不得就地改呼叫方給的訊息。")]
+	public partial Task<nil> Compact_SlimDoesNotMutateInput(obj? O);
 }

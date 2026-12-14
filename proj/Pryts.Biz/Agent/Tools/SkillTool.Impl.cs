@@ -20,9 +20,16 @@ public partial class SkillTool {
 			return Task.FromResult(ToolOuts.Err(E2!));
 		}
 
-		// 2: 解析技能根目錄。順序與系統提示共用同一套規則(見 SkillRoots):
-		//    顯式 paths → 環境變數 → 由 cwd 向上找。不再用工作目錄圍籬擋掉工作區根。
-		var Dirs = SkillRoots.Resolve(Ctx.Cwd, RawPaths);
+		// 2: 解析技能根目錄。模型給的 `paths` 只允許在工作目錄之下——
+		//    它不該能讀工作區以外的東西; 宿主配置的根(環境變數／向上找到的)不受此限。
+		var Explicit = new List<str>();
+		foreach (var Raw in RawPaths) {
+			if (!ToolPath.TryResolveInCwd(Raw, Ctx.Cwd, out var Full, out var PErr)) {
+				return Task.FromResult(ToolOuts.Err(PErr!));
+			}
+			Explicit.Add(Full);
+		}
+		var Dirs = SkillRoots.Resolve(Ctx.Cwd, Explicit);
 
 		// 3: 不帶名稱：列出清單。
 		if (str.IsNullOrWhiteSpace(Name)) {

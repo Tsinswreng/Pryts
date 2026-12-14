@@ -46,4 +46,18 @@ public static partial class SessEvProjector {
 	#Note[保留開頭是因為投影後的第一條訊息是上一次的摘要; 只留結尾會讓每次壓縮都丟掉更早的事實。]
 	""")]
 	public static partial str RenderForSummary(IList<LlmMsg> Msgs, i32 MaxChars);
+
+	[Doc($$"""
+	取字串開頭 {{nameof(Len)}} 個字元; 不切開代理對(emoji 等)。
+	#Prm[{{nameof(S)}}][來源字串。]
+	#Prm[{{nameof(Len)}}][要保留的字元數。]
+	""")]
+	public static partial str SafeHead(str S, i32 Len);
+
+	[Doc($$"""
+	取字串結尾 {{nameof(Len)}} 個字元; 不切開代理對。
+	#Prm[{{nameof(S)}}][來源字串。]
+	#Prm[{{nameof(Len)}}][要保留的字元數。]
+	""")]
+	public static partial str SafeTail(str S, i32 Len);
 }

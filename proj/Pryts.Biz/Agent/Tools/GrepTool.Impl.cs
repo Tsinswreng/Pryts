@@ -74,22 +74,33 @@ public partial class GrepTool {
 		// 4: 收集全部命中。超過上限時仍要繼續掃完，才能把「完整結果」落檔；
 		//    不能像以前一樣一到上限就停，否則 spill 出來的只是被截斷的那一份。
 		var Hits = new List<Hit>();
+		// 顯示只取前 N 筆, 但 spill 需要多一點完整命中, 故收集上限放寬到 N 的十倍;
+		// 仍設硬上限, 避免寬鬆正則把整棵樹的命中都留在記憶體。
+		var CollectCap = (i32)Math.Min(Math.Max((i32)MaxResults * 10, 1000), 5000);
+		var LimitReached = false;
 		if (IsSingleFile) {
 			var Name = System.IO.Path.GetFileName(Base);
 			if (Glob is null || Glob.IsMatch(Name)) {
-				var Err = await ScanFile(Base, DisplayPath(Ctx.Cwd, Base), Rx, Hits, Ct);
+				var Err = await ScanFile(Base, DisplayPath(Ctx.Cwd, Base), Rx, Hits, CollectCap, Ct);
 				if (Err is not null) {
 					return ToolOuts.Err(Err);
 				}
+				LimitReached = Hits.Count >= (i32)MaxResults;
 			}
 		} else {
 			foreach (var F in FileWalk.Enumerate(Base)) {
 				if (Glob is not null && !Glob.IsMatch(F.Rel)) {
 					continue;
 				}
-				var Err = await ScanFile(F.Full, DisplayPath(Ctx.Cwd, F.Full), Rx, Hits, Ct);
+				var Err = await ScanFile(F.Full, DisplayPath(Ctx.Cwd, F.Full), Rx, Hits, CollectCap, Ct);
 				if (Err is not null) {
 					return ToolOuts.Err(Err);
+				}
+				if (Hits.Count >= (i32)MaxResults) {
+					LimitReached = true;
+				}
+				if (Hits.Count >= CollectCap) {
+					break;
 				}
 			}
 		}
@@ -110,7 +121,7 @@ public partial class GrepTool {
 			var H = Hits[i];
 			Sb.Append(H.File).Append(':').Append(H.Line).Append(':').Append(H.Text).Append('\n');
 		}
-		if (Hits.Count > Take) {
+		if (LimitReached || Hits.Count > Take) {
 			Sb.Append(
 				$"[truncated: stopped at maxResults={MaxResults}; narrow `path`/`glob` or raise `maxResults` (hard cap {MaxResultsCap})]\n"
 			);
@@ -136,6 +147,7 @@ public partial class GrepTool {
 		,str Display
 		,Regex Rx
 		,List<Hit> Hits
+		,i32 MaxHits
 		,CT Ct
 	) {
 		// 1: 先看大小。取不到大小（競態刪除）就當作跳過。
@@ -193,6 +205,11 @@ public partial class GrepTool {
 					Line = LineNo,
 					Text = ToolOuts.TruncateLine(Line, MaxLineChars),
 				});
+				// 達到上限就停: 掃完整棵樹只為了湊 spill 的完整清單, 對大倉庫是純浪費;
+				// spill 的内容以本次實際掃到的為準, 訊息裡已標明 truncated。
+				if (Hits.Count >= MaxHits) {
+					return null;
+				}
 			}
 			return null;
 		} catch (RegexMatchTimeoutException) {

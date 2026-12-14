@@ -100,6 +100,8 @@ public partial class TestWebTools{
 		var Fetch = new SvcWebFetch(Handler);
 		Fetch.Opt = new OptWeb{
 			Timeout = TimeSpan.FromSeconds(5),
+			// 端點是 `fake.local`, 不存在的名字; 放行私網才不會先卡在 DNS。
+			AllowPrivate = true,
 			// 端點指向假位址: 相對網址還原才有確定的基準。
 			SearchEndpoint = "http://fake.local/html/",
 		};

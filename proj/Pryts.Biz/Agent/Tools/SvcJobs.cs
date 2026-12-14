@@ -30,6 +30,9 @@ public partial class SvcJobs : IDisposable {
 	[Doc("已結束任務的保留時長；逾時從管理器移除並釋放進程句柄。")]
 	public static readonly TimeSpan FinishedRetention = TimeSpan.FromMinutes(10);
 
+	[Doc("輸出被截斷時用來落完整全文；可為 null（例如測試或未接存儲）。")]
+	public SvcSpill? Spill {get;set;}
+
 	[Doc("任務列表的鎖；只保護字典本身，不保護單個任務的輸出。")]
 	readonly obj _Gate = new();
 
@@ -63,6 +66,8 @@ public partial class SvcJobs : IDisposable {
 		public i64 OutputChars {get;set;}
 		[Doc("輸出是否已因上限被截斷。")]
 		public bool OutputTruncated {get;set;}
+		[Doc("完整輸出落檔的路徑；未截斷或落檔失敗時為空串。")]
+		public str SpillPath {get;set;} = "";
 	}
 
 	[Doc("讀取任務輸出的結果。")]
@@ -81,6 +86,8 @@ public partial class SvcJobs : IDisposable {
 		public bool TimedOut {get;set;}
 		[Doc("輸出是否已因上限被截斷。")]
 		public bool OutputTruncated {get;set;}
+		[Doc("完整輸出落檔的路徑；未截斷或落檔失敗時為空串。")]
+		public str SpillPath {get;set;} = "";
 	}
 
 	[Doc("終止任務的結果。")]
@@ -111,8 +118,15 @@ public partial class SvcJobs : IDisposable {
 		public readonly obj Gate = new();
 		[Doc("進程本體；終止後仍保留以讀退出碼。")]
 		public Process? Proc;
-		[Doc("合併後的 stdout／stderr。")]
+		[Doc("合併後的 stdout／stderr（受上限）。")]
 		public readonly StringBuilder Output = new();
+		[Doc("完整輸出；不受上限，任務結束時若被截斷就落檔。")]
+		public readonly StringBuilder Full = new();
+		[Doc("完整輸出落檔的路徑；未截斷時為空串。")]
+		public str SpillPath = "";
+		[Doc("stdout／stderr 的讀取工作；進程結束後要先等它們收尾。")]
+		public Task? OutPump;
+		public Task? ErrPump;
 		[Doc("是否仍在跑。")]
 		public bool Running = true;
 		[Doc("退出碼；未結束時為 null。")]

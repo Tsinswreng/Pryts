@@ -111,6 +111,8 @@ public static class AcpWire {
 	public const str Options = "options";
 	[Doc("配置選項當前值。")]
 	public const str CurrentValue = "currentValue";
+	[Doc("配置選項的說明; 未配置模型時用它標明原因。")]
+	public const str Description = "description";
 	[Doc("配置選項型別: select 或 boolean。")]
 	public const str ConfigType = "select";
 	[Doc("代理商名稱與版本。")]

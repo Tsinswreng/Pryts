@@ -32,4 +32,14 @@ public class OptWeb{
 
 	[Doc("搜尋結果條數硬上限; 模型要求的條數會被夾到這個範圍。")]
 	public i32 SearchLimitMax {get;set;} = 20;
+
+	[Doc("""
+	是否允許抓取私網、迴環、連結本地與保留位址。
+
+	*默認關閉的理由*: 模型可以把任意字串當 URL 交給 `web_fetch`;
+	若不擋，它就是一個能探測內網與本機埠的 SSRF 通道。
+	*何時打開*: 本機開發時要抓 `localhost` 的服務，或部署在完全隔離的內網;
+	打開等於信任模型與提示詞，不建議在共用環境開啟。
+	""")]
+	public bool AllowPrivate {get;set;}
 }

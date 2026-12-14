@@ -26,6 +26,9 @@ public partial class SvcJobs {
 			RedirectStandardError = true,
 			UseShellExecute = false,
 			CreateNoWindow = true,
+			// 與前台 BashTool 一致: 子進程輸出一律按 UTF-8 解; 主控台碼頁會讓中文變亂碼。
+			StandardOutputEncoding = new UTF8Encoding(false),
+			StandardErrorEncoding = new UTF8Encoding(false),
 		};
 		Psi.ArgumentList.Add("-c");
 		Psi.ArgumentList.Add(Command);
@@ -298,9 +301,19 @@ public partial class SvcJobs {
 		}
 	}
 
-	[Doc("把一行追加到輸出；超過上限就只留前面部分並標記截斷。")]
-	static void AppendLine(JobState Job, str Line) {
+	[Doc("""
+	把一行追加到輸出；超過上限就只留前面部分並標記截斷。
+
+	*為何要留 Full*: 截斷之後模型只能看到前一百萬字符, 其餘要靠 spill 檔補讀;
+	Full 是落檔的來源, 故即使顯示被截斷也要繼續累積。
+	*為何落檔在背景做*: 這個回調由進程的輸出執行緒直接呼叫, 在這裡等檔案 IO
+	會把管道堵住, 反而讓子進程寫不進來。
+	""")]
+	void AppendLine(JobState Job, str Line) {
+		str? ToSpill = null;
 		lock (Job.Gate) {
+			// 1: 完整內容一律累積, 它是 spill 的來源。
+			Job.Full.Append(Line).Append('\n');
 			if (Job.OutputTruncated) {
 				return;
 			}
@@ -311,9 +324,28 @@ public partial class SvcJobs {
 					Job.Output.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
 				}
 				Job.OutputTruncated = true;
-				return;
+				// 2: 第一次截斷時把全文交給 spill; 同一任務只做一次。
+				if (Spill is not null && Job.SpillPath.Length == 0) {
+					Job.SpillPath = "(spilling)";
+					ToSpill = Job.Full.ToString();
+				}
+			} else {
+				Job.Output.Append(Line).Append('\n');
 			}
-			Job.Output.Append(Line).Append('\n');
+		}
+		if (ToSpill is not null) {
+			var SessId = Job.SessId;
+			var JobId = Job.Id;
+			_ = Task.Run(async () => {
+				try {
+					var Res = await Spill!.SpillAsync(SessId, ToSpill, default).ConfigureAwait(false);
+					Job.SpillPath = Res.Path;
+					AppLog.Info($"Background job {JobId} output spilled to {Res.Path}.");
+				} catch (Exception ex) {
+					Job.SpillPath = "";
+					AppLog.Warn($"Failed to spill background job {JobId} output: {ex.Message}");
+				}
+			});
 		}
 	}
 

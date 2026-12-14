@@ -280,3 +280,28 @@ public partial class VmMain {
 		}
 	}
 }
+
+
+public partial class VmMain {
+	public partial str TitleText {
+		get {
+			return str.IsNullOrWhiteSpace(SelectedSession?.Title)
+				? Todo.I18n("新對話")
+				: SelectedSession!.Title;
+		}
+	}
+
+	public partial str SubagentText => Todo.I18n("子智能體 0");
+
+	public partial str JobText => Todo.I18n("後台任務 0");
+
+	public partial str QuotaText => Todo.I18n("配額 —/—");
+
+	public partial bool IsChatTab => ActiveTab == "對話";
+
+	public partial bool IsTrailTab => ActiveTab == "軌跡";
+
+	public partial void SelectTab(str Name) {
+		ActiveTab = Name;
+	}
+}

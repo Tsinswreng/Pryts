@@ -59,7 +59,11 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("當前選中的會話。")]
 	public SessMeta? SelectedSession {
 		get;
-		set { SetProperty(ref field, value); }
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(TitleText));
+			}
+		}
 	}
 
 	[Doc("當前選中的模型；變動時寫回配置。")]
@@ -89,6 +93,38 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	public str PermText => IsReadOnly
 		? Todo.I18n("權限：只讀")
 		: Todo.I18n("權限：完全");
+
+	[Doc("主區標題列文字；沒有選中會話時給新對話。")]
+	public partial str TitleText { get; }
+
+	[Doc("子智能體計數膠囊。")]
+	public partial str SubagentText { get; }
+
+	[Doc("後台任務計數膠囊。")]
+	public partial str JobText { get; }
+
+	[Doc("配額膠囊；額度由宿主提供，尚未接入時顯示佔位。")]
+	public partial str QuotaText { get; }
+
+	[Doc("當前頁籤：對話或軌跡。")]
+	public str ActiveTab {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(IsChatTab));
+				OnPropertyChanged(nameof(IsTrailTab));
+			}
+		}
+	} = "對話";
+
+	[Doc("是否顯示對話頁。")]
+	public partial bool IsChatTab { get; }
+
+	[Doc("是否顯示軌跡頁（尚未實作，先顯示說明）。")]
+	public partial bool IsTrailTab { get; }
+
+	[Doc("切換頁籤。")]
+	public partial void SelectTab(str Name);
 
 	[Doc("狀態列文字。")]
 	public str StatusText {

@@ -30,8 +30,11 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("唯一的無參構造器。")]
 	public partial ViewMain();
 
-	[Doc("根容器：頂欄／內容／狀態列。")]
-	public DockPanel Root = new() { LastChildFill = true };
+	[Doc("根容器：圖標欄／側邊欄／主區。")]
+	public Grid Root = new();
+
+	[Doc("側邊欄那一欄；「折疊」按鈕會把寬度在 0 與 300 之間切換。")]
+	public ColumnDefinition? _SidebarCol;
 
 	[Doc("左側會話清單子視圖。")]
 	public ViewSessionList? _ViewSessions;
@@ -53,6 +56,24 @@ public partial class ViewMain : AppViewBase<VmMain> {
 
 	[Doc("底部狀態列文字。")]
 	public TextBlock? _TxtStatus;
+
+	[Doc("建立最左圖標欄。")]
+	public partial Control MkRail(VmMain Vm);
+
+	[Doc("建立側邊欄：logo、新建會話、導航、會話清單。")]
+	public partial Control MkSidebar(VmMain Vm);
+
+	[Doc("建立主區：標題列、頁籤、對話區、狀態列。")]
+	public partial Control MkMainColumn(VmMain Vm);
+
+	[Doc("建立主區標題列與右側狀態膠囊。")]
+	public partial Control MkHeader(VmMain Vm);
+
+	[Doc("建立「對話／軌跡」頁籤列。")]
+	public partial Control MkTabs(VmMain Vm);
+
+	[Doc("建立底部狀態列。")]
+	public partial Control MkBottomStatus(VmMain Vm);
 
 	[Doc("建立頂欄。")]
 	public partial Control MkTopBar(VmMain Vm);

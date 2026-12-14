@@ -108,10 +108,18 @@ public partial class AcpServer {
 	""")]
 	private static partial str MkErrData(str Method);
 
-	[Doc("""
-	停機收尾: 取消所有在跑的輪, 等在飛的請求寫完回應。
+	[Doc($$"""
+	停機收尾: 取消所有在跑的輪與在飛的請求, 等在飛的請求收尾。
 
-	#Prm[Ct][這個令牌只用来判斷是否已經被取消, 不用來中斷等待]
+	*為何要取消在飛請求的令牌*: 只取消各會話的輪, 其他卡在等待上的請求(例如鎖、
+	持久化 IO)不會結束; 收尾就只剩逾時一條路。取消之後它們會以取消例外退出,
+	不再往已關閉的流寫。
+	*逾時之後*: 呼叫 {{nameof(IAcpOut.Close)}} 把輸出標記為已關閉,
+	仍在飛的任務即使醒來寫回應, 也只會被丟棄。
+
+	#Prm[Out][協議出口]
+	#Prm[InflightCts][在飛請求的取消源; 收尾時取消]
+	#Prm[Ct][連線令牌; 只用来判斷是否已經被取消, 不用來中斷等待]
 	""")]
-	private partial Task Drain(CT Ct);
+	private partial Task Drain(IAcpOut Out, CancellationTokenSource InflightCts, CT Ct);
 }

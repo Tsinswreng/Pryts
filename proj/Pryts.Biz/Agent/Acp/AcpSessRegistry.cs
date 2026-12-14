@@ -36,6 +36,20 @@ public partial class AcpSessRegistry {
 	""")]
 	public partial AcpSession? Find(str SessId);
 
+	[Doc($$"""
+	若會話沒有在跑的輪, 移除它並回傳狀態。
+
+	*與 {{nameof(Remove)}} 的差別*: 刪除會話時不能在還有輪在跑的時候把登記簿清掉,
+	否則該輪收尾時就沒有記錄可依, 也無法對「正在跑」這件事回一個明確錯誤。
+	本方法把「檢查沒有在跑」與「移除」放在同一把鎖裡完成。
+
+	#Prm[SessId][會話 id]
+	#Prm[Sess][被移除的會話; 本連線未持有時 null]
+	#Prm[Busy][會話仍持有在跑的一輪時為真]
+	#Rtn[確實移除了為真]
+	""")]
+	public partial bool TryRemoveIdle(str SessId, out AcpSession? Sess, out bool Busy);
+
 	[Doc("""
 	移除會話並回傳被移除的狀態。
 

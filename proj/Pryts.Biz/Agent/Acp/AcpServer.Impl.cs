@@ -22,10 +22,13 @@ public partial class AcpServer {
 		// 1: 讀寫兩端都在這裡建立; AcpOut 負責序列化寫入, 讀取器負責切行。
 		var Reader = new AcpLineReader(In, Cfg.MaxLineBytes);
 		var Sink = new AcpOut(Out);
-		// 2: 跑到 EOF 或外部取消。
-		await Loop(Reader, Sink, Ct).ConfigureAwait(false);
-		// 3: 收尾; 即使讀取因取消而中斷, 在飛的請求也要有機會把回應寫完。
-		await Drain(Ct).ConfigureAwait(false);
+		// 2: 在飛請求共用一個可取消的令牌: 收尾時要能把它們一併叫停,
+		//    而不是只等它們自己想通。與連線令牌串聯, 外部取消同樣生效。
+		using var InflightCts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+		// 3: 跑到 EOF 或外部取消。
+		await Loop(Reader, Sink, InflightCts.Token).ConfigureAwait(false);
+		// 4: 收尾; 即使讀取因取消而中斷, 在飛的請求也要有機會把回應寫完(有上限)。
+		await Drain(Sink, InflightCts, Ct).ConfigureAwait(false);
 	}
 
 	private partial async Task Loop(AcpLineReader Reader, IAcpOut Out, CT Ct) {
@@ -160,36 +163,44 @@ public partial class AcpServer {
 		return Out.SendLine(AcpCodec.MkErr(Id, Code, Msg), Ct);
 	}
 
-	private partial async Task Drain(CT Ct) {
+	private partial async Task Drain(IAcpOut Out, CancellationTokenSource InflightCts, CT Ct) {
 		// 1: 取消所有會話在跑的輪; 客戶端斷線後留著跑沒有意義。
 		foreach (var Sess in Sessions.Snapshot()) {
 			Sess.TurnCts?.Cancel();
 			Svc.Cancel(Sess.SessId);
 		}
 
-		// 2: 等在飛的請求把回應寫完; 有上限, 引擎不理會取消時也不能把行程卡死。
+		// 2: 取消在飛請求的令牌。只取消輪不夠: 卡在等待或 IO 上的請求也得結束,
+		//    否則它們會在流關閉之後才醒來, 往已關閉的流寫。
+		InflightCts.Cancel();
+
+		// 3: 等在飛的請求收尾; 有上限, 引擎不理會取消時也不能把行程卡死。
 		Task[] Pending;
 		lock (_InflightLock) {
 			Pending = [.. _Inflight];
 		}
 		if (Pending.Length == 0) {
+			Out.Close();
 			return;
 		}
 		var All = Task.WhenAll(Pending);
 		var Finished = await Task.WhenAny(
 			All
-			, Task.Delay(AcpServerCfg.DefaultDrainTimeoutMs, CancellationToken.None)
+			, Task.Delay(Cfg.DrainTimeoutMs, CancellationToken.None)
 		).ConfigureAwait(false);
-		// 3: 逾時就記一筆; 沒有寫完的回應已無法送達(連線已斷), 不必假裝成功。
 		if (!ReferenceEquals(Finished, All)) {
+			// 4: 逾時: 先把出口關掉, 之後任何寫入都會被丟棄, 不再碰已關閉的流。
+			Out.Close();
 			AppLog.Warn($"{nameof(AcpServer)}: stopped waiting for in-flight requests after the drain timeout.");
 		}
-		// 4: 觀察例外, 免得變成未處理的任務例外。
+		// 5: 觀察例外, 免得變成未處理的任務例外。
 		try {
 			await All.ConfigureAwait(false);
 		} catch (Exception Ex) {
 			AppLog.Warn($"{nameof(AcpServer)}: an in-flight request ended with an error during shutdown: {Ex.Message}");
 		}
+		// 6: 不論逾時與否, 收尾結束就關閉出口。
+		Out.Close();
 	}
 
 	[Doc("""

@@ -13,7 +13,8 @@ using Tsinswreng.CsCore;
 
 *目錄*：由 `SkillRoots` 解析——顯式 `paths` 優先，其次環境變數 `PRYTS_SKILL_DIRS`，
 最後由會話工作目錄逐層向上找 `.agents/skills`（最多 8 層，找到就停）。
-`paths` 可以指到工作目錄以外（例如工作區根），本工具只讀 `SKILL.md`，不做寫入。
+*邊界*：模型給的 `paths` 只允許在工作目錄之下（它不該能讀工作區外的東西）；
+宿主配置的根與環境變數不受此限。
 *兩個入口*：不帶 `name` 只列清單；帶 `name` 才載入正文與同目錄檔名。
 """)]
 public partial class SkillTool : ITool {
@@ -43,7 +44,7 @@ public partial class SkillTool : ITool {
 			    "paths": {
 			      "type": "array",
 			      "items": { "type": "string" },
-			      "description": "Optional skill root directories. Relative paths resolve against the session working directory; absolute paths may point anywhere (for example the workspace root)."
+			      "description": "Optional skill root directories. Relative paths resolve against the session working directory; paths must stay inside it."
 			    }
 			  }
 			}

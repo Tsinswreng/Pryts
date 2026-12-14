@@ -5,9 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Pryts.Core.Tools;
 
 public static partial class DiWeb{
-	public static partial IServiceCollection SetupWeb(this IServiceCollection z){
+	public static partial IServiceCollection SetupWeb(this IServiceCollection z, bool AllowPrivate = false){
 		// 1: 選項與抓取器是單例; 搜尋器依賴同一個抓取器。
-		z.AddSingleton<OptWeb>();
+		//    SSRF 開關由宿主從配置讀出後傳入, 這裡不自己去碰配置門面。
+		z.AddSingleton(new OptWeb { AllowPrivate = AllowPrivate });
 		z.AddSingleton(_ => new SvcWebFetch());
 		z.AddSingleton<SvcWebSearch>();
 

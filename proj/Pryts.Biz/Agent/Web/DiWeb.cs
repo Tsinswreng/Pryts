@@ -15,6 +15,7 @@ public static partial class DiWeb{
 	[Doc("""
 	註冊 Web 抓取器、搜尋器與兩個工具。
 	#Rtn[同一個 `IServiceCollection`, 便於串接。]
+	#Prm[AllowPrivate][是否允許抓私網位址; 由宿主從配置讀出後傳入。]
 	""")]
-	public static partial IServiceCollection SetupWeb(this IServiceCollection z);
+	public static partial IServiceCollection SetupWeb(this IServiceCollection z, bool AllowPrivate = false);
 }

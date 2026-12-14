@@ -1,3 +1,4 @@
+using Pryts.Biz.Agent.Compact;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
@@ -16,6 +17,7 @@ public partial class TestAgentEngine {
 		this.AddTestCase(nameof(Compact_UsesConfiguredPrompt), Compact_UsesConfiguredPrompt!);
 		this.AddTestCase(nameof(Compact_ClipKeepsPriorSummaryAndTail), Compact_ClipKeepsPriorSummaryAndTail!);
 		this.AddTestCase(nameof(Compact_SlimsToolContent), Compact_SlimsToolContent!);
+		this.AddTestCase(nameof(Compact_SlimDoesNotMutateInput), Compact_SlimDoesNotMutateInput!);
 	}
 
 	public partial async Task<nil> Compact_BelowThreshold_DoesNothing(obj? O) {
@@ -191,6 +193,39 @@ public partial class TestAgentEngine {
 		T(Transcript.Contains("TOOL-TAIL-MARKER", StringComparison.Ordinal), "工具結果結尾應保留");
 		T(Transcript.Contains("（工具輸出中段省略）", StringComparison.Ordinal), "應標明工具輸出被壓縮");
 		T(!Transcript.Contains("TOOL-MID-MARKER", StringComparison.Ordinal), "工具結果中段應被砍掉");
+		return NIL;
+	}
+
+	public partial async Task<nil> Compact_SlimDoesNotMutateInput(obj? O) {
+		var T = Assert.IsTrue;
+		// 1: 造一條遠超壓縮上限的工具結果，並記下原值。
+		var Long = new str('工', 5000);
+		var Msgs = new List<LlmMsg> {
+			new() {
+				Role = EMsgRole.Tool,
+				ToolCallId = "call_1",
+				ToolName = "read",
+				ToolContent = Long,
+			},
+			new() {
+				Role = EMsgRole.User,
+				Text = "你看完了嗎",
+			},
+		};
+		var BeforeTool = Msgs[0].ToolContent;
+		var BeforeUser = Msgs[1].Text;
+
+		// 2: 壓縮回一份新清單。
+		var Slim = SvcCompactor.SlimForSummary(Msgs);
+
+		// 3: 原清單一個字都不能被改，回傳的物件也不能是同一批實例。
+		T(Msgs.Count == 2, $"原清單長度不該變，實際 {Msgs.Count}");
+		T(ReferenceEquals(Msgs[0], Slim[0]) == false, "回傳的訊息必須是複本，不能是原物件");
+		T(str.Equals(Msgs[0].ToolContent, BeforeTool), "原工具結果被就地改寫了");
+		T(str.Equals(Msgs[1].Text, BeforeUser), "原訊息文字被就地改寫了");
+		T(Slim[0].ToolContent!.Length < BeforeTool!.Length, "複本的工具結果應該被壓短");
+		T(Slim[0].ToolCallId == "call_1" && Slim[0].ToolName == "read", "複本要保留調用標識與工具名");
+		await Task.CompletedTask;
 		return NIL;
 	}
 }

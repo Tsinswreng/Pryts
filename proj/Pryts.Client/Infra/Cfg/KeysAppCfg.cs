@@ -43,8 +43,28 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 	[Doc("模型供應商的 API 金鑰。不得寫進版本控制; 出廠配置只留空串。")]
 	public static KeyNode<str> ApiKey = Mk(null, [nameof(ApiKey)], "");
 
-	[Doc("預設模型名。")]
-	public static KeyNode<str> Model = Mk(null, [nameof(Model)], "deepseek-chat");
+	[Doc("""
+	預設模型名。
+
+	空串表示「未配置」——呼叫方應提示使用者去設定，而不是假裝有一個可用的默認模型;
+	模型清單見 {{nameof(Models)}}。
+	""")]
+	public static KeyNode<str> Model = Mk(null, [nameof(Model)], "");
+
+	[Doc("""
+	可選模型清單, 內容是 JSON 陣列。
+
+	每項 `{ "id": "deepseek-v4.1-flash-1017", "name": "顯示名稱" }`;
+	空字串或 `[]` 表示未配置。解析不合法時只記警告, 由界面提示使用者重新設定。
+	""")]
+	public static KeyNode<str> Models = Mk(null, [nameof(Models)], "[]");
+
+	[Doc("""
+	是否允許 `web_fetch` 抓私網、迴環與保留位址; 默認 false(擋)。
+
+	打開等於信任模型與提示詞, 只在完全隔離的內網或本機除錯時使用。
+	""")]
+	public static KeyNode<bool> WebAllowPrivate = Mk(null, [nameof(WebAllowPrivate)], false);
 
 	[Doc("一輪之內最多走幾步, 防止無限循環。")]
 	public static KeyNode<i32> MaxSteps = Mk(null, [nameof(MaxSteps)], 100);

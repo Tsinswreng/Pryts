@@ -34,6 +34,26 @@ public partial class AcpSessRegistry {
 		}
 	}
 
+	public partial bool TryRemoveIdle(str SessId, out AcpSession? Sess, out bool Busy) {
+		// 1: 檢查與移除必須在同一次持鎖內完成; 否則檢查完「沒有在跑」之後,
+		//    另一個 prompt 可能剛好開始, 我們就把一個正在跑的會話從登記簿清掉了。
+		lock (_Lock) {
+			Sess = null;
+			Busy = false;
+			if (!_Map.TryGetValue(SessId, out var Found)) {
+				return false;
+			}
+			if (Found.TurnCts is not null) {
+				Busy = true;
+				Sess = Found;
+				return false;
+			}
+			_Map.Remove(SessId);
+			Sess = Found;
+			return true;
+		}
+	}
+
 	public partial IList<AcpSession> Snapshot() {
 		// 1: 複製一份再回; 之後即使有會話被移除也不影響遍歷。
 		lock (_Lock) {
@@ -52,6 +72,8 @@ public partial class AcpSessRegistry {
 				return false;
 			}
 			Sess.TurnCts = Cts;
+			// 完成信號與取消源同時建立: 刪除方要能等到「這一輪真的收完尾」。
+			Sess.TurnDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			return true;
 		}
 	}
@@ -61,6 +83,9 @@ public partial class AcpSessRegistry {
 			// 1: 只清自己那一個; 舊輪收尾時新輪可能已經開始。
 			if (_Map.TryGetValue(SessId, out var Sess) && ReferenceEquals(Sess.TurnCts, Cts)) {
 				Sess.TurnCts = null;
+				// 2: 先完成再清掉: 等在這條信號上的刪除方看到的就是「這一輪已收尾」。
+				Sess.TurnDone?.TrySetResult();
+				Sess.TurnDone = null;
 			}
 		}
 	}

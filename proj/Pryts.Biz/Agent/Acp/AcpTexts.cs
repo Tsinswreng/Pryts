@@ -26,4 +26,7 @@ public static class AcpTexts {
 
 	[Doc("model 配置選項在客戶端顯示的名字。")]
 	public const str ModelOptionName = "Model";
+
+	[Doc("宿主沒有配置任何模型時, model 選項的說明文字。")]
+	public const str ModelNotConfigured = "No model is configured on the host; set `Model` or `Models` in the config.";
 }

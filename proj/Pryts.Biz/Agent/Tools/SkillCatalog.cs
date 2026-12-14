@@ -50,10 +50,16 @@ public static partial class SkillCatalog {
 	""")]
 	public static partial SkillEntry? Find(IList<str> Dirs, str Name);
 
+	[Doc("技能正文的讀取上限(位元組); 超過只讀開頭並標明截斷。")]
+	public const i32 MaxBodyBytes = 512 * 1024;
+
+	[Doc("掃描索引時只讀開頭這麼多位元組; YAML 頭不會超過它。")]
+	public const i32 FrontMatterBytes = 8 * 1024;
+
 	[Doc($$"""
 	讀取技能正文（去掉 YAML 頭）。
 	#Prm[{{nameof(Entry)}}][技能。]
-	#Rtn[正文；讀不到時拋 `IOException`，由工具層轉成錯誤結果。]
+	#Rtn[正文；超過 {{nameof(MaxBodyBytes)}} 時只回開頭並附截斷說明；讀不到時拋 `IOException`，由工具層轉成錯誤結果。]
 	""")]
 	public static partial str LoadBody(SkillEntry Entry);
 

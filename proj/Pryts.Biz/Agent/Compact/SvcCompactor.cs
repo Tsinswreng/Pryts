@@ -131,10 +131,11 @@ public class SvcCompactor : ICompactor {
 		var MaxChars = Math.Max(16000, Cfg.Cur.CompactThreshold * 8);
 		// 1.1: 先把每條工具結果壓成短版。讀檔的工具結果動輒數 KB，是預算的主要消耗者；
 		//      不壓的話整體截斷會把中段（也就是較早的輪次）整段砍掉。
-		SlimToolContent(Msgs);
+		//      這裡回新清單，不改呼叫方給的訊息（它可能同時是日誌投影的結果）。
+		var Slim = SlimForSummary(Msgs);
 		// 1.2: 渲染並截斷。截斷規則收在投影端（頭尾保留、砍中段），
 		//      這裡只決定預算，避免兩處各寫一套而漂移。
-		var Transcript = SessEvProjector.RenderForSummary(Msgs, MaxChars);
+		var Transcript = SessEvProjector.RenderForSummary(Slim, MaxChars);
 
 		// 摘要提示詞可由配置覆寫；空串表示用引擎內建的那一份。
 		// 這是「換摘要風格／語言」的入口，不動摘要的輸入與追加事件的流程。
@@ -177,26 +178,42 @@ public class SvcCompactor : ICompactor {
 	const i32 ToolContentChars = 1200;
 
 	[Doc("""
-	把每條工具結果壓成「頭＋尾」的短版，供摘要使用。
+	把每條工具結果壓成「頭＋尾」的短版，回一份新清單。
 
 	*為何要壓*: 讀檔的工具結果動輒數 KB，佔滿摘要輸入的預算；整體截斷會把中段
 	（也就是較早的輪次）整段砍掉。實測八輪讀檔時，中間那一輪的檔案事實就是這樣丟的。
-	*只動摘要輸入*: 這裡改的是本次投影出來的新清單，不影響會話日誌或其他呼叫方。
+	*為何要複製*: 傳入的清單是呼叫方投影出來的結果，就地改它等於偷改別人的資料;
+	摘要只是其中一個消費者，難保哪天有第二個。
+	*代理對*: 切點用 {{nameof(SessEvProjector.SafeHead)}}／{{nameof(SessEvProjector.SafeTail)}}，
+	不會把 emoji 切成半個字元。
 	""")]
-	static void SlimToolContent(IList<LlmMsg> Msgs) {
+	public static IList<LlmMsg> SlimForSummary(IList<LlmMsg> Msgs) {
+		var R = new List<LlmMsg>(Msgs.Count);
 		foreach (var M in Msgs) {
-			var S = M.ToolContent;
-			if (S is null || S.Length <= ToolContentChars) {
-				continue;
+			var Copy = new LlmMsg {
+				Role = M.Role,
+				Text = M.Text,
+				Thinking = M.Thinking,
+				Images = M.Images,
+				ToolCalls = M.ToolCalls,
+				ToolCallId = M.ToolCallId,
+				ToolName = M.ToolName,
+				ToolContent = M.ToolContent,
+				IsToolError = M.IsToolError,
+			};
+			var S = Copy.ToolContent;
+			if (S is not null && S.Length > ToolContentChars) {
+				var Head = ToolContentChars / 2;
+				var Tail = ToolContentChars - Head;
+				Copy.ToolContent = string.Concat(
+					SessEvProjector.SafeHead(S, Head)
+					,"\n…（工具輸出中段省略）…\n"
+					,SessEvProjector.SafeTail(S, Tail)
+				);
 			}
-			var Head = ToolContentChars / 2;
-			var Tail = ToolContentChars - Head;
-			M.ToolContent = string.Concat(
-				S.AsSpan(0, Head)
-				,"\n…（工具輸出中段省略）…\n"
-				,S.AsSpan(S.Length - Tail)
-			);
+			R.Add(Copy);
 		}
+		return R;
 	}
 
 	[Doc("""

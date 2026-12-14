@@ -1,5 +1,6 @@
 namespace Pryts.Biz.Agent.Web;
 
+using System.Net;
 using Tsinswreng.CsCore;
 
 [Doc($$"""
@@ -53,4 +54,19 @@ public partial class SvcWebFetch : IDisposable{
 
 	[Doc("把底層網路例外歸類。")]
 	private static partial EWebErr ClassifyNet(HttpRequestException Ex);
+
+	[Doc("""
+	檢查目標網址是否指向私網、迴環、連結本地或保留位址(SSRF 防護)。
+
+	*每一跳都要檢查*: 只檢查使用者給的原始網址不夠——公開網址可以 302 到 `127.0.0.1`。
+	故本方法在重定向迴圈的每一圈都呼叫一次, 並重新做 DNS 解析。
+	*DNS rebinding*: 解析與連線之間仍有時間差, 但本層沒有能力釘住 IP;
+	能擋掉「直接寫私網位址」與「重定向到私網」這兩類最常見的濫用, 其餘靠部署環境的網路隔離。
+	#Prm[Url][目前的目標網址。]
+	#Rtn[被擋時回帶分類的失敗結果; 放行時為 null。]
+	""")]
+	private partial Task<WebFetchResult?> CheckTargetAsync(Uri Url, CT Ct);
+
+	[Doc("位址是否屬於私網／迴環／連結本地／保留範圍; IPv4 與 IPv6 都判斷。")]
+	private static partial bool IsBlockedAddress(IPAddress Addr);
 }

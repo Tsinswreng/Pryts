@@ -61,8 +61,44 @@ public static partial class SkillCatalog {
 	}
 
 	public static partial str LoadBody(SkillEntry Entry) {
-		var Text = File.ReadAllText(Entry.FilePath, Encoding.UTF8);
-		return ParseText(Text, out _, out _);
+		// 1: 先看檔案大小。技能正文可能被誤放成一份大文件(例如整個文檔目錄);
+		//    整檔讀進來再截斷等於先把記憶體吃光。
+		var Info = new FileInfo(Entry.FilePath);
+		var Truncated = Info.Length > MaxBodyBytes;
+		var Bytes = Truncated ? ReadHead(Entry.FilePath, MaxBodyBytes) : File.ReadAllBytes(Entry.FilePath);
+
+		// 2: 去掉 YAML 頭。截斷只可能發生在正文深處, 故頭一定讀得到。
+		var Text = Encoding.UTF8.GetString(Bytes);
+		var Body = ParseText(Text, out _, out _);
+		if (!Truncated) {
+			return Body;
+		}
+		return Body + $$"""
+
+[truncated at {{MaxBodyBytes}} bytes; open `{{Entry.FilePath}}` directly for the rest]
+""";
+	}
+
+	[Doc("只讀檔案的開頭(最多 MaxBytes 位元組); 讀不到時回空陣列, 由呼叫方的例外處理。")]
+	static u8[] ReadHead(str Path, i32 MaxBytes) {
+		using var Fs = new FileStream(
+			Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 8192, useAsync: false
+		);
+		var Buf = new u8[MaxBytes];
+		var Read = 0;
+		while (Read < MaxBytes) {
+			var N = Fs.Read(Buf, Read, MaxBytes - Read);
+			if (N <= 0) {
+				break;
+			}
+			Read += N;
+		}
+		if (Read == MaxBytes) {
+			return Buf;
+		}
+		var Trimmed = new u8[Read];
+		Array.Copy(Buf, Trimmed, Read);
+		return Trimmed;
 	}
 
 	public static partial IList<str> ListOtherFiles(SkillEntry Entry) {
@@ -103,7 +139,8 @@ public static partial class SkillCatalog {
 		str Name;
 		str Description;
 		try {
-			ParseText(File.ReadAllText(FilePath, Encoding.UTF8), out Name, out Description);
+			// 索引只需要 YAML 頭; 讀整份大檔只為了前幾十行是浪費。
+			ParseText(Encoding.UTF8.GetString(ReadHead(FilePath, FrontMatterBytes)), out Name, out Description);
 		} catch (Exception ex) when (
 			ex is IOException
 			or UnauthorizedAccessException
@@ -130,6 +167,11 @@ public static partial class SkillCatalog {
 	static str ParseText(str Text, out str Name, out str Description) {
 		Name = "";
 		Description = "";
+		// 0: 去掉 UTF-8 BOM。ReadAllText 會自己吞, 但 ReadHead + GetString 不會;
+		//    留著它會讓第一行不等於 `---`, 整個 YAML 頭被當成正文帶出去。
+		if (Text.Length > 0 && Text[0] == '\uFEFF') {
+			Text = Text[1..];
+		}
 
 		// 1: 統一換行，方便按行處理；正文最後再原樣（除了頭部）返回。
 		var Lines = Text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');

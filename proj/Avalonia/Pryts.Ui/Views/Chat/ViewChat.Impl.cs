@@ -6,8 +6,6 @@ using Avalonia.Controls;
 using Pryts.Ui.Infra;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
@@ -382,21 +380,6 @@ public partial class ViewChat {
 			Inner.HorizontalAlignment = HAlign.Left;
 		}
 		Row.Children.Add(Inner);
-
-		// 清單項在虛擬化面板裡可能被以無限寬度量測；不把寬度釘住，
-		// 85% 欄位就等於「內容有多寬就多寬」，長字串會直接頂出視窗。
-		// 這裡把列寬綁到清單視窗寬（扣掉左右間距），氣泡才有真正的上限。
-		if (_ListTranscript is not null) {
-			Row.Bind(
-				Layoutable.WidthProperty,
-				new Binding(nameof(_ListTranscript.Bounds.Width)) {
-					Source = _ListTranscript,
-					Converter = new FuncValueConverter<double, double>(
-						W => Math.Max(160, W - ChatStyles.ItemMargin.Left - ChatStyles.ItemMargin.Right)
-					),
-				}
-			);
-		}
 
 		return new Border {
 			Margin = ChatStyles.ItemMargin,

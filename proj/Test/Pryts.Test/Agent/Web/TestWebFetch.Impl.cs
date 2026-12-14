@@ -31,6 +31,9 @@ public partial class TestWebTools{
 		this.AddTestCase(nameof(Fetch_InvalidUrl), Fetch_InvalidUrl!);
 		this.AddTestCase(nameof(Tool_ReadOnly_Allowed), Tool_ReadOnly_Allowed!);
 		this.AddTestCase(nameof(Tool_MissingUrl_ArgErr), Tool_MissingUrl_ArgErr!);
+		this.AddTestCase(nameof(Fetch_PrivateAddress_Rejected), Fetch_PrivateAddress_Rejected!);
+		this.AddTestCase(nameof(Fetch_RedirectToPrivate_Rejected), Fetch_RedirectToPrivate_Rejected!);
+		this.AddTestCase(nameof(Fetch_PrivateAllowed_WhenConfigured), Fetch_PrivateAllowed_WhenConfigured!);
 	}
 
 	public partial async Task<nil> Fetch_Html_ConvertsToText(obj? O){
@@ -210,6 +213,46 @@ public partial class TestWebTools{
 		return NIL;
 	}
 
+	public partial async Task<nil> Fetch_PrivateAddress_Rejected(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+
+		var R = await MkSvc(Handler, null, false).FetchAsync("http://127.0.0.1/", default);
+
+		T(!R.Ok, "私網位址不該當成功");
+		T(R.Err == EWebErr.ForbiddenAddress, $"分類應為 ForbiddenAddress，實際 {R.Err}");
+		T(R.ErrMsg.Contains("private", StringComparison.OrdinalIgnoreCase), $"訊息應說明原因：{R.ErrMsg}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_RedirectToPrivate_Rejected(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		// 第一跳是公開位址(不連真網路, 由假處理器回應), 第二跳才跳進私網。
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			Status = (int)HttpStatusCode.Redirect,
+			Location = "http://10.1.2.3/secret",
+		});
+
+		var R = await MkSvc(Handler, null, false).FetchAsync("http://93.184.216.34/", default);
+
+		T(!R.Ok, "重定向到私網不該當成功");
+		T(R.Err == EWebErr.ForbiddenAddress, $"分類應為 ForbiddenAddress，實際 {R.Err}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_PrivateAllowed_WhenConfigured(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		Handler.Resps.Enqueue(new FakeHttpResp{ ContentType = "text/plain", Body = "loopback ok" });
+
+		var R = await MkSvc(Handler, null, true).FetchAsync("http://127.0.0.1/", default);
+
+		T(R.Ok, $"允許私網時應成功，實際 {R.Err}: {R.ErrMsg}");
+		T(R.Page!.Text.Contains("loopback ok", StringComparison.Ordinal), "應回頁面正文");
+		return NIL;
+	}
+
 	public partial async Task<nil> Tool_MissingUrl_ArgErr(obj? O){
 		var T = Assert.IsTrue;
 		var Handler = new FakeHttpHandler();
@@ -222,9 +265,14 @@ public partial class TestWebTools{
 		return NIL;
 	}
 
-	private static partial SvcWebFetch MkSvc(FakeHttpHandler Handler, OptWeb? Opt){
+	private static partial SvcWebFetch MkSvc(
+		FakeHttpHandler Handler, OptWeb? Opt, bool AllowPrivate = true
+	){
 		var Svc = new SvcWebFetch(Handler);
 		Svc.Opt = Opt ?? new OptWeb{ Timeout = TimeSpan.FromSeconds(5) };
+		// 這些用例全部走假處理器, 主機名是 `fake.local` 這種不存在的名字;
+		// 預設放行私網才不會先卡在 DNS。SSRF 用例自己傳 false。
+		Svc.Opt.AllowPrivate = AllowPrivate;
 		return Svc;
 	}
 }

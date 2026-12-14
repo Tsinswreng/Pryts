@@ -4,6 +4,7 @@ namespace Pryts.Biz.Agent.Mcp;
 using System.Text;
 using System.Text.Json;
 using Pryts.Biz.Agent.Tools;
+using Pryts.Core;
 using Pryts.Core.Tools;
 
 public partial class SvcMcpClient{
@@ -165,10 +166,20 @@ public partial class SvcMcpClient{
 				}
 				OnLine(Line);
 			}
-		} catch(Exception Ex) when (Ex is McpErr or IOException or ObjectDisposedException){
-			// 管道關閉或子進程死亡: 由 finally 讓等待者失敗。
+		} catch(OperationCanceledException){
+			// 關閉時中斷讀取是預期行為; 不記成失敗。
+		} catch(Exception Ex){
+			// 任何其他例外都必須在此收掉: 這是 detached 任務, 往上拋只會變成未觀察任務,
+			// 而等待中的請求只會看到逾時, 真正原因查不到。
+			Failure = new McpErr(
+				$"MCP server `{Cfg.Name}` read loop failed: {Ex.Message}", Ex
+			);
+			AppLog.Error(Ex, $"MCP server `{Cfg.Name}` read loop failed.");
 		} finally{
-			FailAllPending($"MCP server `{Cfg.Name}` closed the connection.");
+			// 讓所有等待中的請求立刻失敗, 而不是等逾時; 訊息帶上真正原因。
+			FailAllPending(
+				Failure?.Message ?? $"MCP server `{Cfg.Name}` closed the connection."
+			);
 		}
 	}
 

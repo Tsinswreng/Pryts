@@ -28,21 +28,22 @@ public partial class ViewMain {
 	}
 
 	protected override partial obj Build(VmMain Vm) {
-		// 1: 接上 Vm 的通知。事件裡只做視圖層的事（同步集合、開對話區），不反向呼叫業務。
 		Vm.SessionsChanged = SyncSessions;
 		Vm.SessionActivated = SessId => _ViewChat?.Vm.OpenSession(SessId);
+		AppTheme.EnsureApplied();
 
-		// 2: 頂欄釘上、狀態列釘下、內容填滿剩餘高度。
-		//    用 DockPanel 而不是 Grid：內容的 desired height 再大，也不會把狀態列擠出視窗。
-		var Top = MkTopBar(Vm);
-		var Status = MkStatusBar(Vm);
-		var Content = MkContent(Vm);
-		DockPanel.SetDock(Top, Dock.Top);
-		DockPanel.SetDock(Status, Dock.Bottom);
 		Root.Background = AppTheme.WindowBg;
-		Root.Children.Add(Top);
-		Root.Children.Add(Status);
-		Root.Children.Add(Content);
+		Root.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(AppTheme.RailWidth)));
+		_SidebarCol = new ColumnDefinition(new GridLength(AppTheme.SidebarWidthPx));
+		Root.ColumnDefinitions.Add(_SidebarCol);
+		Root.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+		Root.Children.Add(MkRail(Vm));
+		Root.Children.Add(MkSidebar(Vm));
+		Root.Children.Add(MkMainColumn(Vm));
+		Grid.SetColumn(Root.Children[0], 0);
+		Grid.SetColumn(Root.Children[1], 1);
+		Grid.SetColumn(Root.Children[2], 2);
 		return Root;
 	}
 
@@ -250,5 +251,322 @@ public partial class ViewMain {
 		} else {
 			Window.Show();
 		}
+	}
+}
+
+
+public partial class ViewMain {
+	public partial Control MkRail(VmMain Vm) {
+		var Rail = new Grid {
+			Background = AppTheme.RailBg,
+		};
+		Rail.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto");
+
+		Control IconBtn(str Glyph, str Tip, Action Act, bool Active = false) {
+			var Btn = new Button {
+				Content = new TextBlock {
+					Text = Glyph,
+					FontSize = AppTheme.FontLarge,
+					Foreground = Active ? AppTheme.TextPrimary : AppTheme.TextMuted,
+					HorizontalAlignment = HAlign.Center,
+					VerticalAlignment = VAlign.Center,
+				},
+				Background = Active ? AppTheme.CapsuleBg : Brushes.Transparent,
+				BorderThickness = new Thickness(0),
+				CornerRadius = new CornerRadius(0),
+				Height = 44,
+				HorizontalAlignment = HAlign.Stretch,
+				HorizontalContentAlignment = HAlign.Center,
+				Padding = new Thickness(0),
+			};
+			ToolTip.SetTip(Btn, Tip);
+			Btn.OnClick(_ => Act());
+			return Btn;
+		}
+
+		var Chat = IconBtn("☰", Todo.I18n("對話"), () => Vm.SelectTab("對話"), Active: true);
+		var Tasks = IconBtn("▤", Todo.I18n("任務"), () => Vm.StatusText = Todo.I18n("任務：尚未實作"));
+		var Plugins = IconBtn("◇", Todo.I18n("插件"), () => Vm.StatusText = Todo.I18n("插件：尚未實作"));
+		var Settings = IconBtn("⚙", Todo.I18n("設定"), OpenSettings);
+
+		var Add = IconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSession());
+		Grid.SetRow(Chat, 0);
+		Grid.SetRow(Tasks, 1);
+		Grid.SetRow(Plugins, 2);
+		Grid.SetRow(Settings, 3);
+		Grid.SetRow(Add, 5);
+		Rail.Children.Add(Chat);
+		Rail.Children.Add(Tasks);
+		Rail.Children.Add(Plugins);
+		Rail.Children.Add(Settings);
+		Rail.Children.Add(Add);
+		return Rail;
+	}
+
+	public partial Control MkSidebar(VmMain Vm) {
+		var Side = new Grid {
+			Background = AppTheme.SidebarBg,
+		};
+		Side.RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*");
+
+		// 1: logo 列，右側折疊鈕把側欄收到 0 寬。
+		var Logo = new Grid { Margin = new Thickness(16, 12, 8, 8) };
+		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		var Brand = new TextBlock {
+			Text = "◆ Pryts",
+			FontSize = AppTheme.FontLarge,
+			Foreground = AppTheme.TextPrimary,
+			VerticalAlignment = VAlign.Center,
+		};
+		var Collapse = new Button {
+			Content = new TextBlock { Text = "◧", FontSize = AppTheme.FontNormal, Foreground = AppTheme.TextMuted },
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Padding = new Thickness(6, 2),
+		};
+		Collapse.OnClick(_ => {
+			if (_SidebarCol is not null) {
+				_SidebarCol.Width = _SidebarCol.Width.Value > 0
+					? new GridLength(0)
+					: new GridLength(AppTheme.SidebarWidthPx);
+			}
+		});
+		Grid.SetColumn(Brand, 0);
+		Grid.SetColumn(Collapse, 1);
+		Logo.Children.Add(Brand);
+		Logo.Children.Add(Collapse);
+
+		// 2: 新建會話：撐滿寬的次要底色按鈕。
+		var BtnNew = new Button {
+			Content = Todo.I18n("＋  新建會話"),
+			Background = AppTheme.CapsuleBg,
+			Foreground = AppTheme.TextPrimary,
+			CornerRadius = new CornerRadius(0),
+			BorderThickness = new Thickness(0),
+			Height = 34,
+			HorizontalAlignment = HAlign.Stretch,
+			HorizontalContentAlignment = HAlign.Left,
+			Padding = new Thickness(12, 0),
+			Margin = new Thickness(12, 4, 12, 10),
+		};
+		BtnNew.OnClick(_ => Vm.NewSession());
+
+		// 3: 導航列，圖標＋文字。
+		var Nav = new StackPanel { Spacing = 2, Margin = new Thickness(8, 0, 8, 10) };
+		Control NavRow(str Glyph, str Text, Action Act) {
+			var Btn = new Button {
+				Content = new TextBlock {
+					Text = $"{Glyph}  {Text}",
+					FontSize = AppTheme.FontNormal,
+					Foreground = AppTheme.TextMuted,
+					VerticalAlignment = VAlign.Center,
+				},
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0),
+				CornerRadius = new CornerRadius(0),
+				Height = 30,
+				HorizontalAlignment = HAlign.Stretch,
+				HorizontalContentAlignment = HAlign.Left,
+				Padding = new Thickness(8, 0),
+			};
+			Btn.OnClick(_ => Act());
+			return Btn;
+		}
+		Nav.Children.Add(NavRow("⚙", Todo.I18n("設定"), OpenSettings));
+		Nav.Children.Add(NavRow("◆", Todo.I18n("技能"), () => Vm.StatusText = Todo.I18n("技能：尚未實作")));
+		Nav.Children.Add(NavRow("ⓘ", Todo.I18n("關於"), () => Vm.StatusText = Todo.I18n("Pryts · 本地 AI 轡")));
+
+		// 4: 會話清單本體（沿用既有清單視圖）。
+		_ViewSessions = new ViewSessionList();
+		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
+		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
+		_ViewSessions.Vm.Store = Vm.Store;
+		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
+
+		Grid.SetRow(Logo, 0);
+		Grid.SetRow(BtnNew, 1);
+		Grid.SetRow(Nav, 2);
+		Grid.SetRow(_ViewSessions, 3);
+		Side.Children.Add(Logo);
+		Side.Children.Add(BtnNew);
+		Side.Children.Add(Nav);
+		Side.Children.Add(_ViewSessions);
+		return Side;
+	}
+
+	public partial Control MkMainColumn(VmMain Vm) {
+		var Main = new Grid { Background = AppTheme.WindowBg };
+		Main.RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto");
+
+		_ViewChat = new ViewChat();
+		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
+
+		var Header = MkHeader(Vm);
+		var Tabs = MkTabs(Vm);
+
+		var Body = new Grid();
+		Body.Children.Add(_ViewChat);
+		var Trail = new TextBlock {
+			Text = Todo.I18n("軌跡檢視尚未實作"),
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextMuted,
+			HorizontalAlignment = HAlign.Center,
+			VerticalAlignment = VAlign.Center,
+		};
+		Trail.IsVisible(Vm, x => x.IsTrailTab);
+		Body.Children.Add(Trail);
+		_ViewChat.IsVisible(Vm, x => x.IsChatTab);
+
+		var Status = MkBottomStatus(Vm);
+		Grid.SetRow(Header, 0);
+		Grid.SetRow(Tabs, 1);
+		Grid.SetRow(Body, 2);
+		Grid.SetRow(Status, 3);
+		Main.Children.Add(Header);
+		Main.Children.Add(Tabs);
+		Main.Children.Add(Body);
+		Main.Children.Add(Status);
+		return Main;
+	}
+
+	public partial Control MkHeader(VmMain Vm) {
+		var Bar = new Grid {
+			Height = AppTheme.HeaderHeight,
+			Background = AppTheme.WindowBg,
+			Margin = new Thickness(16, 0, 16, 0),
+		};
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+		var Title = new TextBlock {
+			FontSize = AppTheme.FontLarge,
+			Foreground = AppTheme.TextPrimary,
+			VerticalAlignment = VAlign.Center,
+			TextTrimming = TextTrimming.CharacterEllipsis,
+		};
+		Title.Text(Vm, x => x.TitleText);
+
+		var Caps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VAlign.Center };
+		Border MkCap(TextBlock Text) {
+			return new Border {
+				Background = AppTheme.CapsuleBg,
+				CornerRadius = new CornerRadius(0),
+				Padding = new Thickness(8, 3),
+				Child = Text,
+			};
+		}
+		TextBlock MkCapText() {
+			return new TextBlock {
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+			};
+		}
+		var Perm = MkCapText();
+		Perm.Text(Vm, x => x.PermText);
+		var Sub = MkCapText();
+		Sub.Text(Vm, x => x.SubagentText);
+		var Job = MkCapText();
+		Job.Text(Vm, x => x.JobText);
+		var Quota = MkCapText();
+		Quota.Text(Vm, x => x.QuotaText);
+		Caps.Children.Add(MkCap(Perm));
+		Caps.Children.Add(MkCap(Sub));
+		Caps.Children.Add(MkCap(Job));
+		Caps.Children.Add(MkCap(Quota));
+
+		Grid.SetColumn(Title, 0);
+		Grid.SetColumn(Caps, 1);
+		Bar.Children.Add(Title);
+		Bar.Children.Add(Caps);
+		return Bar;
+	}
+
+	public partial Control MkTabs(VmMain Vm) {
+		var Bar = new Grid {
+			Height = AppTheme.TabHeight,
+			Margin = new Thickness(16, 0, 0, 0),
+		};
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+		Control MkTab(str Name, bool Chat) {
+			var Label = new TextBlock {
+				Text = Todo.I18n(Name),
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+				HorizontalAlignment = HAlign.Center,
+			};
+			var Ind = new Border {
+				Height = 2,
+				Background = AppTheme.TabIndicator,
+				HorizontalAlignment = HAlign.Stretch,
+			};
+			if (Chat) {
+				Ind.IsVisible(Vm, x => x.IsChatTab);
+			}
+			else {
+				Ind.IsVisible(Vm, x => x.IsTrailTab);
+			}
+			var Stack = new Grid { Height = AppTheme.TabHeight };
+			Stack.RowDefinitions = new RowDefinitions("*,Auto");
+			Grid.SetRow(Label, 0);
+			Grid.SetRow(Ind, 1);
+			Stack.Children.Add(Label);
+			Stack.Children.Add(Ind);
+
+			var Btn = new Button {
+				Content = Stack,
+				Background = Brushes.Transparent,
+				BorderThickness = new Thickness(0),
+				CornerRadius = new CornerRadius(0),
+				Padding = new Thickness(16, 0),
+				Height = AppTheme.TabHeight,
+			};
+			Btn.OnClick(_ => Vm.SelectTab(Name));
+			return Btn;
+		}
+
+		var ChatTab = MkTab("對話", Chat: true);
+		var TrailTab = MkTab("軌跡", Chat: false);
+		Grid.SetColumn(ChatTab, 0);
+		Grid.SetColumn(TrailTab, 1);
+		Bar.Children.Add(ChatTab);
+		Bar.Children.Add(TrailTab);
+		return Bar;
+	}
+
+	public partial Control MkBottomStatus(VmMain Vm) {
+		var Bar = new Grid {
+			Height = AppTheme.StatusHeight,
+			Background = AppTheme.PanelBg,
+			Margin = new Thickness(16, 0, 0, 0),
+		};
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+		var Left = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+		};
+		Left.Text(Vm, x => x.StatusText);
+
+		var Right = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(12, 0, 16, 0),
+		};
+		Right.Text(Vm, x => x.PermText);
+
+		Grid.SetColumn(Left, 0);
+		Grid.SetColumn(Right, 1);
+		Bar.Children.Add(Left);
+		Bar.Children.Add(Right);
+		return Bar;
 	}
 }

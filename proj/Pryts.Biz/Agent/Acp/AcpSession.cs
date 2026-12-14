@@ -24,6 +24,15 @@ public class AcpSession {
 	[Doc("當前這一輪的取消源; null 表示沒有在跑的輪。")]
 	public CancellationTokenSource? TurnCts { get; set; }
 
+	[Doc($$"""
+	當前這一輪的完成信號; null 表示沒有在跑的輪。
+
+	*為何要有它*: 刪除會話前必須確認引擎真的收完尾(補寫完 {{nameof(Pryts.Core.Session.ESessEvType.TurnEnd)}}),
+	否則刪檔之後收尾還在寫, 會把剛刪掉的目錄重建。
+	取消只是「請求停止」, 完成信號才是「已經停止」。
+	""")]
+	public TaskCompletionSource? TurnDone { get; set; }
+
 	[Doc("是否已有在跑的一輪; ACP 規定一個會話同時只能有一輪。")]
 	public bool HasActiveTurn => TurnCts is not null;
 }

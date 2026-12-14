@@ -20,6 +20,14 @@ public interface IAcpOut {
 	""")]
 	Task SendLine(str Line, CT Ct);
 
+	[Doc($$"""
+	把出口標記為已關閉; 之後的寫入一律丟棄。
+
+	*誰呼用它*: 連線收尾逾時後由 {{nameof(AcpServer)}} 呼用。
+	標記之後仍在飛的任務即使醒來寫回應, 也不會去碰已關閉的流。
+	""")]
+	void Close();
+
 	[Doc("""
 	送一條通知。
 
@@ -70,4 +78,9 @@ public partial class AcpOut : IAcpOut {
 	#See[{{nameof(IAcpOut.SendNotification)}}]
 	""")]
 	public partial Task SendNotification(str Method, str ParamsJson, CT Ct);
+
+	[Doc("""
+	#See[{{nameof(IAcpOut.Close)}}]
+	""")]
+	public partial void Close();
 }

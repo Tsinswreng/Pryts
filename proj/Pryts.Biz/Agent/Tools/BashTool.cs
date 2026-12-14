@@ -2,6 +2,7 @@ namespace Pryts.Biz.Agent.Tools;
 
 using Pryts.Biz.Agent;
 using System.Text;
+using System.Text.RegularExpressions;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
@@ -27,6 +28,11 @@ using Tsinswreng.CsCore;
 找不到時回明確錯誤並說明怎麼裝；不會退回 cmd 或 PowerShell。
 
 *權限*：只讀模式下一律拒絕。
+
+*allow_dangerous 的定位*：這個參數是「給人授權的提示」，不是安全邊界。
+模型可以自己填 true，因此它不能替代真正的權限控制；它的用途是讓人看見
+「模型知道這條規則、仍選擇硬闖」，並在日誌留下警告。真正的隔離要靠權限模式、
+工作目錄圍籬與使用者審批。
 """)]
 public partial class BashTool : ITool {
 	[Doc("預設超時毫秒數。")]
@@ -66,7 +72,17 @@ public partial class BashTool : ITool {
 
 		[Doc("命中時給模型看的危險原因。")]
 		public str Note {get;set;} = "";
+
+		[Doc("預編譯的正則；解析規則時建立一次，之後只做匹配。")]
+		public Regex? Rx {get;set;}
 	}
+
+	[Doc("規則快取的鎖；只在配置字串改變時重建。")]
+	readonly obj _RuleGate = new();
+
+	[Doc("上一次編譯的規則與來源字串；避免每次呼叫都重編。")]
+	IList<CmdGateRule>? _CachedRules;
+	str _CachedRuleRaw = "";
 
 	[Doc("構造子；背景任務要交給共享的管理器。")]
 	public partial BashTool(SvcJobs Jobs);
@@ -78,7 +94,7 @@ public partial class BashTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Bash,
 		Description = """
-			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged and capped at 1,000,000 characters; a trailing `[output truncated: ...]` line reports when the cap was hit, and the full output is written under the session spill directory with its path appended. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode. Before execution a command gate blocks dangerous commands such as git writes, `rm -rf`, `del /s`, `format`, `shutdown`, `chmod 777`, `curl ... | sh`, and raw disk writes; read-only commands are allowed. Set `allow_dangerous: true` only when you are certain; the result is marked `[已繞過閘門]` and a warning is logged.
+			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged and capped at 1,000,000 characters; a trailing `[output truncated: ...]` line reports when the cap was hit, and the full output is written under the session spill directory with its path appended. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode. Before execution a command gate blocks dangerous commands such as git writes, `rm -rf`, `del /s`, `format`, `shutdown`, `chmod 777`, `curl ... | sh`, and raw disk writes; read-only commands are allowed. The `allow_dangerous` flag is a human-authorization hint, not a security boundary: the model can set it itself, so the result is marked `[已繞過閘門]` and a warning is logged, but real isolation still depends on the permission mode and sandbox. Set it only when you are certain.
 			""",
 		ParamsSchemaJson = """
 			{
@@ -116,6 +132,9 @@ public partial class BashTool : ITool {
 		,out str? BlockError
 		,out str? BypassNotice
 	);
+
+	[Doc("取得預編譯的規則快取；配置字串沒變就不重建。")]
+	private partial IList<CmdGateRule> GetCompiledGateRules(str Raw);
 
 	[Doc("內建預設規則；配置為空串時使用。")]
 	private static partial IList<CmdGateRule> DefaultCmdGateRules();

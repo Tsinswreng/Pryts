@@ -114,18 +114,6 @@ public partial class BashTool {
 		var Buf = new OutputBuf();
 		using var Proc = new Process { StartInfo = Psi };
 
-		// 1: 先掛事件再啟動，否則短命命令的輸出可能在掛上之前就結束。
-		Proc.OutputDataReceived += (_, E) => {
-			if (E.Data is not null) {
-				AppendCapped(Buf, E.Data);
-			}
-		};
-		Proc.ErrorDataReceived += (_, E) => {
-			if (E.Data is not null) {
-				AppendCapped(Buf, E.Data);
-			}
-		};
-
 		try {
 			Proc.Start();
 		} catch (Exception ex) when (
@@ -135,8 +123,19 @@ public partial class BashTool {
 		) {
 			return ToolOuts.Err($"Failed to start bash `{BashPath}`: {ex.Message}");
 		}
-		Proc.BeginOutputReadLine();
-		Proc.BeginErrorReadLine();
+
+		// 1: 直接讀原始位元組並共用解碼器；不用 OutputDataReceived，
+		//    否則拿到的是已解碼字串，無法在非法 UTF-8 時退 GBK。
+		var OutPump = BashOutput.PumpAsync(
+			Proc.StandardOutput.BaseStream
+			,Line => AppendCapped(Buf, Line)
+			,Ct
+		);
+		var ErrPump = BashOutput.PumpAsync(
+			Proc.StandardError.BaseStream
+			,Line => AppendCapped(Buf, Line)
+			,Ct
+		);
 
 		// 2: 等退出；有超時就與延時任務賽跑。
 		var ExitTask = Proc.WaitForExitAsync(Ct);
@@ -173,6 +172,13 @@ public partial class BashTool {
 				// 進程已殺；等待只是為了收尾輸出，逾時或再次取消都不影響。
 			}
 			throw;
+		}
+
+		// 等輸出讀取器把管道裡剩下的資料解完；孫進程仍持有管道時最多再等 5 秒。
+		try {
+			await Task.WhenAll(OutPump, ErrPump).WaitAsync(TimeSpan.FromSeconds(5));
+		} catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) {
+			// 管道仍被孫進程持有；用目前收到的輸出收尾。
 		}
 
 		i32? ExitCode = null;
@@ -262,11 +268,20 @@ public partial class BashTool {
 			return true;
 		}
 
-		var Rules = str.IsNullOrWhiteSpace(Cfg.Cur.CmdGateRulesJson)
-			? DefaultCmdGateRules()
-			: ParseCmdGateRules(Cfg.Cur.CmdGateRulesJson);
-		if (!TryMatchCmdGate(Rules, Command, out var Hit) || Hit is null) {
-			return true;
+		var Raw = Cfg.Cur.CmdGateRulesJson;
+		CmdGateRule? Hit = null;
+		if (str.IsNullOrWhiteSpace(Raw)) {
+			// 內建規則先用詞法判斷 git／rm／del；其他危險命令仍由預編譯正則補足。
+			if (TryLexicalDanger(ShellTokens.Split(Command), out var LexNote)) {
+				Hit = new CmdGateRule { Pattern = "(lexical)", Note = LexNote };
+			}
+		}
+
+		if (Hit is null) {
+			var Rules = GetCompiledGateRules(Raw);
+			if (!TryMatchCmdGate(Rules, Command, out Hit) || Hit is null) {
+				return true;
+			}
 		}
 
 		if (AllowDangerous) {
@@ -282,6 +297,134 @@ public partial class BashTool {
 			$"Command blocked by the command gate. Reason: {Hit.Note}. Rule: {Hit.Pattern}. "
 			+ "Read-only commands are allowed. If you are certain this is safe, retry with `allow_dangerous: true`.";
 		return false;
+	}
+
+	[Doc("詞法判斷：git 全局選項、rm 選項集合、del 遞歸；不靠整串正則。")]
+	static bool TryLexicalDanger(IList<str> Tokens, out str Note) {
+		Note = "";
+
+		// 1: git。先找 git token，再跳過會帶值的全局選項，最後看子命令。
+		var Git = Tokens.IndexOf("git");
+		if (Git >= 0) {
+			var i = Git + 1;
+			while (i < Tokens.Count) {
+				var T = Tokens[i];
+				if (T is "-C" or "-c" or "--git-dir" or "--work-tree" or "--namespace") {
+					i += 2;
+					continue;
+				}
+				if (T.StartsWith("--git-dir=", StringComparison.Ordinal)
+					|| T.StartsWith("--work-tree=", StringComparison.Ordinal)
+					|| T.StartsWith("--namespace=", StringComparison.Ordinal)
+					|| (T.StartsWith("-C", StringComparison.Ordinal) && T.Length > 2)
+					|| (T.StartsWith("-c", StringComparison.Ordinal) && T.Length > 2)) {
+					i++;
+					continue;
+				}
+				break;
+			}
+			if (i < Tokens.Count) {
+				var Sub = Tokens[i];
+				if (Sub is "add" or "commit" or "push" or "reset" or "checkout"
+					or "restore" or "clean" or "merge" or "rebase") {
+					Note = $"git {Sub}";
+					return true;
+				}
+				if (Sub == "submodule") {
+					foreach (var T in Tokens.Skip(i + 1)) {
+						if (T is "add" or "update" or "init" or "deinit" or "sync" or "foreach") {
+							Note = "git submodule mutation";
+							return true;
+						}
+					}
+				}
+				if (Sub == "tag") {
+					// 只列出（-l／--list／無參數）放行；帶寫入參數才攔。
+					foreach (var T in Tokens.Skip(i + 1)) {
+						if (T is "-d" or "-D" or "-a" or "-s" or "-f" or "-m" or "-u" or "-e"
+							or "--delete" or "--annotate" or "--sign" or "--force"
+							or "--message" or "--local-user") {
+							Note = "git tag write";
+							return true;
+						}
+					}
+				}
+				if (Sub == "branch") {
+					foreach (var T in Tokens.Skip(i + 1)) {
+						if (T is "-d" or "-D" or "-m" or "-M") {
+							Note = "git branch mutation";
+							return true;
+						}
+					}
+				}
+				if (Sub == "config" && Tokens.Skip(i + 1).Any(T => T == "--global")) {
+					Note = "git global config change";
+					return true;
+				}
+			}
+		}
+
+		// 2: rm。只要選項集合同時有遞歸與強制就算危險，不管是否同一 token。
+		var Rm = Tokens.IndexOf("rm");
+		if (Rm >= 0) {
+			var Rec = false;
+			var Force = false;
+			foreach (var T in Tokens.Skip(Rm + 1)) {
+				if (T is "|" or ";" or ">" or "<") {
+					break;
+				}
+				if (!T.StartsWith("-", StringComparison.Ordinal)) {
+					continue;
+				}
+				if (T.Contains('r', StringComparison.OrdinalIgnoreCase) || T == "--recursive") {
+					Rec = true;
+				}
+				if (T.Contains('f', StringComparison.OrdinalIgnoreCase) || T == "--force") {
+					Force = true;
+				}
+			}
+			if (Rec && Force) {
+				Note = "recursive forced removal";
+				return true;
+			}
+		}
+
+		// 3: del /s 或 /q 的遞歸刪除。
+		var Del = Tokens.IndexOf("del");
+		if (Del >= 0 && Tokens.Skip(Del + 1).Any(T => T is "/s" or "/q" or "/S" or "/Q")) {
+			Note = "Windows recursive delete";
+			return true;
+		}
+
+		return false;
+	}
+
+	private partial IList<CmdGateRule> GetCompiledGateRules(str Raw) {
+		lock (_RuleGate) {
+			if (_CachedRules is not null && str.Equals(_CachedRuleRaw, Raw, StringComparison.Ordinal)) {
+				return _CachedRules;
+			}
+			var Rules = str.IsNullOrWhiteSpace(Raw)
+				? DefaultCmdGateRules()
+				: ParseCmdGateRules(Raw);
+			foreach (var Rule in Rules) {
+				if (Rule.Rx is not null) {
+					continue;
+				}
+				try {
+					Rule.Rx = new Regex(
+						Rule.Pattern
+						,RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled
+						,TimeSpan.FromSeconds(1)
+					);
+				} catch (ArgumentException ex) {
+					AppLog.Warn($"Invalid command gate regex `{Rule.Pattern}`; skipped: {ex.Message}");
+				}
+			}
+			_CachedRules = Rules.Where(R => R.Rx is not null).ToList();
+			_CachedRuleRaw = Raw;
+			return _CachedRules;
+		}
 	}
 
 	private static partial IList<CmdGateRule> DefaultCmdGateRules() {
@@ -366,8 +509,11 @@ public partial class BashTool {
 					&& LevelElem.ValueKind == JsonValueKind.String) {
 					Level = LevelElem.GetString() ?? "block";
 				}
-				if (!string.Equals(Level, "block", StringComparison.OrdinalIgnoreCase)) {
+				if (string.Equals(Level, "allow", StringComparison.OrdinalIgnoreCase)) {
 					continue;
+				}
+				if (!string.Equals(Level, "block", StringComparison.OrdinalIgnoreCase)) {
+					AppLog.Warn($"Unknown command gate level `{Level}`; treating the rule as block.");
 				}
 
 				var Note = "Command matched a dangerous pattern.";
@@ -392,20 +538,12 @@ public partial class BashTool {
 		Hit = null;
 		foreach (var Rule in Rules) {
 			try {
-				if (Regex.IsMatch(
-					Command
-					,Rule.Pattern
-					,RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-					,TimeSpan.FromSeconds(1)
-				)) {
+				if (Rule.Rx is not null && Rule.Rx.IsMatch(Command)) {
 					Hit = Rule;
 					return true;
 				}
-			} catch (Exception ex) when (
-				ex is ArgumentException
-				or RegexMatchTimeoutException
-			) {
-				AppLog.Warn($"Invalid command gate regex `{Rule.Pattern}`; skipped: {ex.Message}");
+			} catch (RegexMatchTimeoutException) {
+				AppLog.Warn($"Command gate regex timed out: `{Rule.Pattern}`; skipped.");
 			}
 		}
 		return false;

@@ -8,8 +8,11 @@ using Tsinswreng.CsCore;
 [Doc("{{nameof(AcpStdioHost)}} 的實現。")]
 public static partial class AcpStdioHost {
 	public static partial Task Run(Stream In, Stream Out, IAgentSvc Svc, ISessionStore Store, CT Ct) {
-		// 1: 五參數版本就是「用預設設定」; 保留它是為了不強迫宿主關心設定。
-		return Run(In, Out, Svc, Store, null, Ct);
+		// 1: 五參數版本 = 宿主沒顯式傳設定。此時優先用宿主註冊的工廠
+		//    (見 AcpServerCfg.DefaultFactory): 它知道配置裡的 Model 與 Models;
+		//    沒有工廠才退回空白設定。這修掉了「五參數版本公布空 model 下拉」。
+		var Effective = AcpServerCfg.DefaultFactory?.Invoke() ?? new AcpServerCfg();
+		return Run(In, Out, Svc, Store, Effective, Ct);
 	}
 
 	public static partial async Task Run(

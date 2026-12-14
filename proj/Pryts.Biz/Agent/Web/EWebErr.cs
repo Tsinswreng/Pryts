@@ -25,4 +25,6 @@ public enum EWebErr{
 	Network,
 	[Doc("回應格式不合預期, 例如重定向缺 Location。")]
 	Protocol,
+	[Doc("目標是私網、迴環、連結本地或保留位址; 由 `WebAllowPrivate` 決定是否放行。")]
+	ForbiddenAddress,
 }

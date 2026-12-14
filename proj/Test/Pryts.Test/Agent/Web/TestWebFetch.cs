@@ -49,6 +49,17 @@ public partial class TestWebTools{
 	[Doc("缺 url 參數時要回工具錯誤, 而不是拋例外。")]
 	public partial Task<nil> Tool_MissingUrl_ArgErr(obj? O);
 
+	[Doc("未開 `WebAllowPrivate` 時, 私網／迴環位址要以 ForbiddenAddress 拒絕。")]
+	public partial Task<nil> Fetch_PrivateAddress_Rejected(obj? O);
+
+	[Doc("重定向的每一跳都要重新檢查: 公開位址 302 到私網也要被拒。")]
+	public partial Task<nil> Fetch_RedirectToPrivate_Rejected(obj? O);
+
+	[Doc("開 `WebAllowPrivate` 時私網位址要放行。")]
+	public partial Task<nil> Fetch_PrivateAllowed_WhenConfigured(obj? O);
+
 	[Doc("造一個接上假處理器的抓取器; 選項可覆蓋。")]
-	private static partial SvcWebFetch MkSvc(FakeHttpHandler Handler, OptWeb? Opt = null);
+	private static partial SvcWebFetch MkSvc(
+		FakeHttpHandler Handler, OptWeb? Opt = null, bool AllowPrivate = true
+	);
 }

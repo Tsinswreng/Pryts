@@ -35,6 +35,22 @@ public class AcpServerCfg {
 	""")]
 	public const i64 DefaultContextWindowTokens = 200_000;
 
+	[Doc($$"""
+	刪除會話時等在跑的一輪收尾的上限(毫秒)。
+
+	*為何需要上限*: 取消是請求, 不是保證; 引擎若因故沒能收尾, 刪除不能無限等。
+	逾時就回明確錯誤並不刪檔, 讓呼叫方重試或先處理那一輪。
+	""")]
+	public i32 DeleteWaitMs { get; set; } = DefaultDrainTimeoutMs;
+
+	[Doc($$"""
+	斷線收尾等「已取消的在飛任務」結束的上限(毫秒)。
+
+	*與 {{nameof(DefaultDrainTimeoutMs)}} 的差別*: 那是舊的固定值; 現在可由宿主覆寫,
+	以便測試或嵌入端用較短的等待。收尾超過這個值就關閉輸出, 之後的寫入直接丟棄。
+	""")]
+	public i32 DrainTimeoutMs { get; set; } = DefaultDrainTimeoutMs;
+
 	[Doc("單行位元組上限; 超過的行丟棄並回一個解析錯誤, 連線不斷。")]
 	public i32 MaxLineBytes { get; set; } = DefaultMaxLineBytes;
 
@@ -60,6 +76,16 @@ public class AcpServerCfg {
 	清單為空時仍會公布 model 這個配置選項, 只是沒有可切換的預設值。
 	""")]
 	public IList<str> ModelOptions { get; set; } = [];
+
+	[Doc($$"""
+	「沒傳設定」時使用的預設設定工廠; 由宿主在啟動時設定。
+
+	*為何需要它*: 模型清單來自客戶端配置鍵族(`KeysAppCfg`), 那是 Client 程式集的契約;
+	ACP 在 Biz, 不能反向依賴客戶端。故由宿主(知道配置的地方)把「怎麼從配置組一份設定」
+	交給 ACP, 五參數的 {{nameof(AcpStdioHost.Run)}} 才有東西可公布。
+	*預設 null*: 嵌入者不設就還是空白設定, 與舊行為一致。
+	""")]
+	public static Func<AcpServerCfg>? DefaultFactory { get; set; }
 
 	[Doc("agentInfo 裡的名字。")]
 	public str AgentName { get; set; } = "Pryts";

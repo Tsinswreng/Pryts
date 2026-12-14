@@ -20,7 +20,9 @@ public partial class TestSkillRoots : Tester{
 		this.AddTestCase(nameof(Catalog_TypOnly_IsSkipped), Catalog_TypOnly_IsSkipped!);
 		this.AddTestCase(nameof(SkillTool_ListsFromWorkspaceRoot), SkillTool_ListsFromWorkspaceRoot!);
 		this.AddTestCase(nameof(SkillTool_LoadsFromWorkspaceRoot), SkillTool_LoadsFromWorkspaceRoot!);
-		this.AddTestCase(nameof(SkillTool_PathsOutsideCwd_Allowed), SkillTool_PathsOutsideCwd_Allowed!);
+		this.AddTestCase(nameof(SkillTool_PathsOutsideCwd_Rejected), SkillTool_PathsOutsideCwd_Rejected!);
+		this.AddTestCase(nameof(SkillTool_PathsInsideCwd_Allowed), SkillTool_PathsInsideCwd_Allowed!);
+		this.AddTestCase(nameof(Catalog_LargeBody_Truncated), Catalog_LargeBody_Truncated!);
 		this.AddTestCase(nameof(Prompt_SecSkills_FromUpwardRoot), Prompt_SecSkills_FromUpwardRoot!);
 		this.AddTestCase(nameof(PromptBuilder_SkillCache_Ttl), PromptBuilder_SkillCache_Ttl!);
 	}
@@ -46,8 +48,14 @@ public partial class TestSkillRoots : Tester{
 	[Doc("`skill` 工具能從工作區根載入技能正文。")]
 	public partial Task<nil> SkillTool_LoadsFromWorkspaceRoot(obj? O);
 
-	[Doc("`paths` 指到工作目錄以外（工作區根）也要能用，不再被 cwd 圍籬擋。")]
-	public partial Task<nil> SkillTool_PathsOutsideCwd_Allowed(obj? O);
+	[Doc("模型給的 `paths` 指到工作目錄以外要拒絕（它不該能讀工作區外的東西）。")]
+	public partial Task<nil> SkillTool_PathsOutsideCwd_Rejected(obj? O);
+
+	[Doc("`paths` 指到工作目錄之下的自訂根時要能用。")]
+	public partial Task<nil> SkillTool_PathsInsideCwd_Allowed(obj? O);
+
+	[Doc("技能正文超過上限時只讀開頭並標明截斷; 索引仍讀得到 YAML 頭。")]
+	public partial Task<nil> Catalog_LargeBody_Truncated(obj? O);
 
 	[Doc("系統提示的技能清單段也要走同一套上層搜尋。")]
 	public partial Task<nil> Prompt_SecSkills_FromUpwardRoot(obj? O);

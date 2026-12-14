@@ -63,6 +63,40 @@ public static partial class AppTheme {
 	[Doc("輔助文字字號。")]
 	public const f64 FontSmall = 12;
 
+	[Doc("最左圖標欄寬度。")]
+	public const f64 RailWidth = 48;
+
+	[Doc("側邊欄寬度。")]
+	public const f64 SidebarWidthPx = 300;
+
+	[Doc("主區標題列高度。")]
+	public const f64 HeaderHeight = 44;
+
+	[Doc("頁籤列高度。")]
+	public const f64 TabHeight = 36;
+
+	[Doc("狀態列高度。")]
+	public const f64 StatusHeight = 28;
+
+	[Doc("圖標欄底色。")]
+	public static readonly IBrush RailBg = new SolidColorBrush(Color.Parse("#0B0D10"));
+
+	[Doc("側邊欄底色。")]
+	public static readonly IBrush SidebarBg = new SolidColorBrush(Color.Parse("#14171C"));
+
+	[Doc("輸入卡片底色。")]
+	public static readonly IBrush CardBg = new SolidColorBrush(Color.Parse("#171B21"));
+
+	[Doc("狀態膠囊底色。")]
+	public static readonly IBrush CapsuleBg = new SolidColorBrush(Color.Parse("#22272F"));
+
+	[Doc("選中頁籤的指示條顏色。")]
+	public static readonly IBrush TabIndicator = new SolidColorBrush(Color.Parse("#E6E9ED"));
+
+	[Doc("較大字號，用於標題與圖標。")]
+	public const f64 FontLarge = 16;
+
+
 	[Doc("工具列與狀態列的統一高度。")]
 	public const f64 BarHeight = 44;
 

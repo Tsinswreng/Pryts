@@ -39,6 +39,12 @@ public partial class SvcWebFetch{
 
 		var Redirects = 0;
 		while(true){
+			// 2.5: 每一跳都先檢查目標位址, 再發請求。
+			//      只檢查 scheme 不夠: 提示注入可以把 URL 指到 169.254.169.254 或內網位址,
+			//      模型會把讀到的內容寫進會話。重定向後 Cur 變了, 故檢查放在迴圈開頭。
+			if(await CheckTargetAsync(Cur, Cts.Token).ConfigureAwait(false) is { } GuardErr){
+				return GuardErr;
+			}
 			HttpResponseMessage Resp;
 			try{
 				using var Req = new HttpRequestMessage(HttpMethod.Get, Cur);
@@ -162,6 +168,78 @@ public partial class SvcWebFetch{
 			// 認不得的編碼(例如 AOT 下未註冊的 code page)退回 UTF-8, 不因此讓抓取失敗。
 			return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 		}
+	}
+
+	private partial async Task<WebFetchResult?> CheckTargetAsync(Uri Url, CT Ct){
+		// 顯式放行時完全跳過; 這是留給本機除錯與隔離內網的逃生口。
+		if(Opt.AllowPrivate){
+			return null;
+		}
+		if(str.IsNullOrWhiteSpace(Url.Host)){
+			return MkErr(EWebErr.InvalidUrl, $"Invalid URL `{Url}`: no host.");
+		}
+
+		IPAddress[] Addrs;
+		try{
+			Addrs = await Dns.GetHostAddressesAsync(Url.DnsSafeHost, Ct).ConfigureAwait(false);
+		}
+		catch(OperationCanceledException) when(Ct.IsCancellationRequested){
+			throw;
+		}
+		catch(Exception Ex) when (
+			Ex is System.Net.Sockets.SocketException
+			or ArgumentException
+			or InvalidOperationException
+		){
+			return MkErr(EWebErr.Dns, $"DNS lookup for `{Url.Host}` failed: {Ex.Message}");
+		}
+		if(Addrs.Length == 0){
+			return MkErr(EWebErr.Dns, $"DNS lookup for `{Url.Host}` returned no address.");
+		}
+		foreach(var Addr in Addrs){
+			if(IsBlockedAddress(Addr)){
+				return MkErr(
+					EWebErr.ForbiddenAddress
+					,$"Refusing to fetch `{Url}`: `{Addr}` is a private, loopback, link-local or reserved address."
+				);
+			}
+		}
+		return null;
+	}
+
+	private static partial bool IsBlockedAddress(IPAddress Addr){
+		// 1: IPv4 對映位址先還原成 IPv4, 否則會繞過下面的網段判斷。
+		var A = Addr.IsIPv4MappedToIPv6 ? Addr.MapToIPv4() : Addr;
+
+		// 2: IPv4 網段。0/8 與 127/8 都是本機, 10/8、172.16/12、192.168/16 是私網,
+		//    169.254/16 是連結本地, 100.64/10 是電信級 NAT(在雲環境常被當內網)。
+		if(A.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork){
+			var B = A.GetAddressBytes();
+			return B[0] switch {
+				0 => true,
+				10 => true,
+				127 => true,
+				100 => B[1] >= 64 && B[1] <= 127,
+				169 => B[1] == 254,
+				172 => B[1] >= 16 && B[1] <= 31,
+				192 => B[1] == 168,
+				_ => false,
+			};
+		}
+
+		// 3: IPv6 網段。::1 迴環、:: 未指定、fe80::/10 連結本地、fec0::/10 站點本地、
+		//    fc00::/7 唯一本地(fd00:: 等)。
+		if(A.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6){
+			if(A.Equals(IPAddress.IPv6Loopback) || A.Equals(IPAddress.IPv6Any)){
+				return true;
+			}
+			if(A.IsIPv6LinkLocal || A.IsIPv6SiteLocal){
+				return true;
+			}
+			var B = A.GetAddressBytes();
+			return (B[0] & 0xFE) == 0xFC;
+		}
+		return false;
 	}
 
 	private static partial EWebErr ClassifyNet(HttpRequestException Ex){

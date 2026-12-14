@@ -17,4 +17,7 @@ public partial class TestAgentEngine {
 
 	[Doc("長度未超限時原樣返回，不加任何標記。")]
 	public partial Task<nil> Render_Short_Unchanged(obj? O);
+
+	[Doc("切點不得落在代理對中間：頭尾各留半個 emoji 會變成無效字元。")]
+	public partial Task<nil> Render_DoesNotSplitSurrogatePairs(obj? O);
 }

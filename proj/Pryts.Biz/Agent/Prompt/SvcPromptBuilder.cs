@@ -256,16 +256,20 @@ public class SvcPromptBuilder : IPromptBuilder {
 
 	*為何值得快取*: 技能目錄可能有二十幾個子目錄，每個都要讀一次 SKILL.md；
 	而同一輪的每一步系統提示都一樣，重掃只是浪費。
+	*鍵為何含根清單*: 技能解析除了 cwd 還依賴 `PRYTS_SKILL_DIRS` 與顯式根;
+	只拿 cwd 當鍵，改了環境變數或掛載點後會一直拿到舊清單。根清單本身很便宜(只是路徑解析)。
 	""")]
 	public str SecSkillsCached(str Cwd) {
+		var Roots = SkillRoots.Resolve(Cwd);
+		var Key = Cwd + "|" + string.Join(';', Roots);
 		lock (_CacheLock) {
-			if (_SkillCache.TryGetValue(Cwd, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
+			if (_SkillCache.TryGetValue(Key, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
 				return Hit.Text;
 			}
 		}
-		var Text = SecSkills(Cwd);
+		var Text = SecSkills(Roots);
 		lock (_CacheLock) {
-			_SkillCache[Cwd] = (DateTimeOffset.UtcNow, Text);
+			_SkillCache[Key] = (DateTimeOffset.UtcNow, Text);
 		}
 		return Text;
 	}
@@ -285,8 +289,16 @@ public class SvcPromptBuilder : IPromptBuilder {
 	與 `skill` 工具共用同一套規則，才不會出現「清單有、載入卻找不到」。
 	""")]
 	public static str SecSkills(str Cwd) {
+		return SecSkills(SkillRoots.Resolve(Cwd));
+	}
+
+	[Doc("""
+	技能清單段：給定解析後的根目錄。
+	#Prm[Roots][技能根目錄; 空清單表示沒有技能。]
+	""")]
+	public static str SecSkills(IList<str> Roots) {
 		var Sb = new StringBuilder();
-		var Index = ReadSkillIndex(SkillRoots.Resolve(Cwd));
+		var Index = ReadSkillIndex(Roots);
 		Sb.AppendLine("【技能清單】");
 		if (Index.Count == 0) {
 			Sb.AppendLine("（沒有找到技能。）");

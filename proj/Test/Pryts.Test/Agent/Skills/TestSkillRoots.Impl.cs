@@ -131,7 +131,7 @@ public partial class TestSkillRoots{
 		return NIL;
 	}
 
-	public partial async Task<nil> SkillTool_PathsOutsideCwd_Allowed(obj? O){
+	public partial async Task<nil> SkillTool_PathsOutsideCwd_Rejected(obj? O){
 		var T = Assert.IsTrue;
 		using var Tmp = new TempDir();
 		var Root = Tmp.P(".agents/skills");
@@ -139,11 +139,49 @@ public partial class TestSkillRoots{
 		var Cwd = Tmp.P("proj/app");
 		Directory.CreateDirectory(Cwd);
 
-		// 這條路徑在工作目錄之外；以前會被 cwd 圍籬擋掉。
+		// 模型給的路徑在工作目錄之外; 這是邊界, 必須拒絕。
 		var Out = await ToolTestKit.Run(new SkillTool(), ToolTestKit.J(("paths", new[] { Root })), Cwd);
 
-		T(!Out.IsError, $"工作目錄外的 paths 不該再被擋：{Out.Content}");
-		T(Out.Content.Contains("demo"), $"應列出技能，實際：{Out.Content}");
+		T(Out.IsError, $"工作目錄外的 paths 應被拒絕，實際：{Out.Content}");
+		T(Out.Content.Contains("outside", StringComparison.OrdinalIgnoreCase), $"訊息應說明越界：{Out.Content}");
+		return NIL;
+	}
+
+	public partial async Task<nil> SkillTool_PathsInsideCwd_Allowed(obj? O){
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Custom = Tmp.P("custom-skills");
+		MkSkill(Path.Combine(Custom, "gamma"), "gamma", "Gamma desc", "# Gamma body");
+
+		// 自訂根在工作目錄之下, 屬於模型可指定的範圍。
+		var Out = await ToolTestKit.Run(new SkillTool(), ToolTestKit.J(("paths", new[] { Custom })), Tmp.Path);
+
+		T(!Out.IsError, $"工作目錄內的 paths 不該失敗：{Out.Content}");
+		T(Out.Content.Contains("gamma", StringComparison.Ordinal), $"應列出技能，實際：{Out.Content}");
+		return NIL;
+	}
+
+	public partial async Task<nil> Catalog_LargeBody_Truncated(obj? O){
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Dir = Tmp.P(".agents/skills/big");
+		MkSkill(Dir, "big", "大檔技能", "# 開頭");
+		// 600KB 正文: 超過 512KB 上限。
+		await File.AppendAllTextAsync(
+			Path.Combine(Dir, "SKILL.md"), new str('長', 600 * 1024), CT.None
+		);
+
+		var Index = SkillCatalog.Scan([Tmp.P(".agents/skills")]);
+		T(Index.Count == 1, $"索引仍應找到該技能，實際 {Index.Count}");
+		T(Index[0].Name == "big", $"名稱應取自 YAML 頭，實際 {Index[0].Name}");
+
+		var Body = SkillCatalog.LoadBody(Index[0]);
+		T(
+			Body.Length < 512 * 1024 + 200,
+			$"正文應截斷在上限附近，實際 {Body.Length}"
+		);
+		T(Body.Contains("truncated at", StringComparison.Ordinal), "應標明截斷");
+		T(Body.Contains("開頭", StringComparison.Ordinal), "開頭內容應保留");
 		return NIL;
 	}
 

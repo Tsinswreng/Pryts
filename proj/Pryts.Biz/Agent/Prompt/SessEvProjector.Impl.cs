@@ -125,10 +125,38 @@ public static partial class SessEvProjector {
 		var Head = MaxChars / 3;
 		var Tail = MaxChars - Head;
 		return string.Concat(
-			Text.AsSpan(0, Head)
+			SafeHead(Text, Head)
 			,"\n…（中段因長度限制省略）…\n"
-			,Text.AsSpan(Text.Length - Tail)
+			,SafeTail(Text, Tail)
 		);
+	}
+
+	public static partial str SafeHead(str S, i32 Len){
+		if (Len <= 0 || str.IsNullOrEmpty(S)) {
+			return "";
+		}
+		if (Len >= S.Length) {
+			return S;
+		}
+		// 切點剛好落在代理對中間時退一格, 否則頭尾各留半個代理對, 兩邊都是無效字元。
+		if (char.IsHighSurrogate(S[Len - 1])) {
+			Len--;
+		}
+		return S[..Len];
+	}
+
+	public static partial str SafeTail(str S, i32 Len){
+		if (Len <= 0 || str.IsNullOrEmpty(S)) {
+			return "";
+		}
+		if (Len >= S.Length) {
+			return S;
+		}
+		var Start = S.Length - Len;
+		if (char.IsLowSurrogate(S[Start])) {
+			Start++;
+		}
+		return S[Start..];
 	}
 
 	[Doc("把一條訊息按角色渲染成文字段落。")]

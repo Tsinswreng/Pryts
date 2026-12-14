@@ -9,6 +9,11 @@ public partial class AcpOut {
 		this.Out = Out ?? throw new ArgumentNullException(nameof(Out));
 	}
 
+	public partial void Close() {
+		// 1: 只是一個旗標; 寫入鎖仍由正在寫的那一條持有, 它會自己收尾。
+		IsBroken = true;
+	}
+
 	public partial async Task SendLine(str Line, CT Ct) {
 		// 1: 已斷線或已取消就別再碰流; 讓呼叫方不必層層判斷。
 		if (IsBroken || Ct.IsCancellationRequested) {

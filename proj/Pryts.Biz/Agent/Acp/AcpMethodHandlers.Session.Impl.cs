@@ -179,15 +179,40 @@ public partial class AcpMethodHandlers {
 			return AcpMethodRtn.Err(AcpErrCode.ResourceNotFound, $"Session \"{SessId}\" was not found.");
 		}
 
-		// 2: 若本連線正持有它: 先取消在跑的輪、再釋放所有權, 最後才刪檔。
-		//    順序不可顛倒: 刪完再取消, 收尾的 TurnEnd 會把剛刪掉的會話目錄又寫回來。
-		var Held = Sessions.Remove(SessId);
+		// 2: 若本連線正持有它, 先取消在跑的一輪, 再「等它真的收完尾」。
+		//    只取消是不夠的: 引擎的收尾(TurnEnd 事件)可能在刪檔之後才寫,
+		//    那會把剛刪掉的會話目錄重建, 留下沒有 meta 的殘目錄。
+		var Held = Sessions.Find(SessId);
 		if (Held is not null) {
 			Held.TurnCts?.Cancel();
 			Svc.Cancel(SessId);
+			var Done = Held.TurnDone;
+			if (Done is not null) {
+				try {
+					await Done.Task
+						.WaitAsync(TimeSpan.FromMilliseconds(Cfg.DeleteWaitMs), Ct)
+						.ConfigureAwait(false);
+				}
+				catch (TimeoutException) {
+					// 3: 逾時就拒絕刪除: 不硬刪, 讓呼叫方稍後重試或先處理那一輪。
+					return AcpMethodRtn.Err(
+						AcpErrCode.InternalError
+						, $"Session \"{SessId}\" is still running; it was not deleted. "
+						+ "Wait for the current turn to finish, then retry."
+					);
+				}
+			}
+			// 4: 收尾完成後才釋放所有權; 若期間又開了一輪, TryRemoveIdle 會拒絕,
+			//    不能把一個重新忙碌起來的會話從登記簿清掉。
+			if (!Sessions.TryRemoveIdle(SessId, out _, out var Busy) && Busy) {
+				return AcpMethodRtn.Err(
+					AcpErrCode.InternalError
+					, $"Session \"{SessId}\" started a new turn; it was not deleted."
+				);
+			}
 		}
 
-		// 3: 刪持久化層。檔案被佔用或權限不足時存儲層會拋, 由伺服器轉成 -32603。
+		// 5: 刪持久化層。檔案被佔用或權限不足時存儲層會拋, 由伺服器轉成 -32603。
 		await Store.Delete(SessId, Ct).ConfigureAwait(false);
 		return AcpMethodRtn.Ok();
 	}
