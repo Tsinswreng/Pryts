@@ -20,4 +20,7 @@ public partial class TestTools {
 
 	[Doc("自訂規則 JSON 要覆蓋內建規則。")]
 	public partial Task<nil> Bash_Gate_CustomRules(obj? O);
+
+	[Doc("git tag／git branch 的建立操作要攔，純列出要放行。")]
+	public partial Task<nil> Bash_Gate_TagAndBranchCreation(obj? O);
 }

@@ -24,6 +24,9 @@ public partial class SvcJobs : IDisposable {
 	[Doc("單個任務允許保留的輸出字符數上限。")]
 	public const i32 MaxOutputChars = 1_000_000;
 
+	[Doc("任務完整輸出在記憶體中的上限；超過後只保留已寫入 spill 的檔案。")]
+	public const i32 MaxFullChars = 8 * 1024 * 1024;
+
 	[Doc("每個會話最多保留的已結束任務數；超過時丟棄最舊的，避免長會話一路累積。")]
 	public const i32 MaxFinishedJobsPerSess = 32;
 
@@ -88,6 +91,8 @@ public partial class SvcJobs : IDisposable {
 		public bool OutputTruncated {get;set;}
 		[Doc("完整輸出落檔的路徑；未截斷或落檔失敗時為空串。")]
 		public str SpillPath {get;set;} = "";
+		[Doc("spill 檔的字符數。")]
+		public i64 SpillChars {get;set;}
 	}
 
 	[Doc("終止任務的結果。")]
@@ -127,6 +132,16 @@ public partial class SvcJobs : IDisposable {
 		[Doc("stdout／stderr 的讀取工作；進程結束後要先等它們收尾。")]
 		public Task? OutPump;
 		public Task? ErrPump;
+		[Doc("串流 spill；沒有 Spill 服務或開啟失敗時為 null。")]
+		public ToolSpillStream? SpillStream;
+		[Doc("輸出行的非阻塞佇列；由背景寫入器消費。")]
+		public System.Threading.Channels.Channel<str>? SpillQueue;
+		[Doc("背景 spill 寫入工作；進程結束後要等它收尾。")]
+		public Task? SpillTask;
+		[Doc("完整輸出是否已超過記憶體上限。")]
+		public bool FullTruncated;
+		[Doc("結束收尾是否已開始；避免 Exited 與 HasExited 兩條路重入。")]
+		public i32 ExitHandled;
 		[Doc("是否仍在跑。")]
 		public bool Running = true;
 		[Doc("退出碼；未結束時為 null。")]

@@ -3,6 +3,7 @@ namespace Pryts.Test.Agent.Web;
 
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using Pryts.Biz.Agent.Web;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
@@ -34,6 +35,8 @@ public partial class TestWebTools{
 		this.AddTestCase(nameof(Fetch_PrivateAddress_Rejected), Fetch_PrivateAddress_Rejected!);
 		this.AddTestCase(nameof(Fetch_RedirectToPrivate_Rejected), Fetch_RedirectToPrivate_Rejected!);
 		this.AddTestCase(nameof(Fetch_PrivateAllowed_WhenConfigured), Fetch_PrivateAllowed_WhenConfigured!);
+		this.AddTestCase(nameof(Ssrf_IsBlockedAddress_Ranges), Ssrf_IsBlockedAddress_Ranges!);
+		this.AddTestCase(nameof(Fetch_Gbk_Decoded), Fetch_Gbk_Decoded!);
 	}
 
 	public partial async Task<nil> Fetch_Html_ConvertsToText(obj? O){
@@ -250,6 +253,52 @@ public partial class TestWebTools{
 
 		T(R.Ok, $"允許私網時應成功，實際 {R.Err}: {R.ErrMsg}");
 		T(R.Page!.Text.Contains("loopback ok", StringComparison.Ordinal), "應回頁面正文");
+		return NIL;
+	}
+
+	public partial async Task<nil> Ssrf_IsBlockedAddress_Ranges(obj? O){
+		var T = Assert.IsTrue;
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("127.0.0.1")), "127/8 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("10.1.2.3")), "10/8 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("172.16.0.1")), "172.16/12 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("172.31.255.255")), "172.16/12 上界應被擋");
+		T(!SvcWebFetch.IsBlockedAddress(IPAddress.Parse("172.32.0.1")), "172.32 不在 172.16/12");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("192.168.1.1")), "192.168/16 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("169.254.1.1")), "169.254/16 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("0.0.0.0")), "0.0.0.0 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("100.64.0.1")), "100.64/10 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.IPv6Loopback), "::1 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("fc00::1")), "fc00::/7 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("fd12:3456::1")), "fd00::/8 應被擋");
+		T(SvcWebFetch.IsBlockedAddress(IPAddress.Parse("fe80::1")), "fe80::/10 應被擋");
+		T(!SvcWebFetch.IsBlockedAddress(IPAddress.Parse("8.8.8.8")), "公網 IPv4 不該被擋");
+		T(
+			!SvcWebFetch.IsBlockedAddress(IPAddress.Parse("2606:4700:4700::1111")),
+			"公網 IPv6 不該被擋"
+		);
+		return NIL;
+	}
+
+	public partial async Task<nil> Fetch_Gbk_Decoded(obj? O){
+		var T = Assert.IsTrue;
+		var Handler = new FakeHttpHandler();
+		// 先建抓取器: 它的靜態建構子會註冊 code page provider, 之後才取得 gbk 編碼器。
+		var Svc = MkSvc(Handler);
+		var Gbk = Encoding.GetEncoding("gbk");
+		var Html = "<html><body><p>中文測試：編碼正確</p></body></html>";
+		var Bytes = Gbk.GetBytes(Html);
+		Handler.Resps.Enqueue(new FakeHttpResp{
+			ContentType = "text/html; charset=gbk",
+			ContentStream = new MemoryStream(Bytes),
+		});
+
+		var R = await Svc.FetchAsync("http://fake.local/gbk", default);
+
+		T(R.Ok, $"GBK 頁面應成功，實際 {R.Err}: {R.ErrMsg}");
+		T(
+			R.Page!.Text.Contains("中文測試", StringComparison.Ordinal),
+			$"應正確解碼 GBK，實際 `{R.Page.Text}`"
+		);
 		return NIL;
 	}
 

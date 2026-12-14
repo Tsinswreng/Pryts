@@ -116,6 +116,18 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	[Doc("同一會話已有進行中的一輪時給的訊息。")]
 	public static str MsgTurnBusy => Todo.I18n("此會話已有一輪正在進行，請先取消或等它結束。");
 
+	[Doc($$"""
+	取消後等這一輪收尾的上限。
+
+	*為何要有上限*: 取消只是請求; 工具不理會取消時, 等待者不能無限等下去。
+	默認 30 秒足夠讓正常的一輪收尾, 又不會讓界面永遠停在「停止中」。
+	測試或嵌入端可調小。
+	""")]
+	public TimeSpan TurnWaitTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+	[Doc("等這一輪收尾逾時時給的訊息; 界面可直接顯示。")]
+	public static str MsgTurnStillRunning => Todo.I18n("會話仍在執行，請稍後再試。");
+
 	[Doc("改寫日誌時事件 id 為空給的訊息。")]
 	public static str MsgEmptyEvId => Todo.I18n("事件 id 不能為空。");
 
@@ -510,16 +522,42 @@ public class SvcAgent : IAgentSvc, IDisposable {
 	}
 
 	[Doc($$"""
-	刪掉一整輪: 從指定 TurnStart 到對應 TurnEnd, 含其中的工具事件。
+	刪掉一整輪: 從指定 TurnStart 開始, 到第一個 TurnEnd 或下一個 TurnStart(先到者)。
 
-	*沒有 TurnEnd 時*: 視為這一輪沒有正常結束(例如崩潰), 刪到日誌結尾。
+	*為何不是「刪到日誌結尾」*: 這一輪可能沒有 TurnEnd(崩潰或工具卡住),
+	若直接刪到結尾, 會把後面正常的輪一起吃掉。故以「下一個 TurnStart 之前」為硬邊界。
+
 	*為何先等收尾*: 同 {{nameof(Rewind)}}——收尾補寫的 TurnEnd 可能落在刪除之後。
 
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	#Prm[{{nameof(TurnStartEvId)}}][該輪 TurnStart 的 id。]
 	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件找不到, 或不是 TurnStart 時。]
+	#Throw[{{nameof(InvalidOperationException)}}][這一輪在時限內沒有收尾時。]
 	""")]
 	public async Task DeleteTurn(str SessId, str TurnStartEvId, CT Ct) {
+		await RemoveTurn(SessId, TurnStartEvId, Ct);
+	}
+
+	[Doc($$"""
+	刪掉指定的一整輪, 供「編輯後重送」使用。
+
+	*與 {{nameof(DeleteTurn)}} 的差別*: 行為相同, 差別在語義與呼叫方;
+	編輯重送要的是「把這一輪全部移除」, 不是「刪掉某條訊息」。
+	保留兩個名字是為了讓呼叫端的意圖清楚, 也方便日後只調整其中一種行為。
+	""")]
+	public async Task RewindTurn(str SessId, str TurnStartId, CT Ct) {
+		await RemoveTurn(SessId, TurnStartId, Ct);
+	}
+
+	[Doc($$"""
+	刪掉一整輪的共用實現。
+
+	*邊界怎麼算*: 從 `TurnStartId` 往後掃, 遇到 TurnEnd 就以它為最後一條;
+	先遇到下一個 TurnStart 就刪到它的前一條; 兩者都沒有就刪到日誌結尾。
+	回傳的 `LastEvId` 保證不是 null(最起碼是 TurnStart 本身), 故存儲層
+	不需要「刪到結尾」的特殊語義。
+	""")]
+	async Task RemoveTurn(str SessId, str TurnStartEvId, CT Ct) {
 		if (str.IsNullOrWhiteSpace(SessId)) {
 			throw new ArgumentException(MsgEmptySessId, nameof(SessId));
 		}
@@ -531,9 +569,10 @@ public class SvcAgent : IAgentSvc, IDisposable {
 		}
 		await CancelAndWaitIdle(SessId, Ct);
 
-		// 1: 先定位這一輪的界線。流式讀, 不把整份日誌留在記憶體。
+		// 1: 先定位界線。流式讀, 不把整份日誌留在記憶體。
 		var FoundStart = false;
-		str? EndId = null;
+		str? LastInTurn = null;
+		str? LastEvId = null;
 		await foreach (var Ev in Store.Read(SessId, Ct)) {
 			if (!FoundStart) {
 				if (Ev.Id != TurnStartEvId) {
@@ -544,19 +583,26 @@ public class SvcAgent : IAgentSvc, IDisposable {
 					throw new ArgumentException(MsgNotTurnStart, nameof(TurnStartEvId));
 				}
 				FoundStart = true;
+				LastEvId = Ev.Id;
 				continue;
 			}
+
+			// 3: 下一個 TurnStart 先到: 這一輪到此為止, 不吃掉下一輪。
+			if (Ev.Type == ESessEvType.TurnStart) {
+				break;
+			}
+			LastEvId = Ev.Id;
 			if (Ev.Type == ESessEvType.TurnEnd) {
-				EndId = Ev.Id;
+				LastInTurn = Ev.Id;
 				break;
 			}
 		}
 		if (!FoundStart) {
 			throw new ArgumentException(MsgEventNotFound, nameof(TurnStartEvId));
 		}
-
-		// 3: 尾事件為 null 表示這一輪沒有 TurnEnd, 刪到結尾。
-		var Ok = await Store.DeleteRange(SessId, TurnStartEvId, EndId, Ct);
+		// 4: 刪到 TurnEnd(若到尾才找到)、或 TurnStart 的前一條、或日誌結尾。
+		var To = LastInTurn ?? LastEvId ?? TurnStartEvId;
+		var Ok = await Store.DeleteRange(SessId, TurnStartEvId, To, Ct);
 		if (!Ok) {
 			throw new ArgumentException(MsgEventNotFound, nameof(TurnStartEvId));
 		}
@@ -582,7 +628,17 @@ public class SvcAgent : IAgentSvc, IDisposable {
 					// 這一輪剛好收尾完並釋放了令牌源; 繼續等完成信號即可。
 				}
 			}
-			await Done.Task.WaitAsync(Ct);
+
+			// 1: 等待要有上限: 工具不理會取消時, 不能讓呼叫方永遠等下去。
+			var Finished = await Task.WhenAny(
+				Done.Task
+				, Task.Delay(TurnWaitTimeout, Ct)
+			).ConfigureAwait(false);
+			if (!ReferenceEquals(Finished, Done.Task)) {
+				// 2: 外部取消與逾時都是「這條 Task.Delay 先完成」, 用 Ct 區分。
+				Ct.ThrowIfCancellationRequested();
+				throw new InvalidOperationException(MsgTurnStillRunning);
+			}
 		}
 	}
 

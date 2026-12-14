@@ -67,6 +67,21 @@ public partial class SvcWebFetch : IDisposable{
 	""")]
 	private partial Task<WebFetchResult?> CheckTargetAsync(Uri Url, CT Ct);
 
-	[Doc("位址是否屬於私網／迴環／連結本地／保留範圍; IPv4 與 IPv6 都判斷。")]
-	private static partial bool IsBlockedAddress(IPAddress Addr);
+	[Doc("""
+	位址是否屬於私網／迴環／連結本地／保留範圍; IPv4 與 IPv6 都判斷。
+	*為何公開*: 連線層的驗證與測試都要用它; 它是純函數, 沒有副作用。
+	""")]
+	public static partial bool IsBlockedAddress(IPAddress Addr);
+
+	[Doc("""
+	連線層的位址驗證: 解析、檢查、再用同一個 IP 建立連線。
+
+	*為何不能只在請求前檢查*: 那樣 `HttpClient` 會自己再解析一次 DNS, 兩次之間可被換成內網位址
+	(DNS rebinding)。這裡把「檢查的位址」與「連的位址」合成同一個值。
+	*重定向*: 每一跳都是一次新的連線, 因此都會走進這裡。
+	#Prm[Ctx][連線上下文; 提供目標主機與埠。]
+	#Rtn[已連線的網路流。]
+	#Throw[BlockedAddressException][位址被擋且未開 `AllowPrivate`。]
+	""")]
+	private partial ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext Ctx, CT Ct);
 }

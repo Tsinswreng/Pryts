@@ -52,7 +52,7 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	public ObservableCollection<SessMeta> Sessions {get;} = [];
 
 	[Doc("模型下拉的候選。")]
-	public ObservableCollection<str> Models {get;} = [];
+	public ObservableCollection<ModelEntry> Models {get;} = [];
 
 	[Doc("當前選中的會話。")]
 	public SessMeta? SelectedSession {
@@ -60,6 +60,18 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(TitleText));
+			}
+		}
+	}
+
+	[Doc("下拉選中的模型條目；顯示 Name，寫回與請求一律取 Id。")]
+	public ModelEntry? SelectedModelEntry {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				if (value is not null && !str.Equals(SelectedModel, value.Id, StringComparison.Ordinal)) {
+					SelectedModel = value.Id;
+				}
 			}
 		}
 	}
@@ -76,7 +88,13 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	public str? SelectedModel {
 		get;
 		set {
-			if (SetProperty(ref field, value) && IsInited) {
+			if (SetProperty(ref field, value)) {
+				if (SelectedModelEntry?.Id != value) {
+					SelectedModelEntry = Models.FirstOrDefault(x => str.Equals(x.Id, value, StringComparison.Ordinal));
+				}
+				if (!IsInited) {
+					return;
+				}
 				WriteCfg(KeysAppCfg.Model, value ?? "");
 				// 選中模型要落到當前會話, 否則下一輪請求還是用會話原本的模型。
 				if (SelectedSession is { } Cur && !str.IsNullOrWhiteSpace(value)) {

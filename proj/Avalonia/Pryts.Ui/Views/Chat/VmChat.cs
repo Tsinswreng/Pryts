@@ -74,6 +74,9 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("消息流。用戶、助手、工具、錯誤、提示都依發生順序放在這裡。")]
 	public ObservableCollection<VmChatItem> Items { get; } = [];
 
+	[Doc("軌跡：每一條事件投影成「時間、種類、摘要、詳情」，供軌跡頁使用。")]
+	public ObservableCollection<VmTrailItem> Trail { get; } = [];
+
 	[Doc("當前會話 id；空串表示尚未選擇會話。")]
 	public str SessionId {
 		get;

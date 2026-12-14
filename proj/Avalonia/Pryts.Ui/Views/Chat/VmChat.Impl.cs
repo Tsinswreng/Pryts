@@ -133,6 +133,8 @@ public partial class VmChat {
 		_ToolCards.Clear();
 		_Streaming = null;
 		Items.Clear();
+		// 軌跡是事件投影, 切會話時必須跟著清, 否則上一個會話的事件會留在新會話的軌跡裡。
+		Trail.Clear();
 		Todos.Clear();
 		NotifyTodo();
 		LastUserText = "";
@@ -194,7 +196,8 @@ public partial class VmChat {
 			return NIL;
 		}
 		try {
-			await Agent.Rewind(SessionId, EvId, Ct);
+			// 以整輪為邊界截斷（含 TurnStart），不會留下孤兒 TurnStart。
+			await Agent.RewindTurn(SessionId, EvId, Ct);
 			OpenSession(SessionId);
 			InputText = Text;
 			StatusText = Todo.I18n("已截斷到這條訊息，修改後送出即為新的一輪。");
@@ -226,6 +229,14 @@ public partial class VmChat {
 			ReportErr(Ex.Message);
 		}
 		return NIL;
+	}
+
+	private static str MkTrailSummary(SessEv Ev) {
+		var T = Ev.Text ?? Ev.Result ?? Ev.ErrMsg ?? "";
+		if (T.Length > 60) {
+			T = T[..60] + "…";
+		}
+		return T.Replace("\n", " ");
 	}
 
 	public partial void NotifyEditLoaded() {
@@ -575,6 +586,14 @@ public partial class VmChat {
 			return;
 		}
 
+		// 1.5: 軌跡頁需要「每一條事件」，包括不對話的 TurnStart／Usage／CfgChange。
+		Trail.Add(new VmTrailItem {
+			TimeText = MkTime(Ev.Ts),
+			KindText = Ev.Type.ToString(),
+			Summary = MkTrailSummary(Ev),
+			Detail = Ev.Text ?? Ev.Result ?? Ev.ErrMsg ?? "",
+		});
+
 		// 2: 記下順序。重新生成要靠「最後一條用戶訊息之前」的 id 決定從哪裡分叉。
 		_AppliedIds.Add(Ev.Id);
 		if (Ev.Type == ESessEvType.UserMsg) {
@@ -600,11 +619,12 @@ public partial class VmChat {
 
 			case ESessEvType.AssistantMsg: {
 				// 串流已經建好氣泡時就用它；沒有（例如歷史回放）就新建一個。
-				var Bubble = _Streaming ?? new VmChatAssistantItem {
-					EvId = Ev.Id,
-					TurnStartId = _CurTurnStartId,
-					TimeText = MkTime(Ev.Ts),
-				};
+				var Bubble = _Streaming ?? new VmChatAssistantItem();
+				// 不論是不是沿用串流氣泡，都要補上事件 id、輪次與時間；
+				// 少了這些，底部操作列會沒有目標、時間也永遠是空的。
+				Bubble.EvId = Ev.Id;
+				Bubble.TurnStartId = _CurTurnStartId;
+				Bubble.TimeText = MkTime(Ev.Ts);
 				if (_Streaming is null) {
 					AddItem(Bubble);
 				}
@@ -727,7 +747,11 @@ public partial class VmChat {
 	public partial void OnAssistantStart() {
 		// 同一輪裡連續兩個 AssistantStart 只可能是前一顆氣泡沒收尾；先收掉再開新的。
 		_Streaming?.MarkStreamEnded();
-		var Bubble = new VmChatAssistantItem { IsStreaming = true };
+		var Bubble = new VmChatAssistantItem {
+			IsStreaming = true,
+			// 串流氣泡也要記得自己屬於哪一輪，收尾時才有 TurnStart 可刪。
+			TurnStartId = _CurTurnStartId,
+		};
 		_Streaming = Bubble;
 		AddItem(Bubble);
 	}
@@ -770,7 +794,11 @@ public partial class VmChat {
 		if (_Streaming is not null) {
 			return _Streaming;
 		}
-		var Bubble = new VmChatAssistantItem { IsStreaming = true };
+		var Bubble = new VmChatAssistantItem {
+			IsStreaming = true,
+			// 串流氣泡也要記得自己屬於哪一輪，收尾時才有 TurnStart 可刪。
+			TurnStartId = _CurTurnStartId,
+		};
 		_Streaming = Bubble;
 		AddItem(Bubble);
 		return Bubble;

@@ -114,10 +114,34 @@ public interface IAgentSvc{
 	}
 
 	[Doc($$"""
+	刪掉指定的一整輪, 供「編輯後重送」使用。
+
+	*與 {{nameof(Rewind)}} 的差別*: `Rewind` 以任意事件為分界(截到它之前);
+	本方法以「輪」為單位, 會把該輪的
+	{{nameof(Pryts.Core.Session.ESessEvType.TurnStart)}}、其中的
+	{{nameof(Pryts.Core.Session.ESessEvType.SystemPrompt)}}、用戶訊息、助手回覆、
+	工具事件與 {{nameof(Pryts.Core.Session.ESessEvType.TurnEnd)}} 一次移除,
+	不會留下孤兒 `TurnStart`。
+
+	*邊界*: 與 {{nameof(DeleteTurn)}} 相同——第一個 `TurnEnd` 或下一個 `TurnStart`(先到者);
+	兩者都沒有時刪到日誌結尾。
+	*正在跑時*: 先取消並等它收尾; 等不到則回明確錯誤。
+
+	#Prm[{{nameof(SessId)}}][會話 id。]
+	#Prm[{{nameof(TurnStartId)}}][該輪 TurnStart 的 id。]
+	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件找不到, 或不是 TurnStart 時。]
+	#Throw[{{nameof(InvalidOperationException)}}][這一輪在時限內沒有收尾時。]
+	""")]
+	Task RewindTurn(str SessId, str TurnStartId, CT Ct) {
+		throw new NotSupportedException("This agent service does not support rewinding turns.");
+	}
+
+	[Doc($$"""
 	刪掉一整輪: 從指定的 {{nameof(Pryts.Core.Session.ESessEvType.TurnStart)}} 到對應的
 	{{nameof(Pryts.Core.Session.ESessEvType.TurnEnd)}}, 含其中的工具事件。
 
-	*沒有 TurnEnd 時*: 視為這一輪未正常結束(例如崩潰), 刪到日誌結尾。
+	*沒有 TurnEnd 時*: 刪到下一個 `TurnStart` 之前(先到者為準), 而不是刪到日誌結尾,
+	故不會把後面那一輪一起吃掉。
 	*正在跑時*: 先取消並等它收尾, 再改寫。
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	#Prm[{{nameof(TurnStartEvId)}}][該輪 TurnStart 事件的 id。]

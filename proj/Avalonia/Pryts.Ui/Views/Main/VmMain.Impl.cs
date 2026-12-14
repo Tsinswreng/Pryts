@@ -223,21 +223,31 @@ public partial class VmMain {
 
 	private partial void LoadCfg() {
 		// 1: 模型候選只來自配置的模型目錄與當前模型, 不再寫死任何供應商名字。
+		//    *顯示與請求分離*: 下拉顯示 Name, 但寫回配置與 SessMeta 一律用 Id;
+		//    否則顯示名會變成供應商不認識的模型名。
 		Models.Clear();
 		foreach (var One in ModelCatalog.Parse(AppCfg.Inst.Get(KeysAppCfg.Models))) {
-			var Name = str.IsNullOrWhiteSpace(One.Name) ? One.Id : One.Name;
-			if (!str.IsNullOrWhiteSpace(Name) && !Models.Contains(Name, StringComparer.Ordinal)) {
-				Models.Add(Name);
+			if (str.IsNullOrWhiteSpace(One.Id) || Models.Any(x => str.Equals(x.Id, One.Id, StringComparison.Ordinal))) {
+				continue;
 			}
+			Models.Add(new ModelEntry {
+				Id = One.Id,
+				Name = str.IsNullOrWhiteSpace(One.Name) ? One.Id : One.Name,
+			});
 		}
 		var ConfiguredModel = AppCfg.Inst.Get(KeysAppCfg.Model);
-		if (!str.IsNullOrWhiteSpace(ConfiguredModel)
-			&& !Models.Contains(ConfiguredModel, StringComparer.Ordinal)) {
-			Models.Add(ConfiguredModel);
+		var Entry = Models.FirstOrDefault(x => str.Equals(x.Id, ConfiguredModel, StringComparison.Ordinal))
+			?? Models.FirstOrDefault(x => str.Equals(x.Name, ConfiguredModel, StringComparison.Ordinal));
+		if (!str.IsNullOrWhiteSpace(ConfiguredModel) && Entry is null) {
+			// 舊配置或手動輸入的 id 不在目錄裡: 保留成一個條目, 但值仍是 id。
+			Entry = new ModelEntry { Id = ConfiguredModel, Name = ConfiguredModel };
+			Models.Add(Entry);
 		}
-		SelectedModel = str.IsNullOrWhiteSpace(ConfiguredModel)
-			? Models.FirstOrDefault()
-			: ConfiguredModel;
+		SelectedModelEntry = Entry ?? Models.FirstOrDefault();
+		SelectedModel = SelectedModelEntry?.Id ?? "";
+		if (SelectedModelEntry is not null) {
+			OnPropertyChanged(nameof(SelectedModelEntry));
+		}
 
 		// 2: 權限模式。配置只認 `full`／`readonly`，其他值退回完全權限。
 		var Mode = AppCfg.Inst.Get(KeysAppCfg.PermMode);

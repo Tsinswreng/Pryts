@@ -33,4 +33,19 @@ public partial class TestRewind {
 
 	[Doc("引擎層: 給的不是 TurnStart 時回明確錯誤, 且不改日誌。")]
 	public partial Task<nil> Agent_DeleteTurn_NotTurnStart_Throws(obj? O);
+
+	[Doc("引擎層: 中間輪沒有 TurnEnd 時, 刪它不能動到後面的輪。")]
+	public partial Task<nil> Agent_DeleteTurn_MissingEnd_StopsBeforeNextTurn(obj? O);
+
+	[Doc("引擎層: 最後一輪沒有 TurnEnd 時, 刪到日誌結尾。")]
+	public partial Task<nil> Agent_DeleteTurn_MissingEnd_LastTurn_RemovesToEnd(obj? O);
+
+	[Doc("引擎層: 等收尾超過上限時回明確錯誤, 不無限等。")]
+	public partial Task<nil> Agent_CancelAndWaitIdle_Timeout(obj? O);
+
+	[Doc("引擎層: RewindTurn 會把該輪 TurnStart 一起移除。")]
+	public partial Task<nil> Agent_RewindTurn_RemovesTurnStart(obj? O);
+
+	[Doc("引擎層: RewindTurn 找不到該輪時回明確錯誤。")]
+	public partial Task<nil> Agent_RewindTurn_UnknownStart_Throws(obj? O);
 }

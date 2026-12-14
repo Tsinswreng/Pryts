@@ -28,6 +28,7 @@ public static partial class BashOutput {
 	public static partial async Task PumpAsync(Stream Stream, Action<str> OnLine, CT Ct) {
 		var Buffer = new byte[8192];
 		using var Pending = new MemoryStream();
+		var Truncated = false;
 
 		while (true) {
 			var N = await Stream.ReadAsync(Buffer.AsMemory(), Ct);
@@ -37,17 +38,28 @@ public static partial class BashOutput {
 			for (var i = 0; i < N; i++) {
 				var B = Buffer[i];
 				if (B == (byte)'\n') {
-					var Line = Pending.ToArray();
-					Pending.SetLength(0);
-					OnLine(Decode(Line));
-				} else {
+					Emit(Pending, ref Truncated, OnLine);
+				} else if (Pending.Length < MaxLineBytes) {
 					Pending.WriteByte(B);
+				} else {
+					// 行過長：只記標記，不再把剩餘位元組留在記憶體。
+					Truncated = true;
 				}
 			}
 		}
 
-		if (Pending.Length > 0) {
-			OnLine(Decode(Pending.ToArray()));
+		if (Pending.Length > 0 || Truncated) {
+			Emit(Pending, ref Truncated, OnLine);
 		}
+	}
+
+	static void Emit(MemoryStream Pending, ref bool Truncated, Action<str> OnLine) {
+		var Line = Decode(Pending.ToArray());
+		if (Truncated) {
+			Line += $" [line truncated at {MaxLineBytes} bytes]";
+		}
+		Pending.SetLength(0);
+		Truncated = false;
+		OnLine(Line);
 	}
 }

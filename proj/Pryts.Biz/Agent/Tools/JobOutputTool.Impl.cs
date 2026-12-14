@@ -1,6 +1,7 @@
 namespace Pryts.Biz.Agent.Tools;
 
 using System.Text;
+using Pryts.Biz.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
 
@@ -55,7 +56,15 @@ public partial class JobOutputTool {
 			Sb.Append('\n');
 		}
 		if (R.OutputTruncated) {
-			Sb.Append("[output truncated at the job buffer limit]\n");
+			if (!str.IsNullOrWhiteSpace(R.SpillPath)) {
+				Sb.Append(SvcSpill.MkNotice(new SvcSpill.SpillResult {
+					Ok = true,
+					Path = R.SpillPath,
+					CharCount = R.SpillChars,
+				})).Append('\n');
+			} else {
+				Sb.Append("[output truncated at the job buffer limit; spill file is not available]\n");
+			}
 		}
 		if (Wait && R.Running) {
 			Sb.Append("[still running after wait timeout]\n");

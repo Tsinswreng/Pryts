@@ -71,12 +71,10 @@ public partial class GrepTool {
 			return ToolOuts.Err($"Path not found: {Base}");
 		}
 
-		// 4: 收集全部命中。超過上限時仍要繼續掃完，才能把「完整結果」落檔；
-		//    不能像以前一樣一到上限就停，否則 spill 出來的只是被截斷的那一份。
+		// 4: 顯示只取前 N 筆；為了讓 spill 有一點餘裕，收集上限放寬到 N 的十倍，
+		//    但仍設硬上限，避免寬鬆正則把整棵樹的命中都留在記憶體。
 		var Hits = new List<Hit>();
-		// 顯示只取前 N 筆, 但 spill 需要多一點完整命中, 故收集上限放寬到 N 的十倍;
-		// 仍設硬上限, 避免寬鬆正則把整棵樹的命中都留在記憶體。
-		var CollectCap = (i32)Math.Min(Math.Max((i32)MaxResults * 10, 1000), 5000);
+		var CollectCap = (i32)Math.Min((i64)Math.Max((i32)MaxResults, 1) * 10, 5000);
 		var LimitReached = false;
 		if (IsSingleFile) {
 			var Name = System.IO.Path.GetFileName(Base);

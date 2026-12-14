@@ -12,6 +12,7 @@ public partial class TestVmChat {
 	public partial void RegisterChatSend() {
 		this.AddTestCase(nameof(Chat_Send_AppendsDeltasIntoAssistantBubble), Chat_Send_AppendsDeltasIntoAssistantBubble!);
 		this.AddTestCase(nameof(Chat_Follow_AndSink_DeduplicateSameEvent), Chat_Follow_AndSink_DeduplicateSameEvent!);
+		this.AddTestCase(nameof(Chat_Streaming_SetsAssistantMeta), Chat_Streaming_SetsAssistantMeta!);
 	}
 
 	public partial async Task<nil> Chat_Send_AppendsDeltasIntoAssistantBubble(obj? O) {
@@ -86,6 +87,32 @@ public partial class TestVmChat {
 
 		T(Vm.Items.Count == 1, $"重複事件應被去重，實際 {Vm.Items.Count} 項");
 		T(Vm.Items[0] is VmChatUserItem { Text: "只該出現一次" }, "留下的應是同一條用戶訊息");
+		return NIL;
+	}
+}
+
+
+public partial class TestVmChat {
+	public partial async Task<nil> Chat_Streaming_SetsAssistantMeta(obj? O) {
+		var T = Assert.IsTrue;
+		var Fake = new FakeAgentSvc();
+		var TurnEv = SessEvMk.TurnStart();
+		var AsstEv = SessEvMk.AssistantMsg("答案", null, "m");
+		Fake.PromptImpl = async (Req, Sink, Ct) => {
+			await Sink!.OnEv(TurnEv, Ct);
+			await Sink.OnDelta(new AgentDelta { SessId = Req.SessId, Kind = EAgentDeltaKind.AssistantStart }, Ct);
+			await Sink.OnEv(AsstEv, Ct);
+			return SvcStopReason.EndTurn;
+		};
+		var Vm = MkVm(Fake);
+		Vm.SessionId = "s1";
+		await Vm.SendAsync("嗨", CT.None);
+
+		var Asst = Vm.Items.OfType<VmChatAssistantItem>().LastOrDefault();
+		T(Asst is not null, "應有助手氣泡");
+		T(Asst!.EvId == AsstEv.Id, $"EvId 應補上，實際 '{Asst.EvId}'");
+		T(!str.IsNullOrWhiteSpace(Asst.TimeText), "TimeText 應非空");
+		T(Asst.TurnStartId == TurnEv.Id, $"TurnStartId 應等於本輪 TurnStart，實際 '{Asst.TurnStartId}'");
 		return NIL;
 	}
 }

@@ -339,22 +339,43 @@ public partial class BashTool {
 					}
 				}
 				if (Sub == "tag") {
-					// 只列出（-l／--list／無參數）放行；帶寫入參數才攔。
-					foreach (var T in Tokens.Skip(i + 1)) {
-						if (T is "-d" or "-D" or "-a" or "-s" or "-f" or "-m" or "-u" or "-e"
-							or "--delete" or "--annotate" or "--sign" or "--force"
-							or "--message" or "--local-user") {
-							Note = "git tag write";
-							return true;
-						}
+					// 只放行純列出/驗證與完全無參數; 其餘(建立、刪除、簽章)都算寫入。
+					var Args = Tokens.Skip(i + 1).ToList();
+					if (Args.Count == 0) {
+						return false;
+					}
+					if (Args.Any(T => T is "-d" or "-D" or "-a" or "-s" or "-f" or "-m" or "-u" or "-e"
+						or "--delete" or "--annotate" or "--sign" or "--force"
+						or "--message" or "--local-user")) {
+						Note = "git tag write";
+						return true;
+					}
+					var ListOrVerify = Args.Any(T => T is "-l" or "--list" or "-v" or "--verify");
+					if (ListOrVerify) {
+						return false;
+					}
+					// 任何非選項參數(標籤名)都是建立。
+					if (Args.Any(T => !T.StartsWith("-", StringComparison.Ordinal))) {
+						Note = "git tag create";
+						return true;
 					}
 				}
 				if (Sub == "branch") {
-					foreach (var T in Tokens.Skip(i + 1)) {
-						if (T is "-d" or "-D" or "-m" or "-M") {
-							Note = "git branch mutation";
-							return true;
-						}
+					var Args = Tokens.Skip(i + 1).ToList();
+					if (Args.Count == 0) {
+						return false;
+					}
+					if (Args.Any(T => T is "-d" or "-D" or "-m" or "-M")) {
+						Note = "git branch mutation";
+						return true;
+					}
+					var ReadOnly = Args.Any(T => T is "-l" or "--list" or "-a" or "-r" or "--show-current");
+					if (ReadOnly && !Args.Any(T => !T.StartsWith("-", StringComparison.Ordinal))) {
+						return false;
+					}
+					if (Args.Any(T => !T.StartsWith("-", StringComparison.Ordinal))) {
+						Note = "git branch create";
+						return true;
 					}
 				}
 				if (Sub == "config" && Tokens.Skip(i + 1).Any(T => T == "--global")) {
@@ -429,34 +450,6 @@ public partial class BashTool {
 
 	private static partial IList<CmdGateRule> DefaultCmdGateRules() {
 		return [
-			new CmdGateRule {
-				Pattern = @"\bgit\s+(?:add|commit|push|reset|checkout|restore|clean|merge|rebase)\b",
-				Note = "git write operation",
-			},
-			new CmdGateRule {
-				Pattern = @"\bgit\s+submodule\s+(?:add|update|init|deinit|sync|foreach)\b",
-				Note = "git submodule mutation",
-			},
-			new CmdGateRule {
-				Pattern = @"\bgit\s+tag\b(?!\s+(?:-l|--list)\b)",
-				Note = "git tag creation or deletion",
-			},
-			new CmdGateRule {
-				Pattern = @"\bgit\s+branch\s+-(?:d|D|m|M)\b",
-				Note = "git branch mutation",
-			},
-			new CmdGateRule {
-				Pattern = @"\bgit\s+config\s+--global\b",
-				Note = "git global config change",
-			},
-			new CmdGateRule {
-				Pattern = @"\brm\s+-(?=[^\s]*r)(?=[^\s]*f)[^\s]*",
-				Note = "recursive forced removal",
-			},
-			new CmdGateRule {
-				Pattern = @"\bdel\s+/[sq]\b",
-				Note = "Windows recursive delete",
-			},
 			new CmdGateRule {
 				Pattern = @"\bformat\s+[a-zA-Z]:",
 				Note = "format a drive",

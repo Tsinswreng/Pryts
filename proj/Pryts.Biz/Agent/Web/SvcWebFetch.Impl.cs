@@ -2,17 +2,28 @@
 namespace Pryts.Biz.Agent.Web;
 
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
+using Pryts.Core;
 
 public partial class SvcWebFetch{
 	[Doc("請求帶的 Accept; 明確說出只收文字, 讓伺服器不必回二進位。")]
 	private const str AcceptHeader = "text/*, application/xhtml+xml, application/json, application/xml, */*;q=0.5";
+
+	static SvcWebFetch(){
+		// GBK／GB18030 等東亞編碼不在內建集合裡, 要註冊 code page provider。
+		// *AOT*: 這個 provider 由本類靜態引用, 修剪器不會把它裁掉; 萬一執行時仍取不到,
+		// MkEncoding 會退回 UTF-8 並記警告(明確不支援, 而不是給亂碼)。
+		Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+	}
 
 	public partial SvcWebFetch(){
 		// 自動重定向關掉: 最終位址與跳數由本類掌握。
 		Http = new HttpClient(new SocketsHttpHandler{
 			AllowAutoRedirect = false,
 			AutomaticDecompression = DecompressionMethods.None,
+			// 連線層再驗一次: 檢查與連線用同一個已解析的 IP, 不給 DNS rebinding 留空隙。
+			ConnectCallback = ConnectAsync,
 		}){
 			// 逾時由每次請求的 CancellationToken 管, 這裡不設總時長(串流可能很長)。
 			Timeout = Timeout.InfiniteTimeSpan,
@@ -59,7 +70,19 @@ public partial class SvcWebFetch{
 				throw;
 			} catch(OperationCanceledException){
 				return MkErr(EWebErr.Timeout, $"Request to {Cur} timed out after {Opt.Timeout}.");
+			} catch(BlockedAddressException Blocked){
+				return MkErr(
+					EWebErr.ForbiddenAddress
+					,$"Refusing to fetch `{Cur}`: `{Blocked.Address}` is a private, loopback, link-local or reserved address."
+				);
 			} catch(HttpRequestException Ex){
+				// 連線回調擋下的位址: 依實作版本可能被包進 HttpRequestException, 兩種都認。
+				if(Ex.InnerException is BlockedAddressException Inner){
+					return MkErr(
+						EWebErr.ForbiddenAddress
+						,$"Refusing to fetch `{Cur}`: `{Inner.Address}` is a private, loopback, link-local or reserved address."
+					);
+				}
 				return MkErr(ClassifyNet(Ex), $"Failed to request {Cur}: {Ex.Message}");
 			}
 
@@ -165,9 +188,72 @@ public partial class SvcWebFetch{
 			// charset 可能帶引號(`"utf-8"`), 去掉再查。
 			return Encoding.GetEncoding(Charset.Trim().Trim('"'));
 		} catch(Exception Ex) when (Ex is ArgumentException or NotSupportedException){
-			// 認不得的編碼(例如 AOT 下未註冊的 code page)退回 UTF-8, 不因此讓抓取失敗。
+			// 認不得的編碼(例如 AOT 下未註冊的 code page)退回 UTF-8, 不因此讓抓取失敗;
+			// 但要留痕: 使用者看到亂碼時, 日誌裡要能查到是「編碼不支援」而不是頁面壞了。
+			AppLog.Warn($"Unsupported charset `{Charset}` in response; falling back to UTF-8.");
 			return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 		}
+	}
+
+	private partial async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext Ctx, CT Ct){
+		var Host = Ctx.DnsEndPoint.Host;
+		var Port = Ctx.DnsEndPoint.Port;
+
+		// 1: 解析。主機名與 IP 字面值分開處理: 字面值不需要 DNS。
+		IPAddress[] Addrs;
+		if(IPAddress.TryParse(Host, out var Literal)){
+			Addrs = [Literal];
+		} else {
+			try{
+				Addrs = await Dns.GetHostAddressesAsync(Host, Ct).ConfigureAwait(false);
+			} catch(OperationCanceledException){
+				throw;
+			} catch(Exception Ex) when (
+				Ex is SocketException or ArgumentException or InvalidOperationException
+			){
+				throw new HttpRequestException(
+					HttpRequestError.NameResolutionError
+					,$"DNS lookup for `{Host}` failed: {Ex.Message}"
+					,Ex
+				);
+			}
+		}
+		if(Addrs.Length == 0){
+			throw new HttpRequestException(
+				HttpRequestError.NameResolutionError
+				,$"DNS lookup for `{Host}` returned no address."
+			);
+		}
+
+		// 2: 挑位址並檢查。挑中的那個就是等一下要連的, 中間不再解析一次。
+		var Chosen = Addrs[0];
+		foreach(var Addr in Addrs){
+			if(!IsBlockedAddress(Addr)){
+				Chosen = Addr;
+				break;
+			}
+		}
+		if(!Opt.AllowPrivate && IsBlockedAddress(Chosen)){
+			throw new BlockedAddressException(Chosen);
+		}
+
+		// 3: 用已驗證的 IP 建立連線。
+		var Sock = new Socket(Chosen.AddressFamily, SocketType.Stream, ProtocolType.Tcp){ NoDelay = true };
+		try{
+			await Sock.ConnectAsync(new IPEndPoint(Chosen, Port), Ct).ConfigureAwait(false);
+			return new NetworkStream(Sock, ownsSocket: true);
+		} catch{
+			Sock.Dispose();
+			throw;
+		}
+	}
+
+	[Doc("連線回調擋下私網位址時拋的例外; 由 `FetchAsync` 轉成 ForbiddenAddress 分類。")]
+	private sealed class BlockedAddressException(IPAddress Address) : Exception(
+		$"Blocked address: {Address}"
+	){
+		[Doc("被擋下的位址。")]
+		public IPAddress Address {get;} = Address;
 	}
 
 	private partial async Task<WebFetchResult?> CheckTargetAsync(Uri Url, CT Ct){
@@ -207,7 +293,7 @@ public partial class SvcWebFetch{
 		return null;
 	}
 
-	private static partial bool IsBlockedAddress(IPAddress Addr){
+	public static partial bool IsBlockedAddress(IPAddress Addr){
 		// 1: IPv4 對映位址先還原成 IPv4, 否則會繞過下面的網段判斷。
 		var A = Addr.IsIPv4MappedToIPv6 ? Addr.MapToIPv4() : Addr;
 

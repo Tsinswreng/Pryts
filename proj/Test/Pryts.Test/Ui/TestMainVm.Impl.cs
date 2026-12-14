@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
+using Pryts.Client.Infra.Cfg;
 using Pryts.Ui.Views.Main;
 using Pryts.Ui.Views.SessionList;
 using Tsinswreng.CsTreeTest;
@@ -21,6 +22,7 @@ public partial class TestUi {
 		this.AddTestCase(nameof(SessionList_Delete_CurrentNotifies), SessionList_Delete_CurrentNotifies!);
 		this.AddTestCase(nameof(SessionList_Delete_NonCurrentReloads), SessionList_Delete_NonCurrentReloads!);
 		this.AddTestCase(nameof(MainVm_DeleteCurrent_SelectsNext), MainVm_DeleteCurrent_SelectsNext!);
+		this.AddTestCase(nameof(MainVm_ModelNameAndId_UsesId), MainVm_ModelNameAndId_UsesId!);
 	}
 
 	public partial async Task<nil> MainVm_Load_PopulatesAndSelectsFirst(obj? O) {
@@ -226,6 +228,25 @@ public partial class TestUi {
 		T(Opened?.Id == "s2", $"使用者選中應觸發回呼，實際 {Opened?.Id}");
 		return Task.FromResult<nil>(NIL);
 	}
+	public partial async Task<nil> MainVm_ModelNameAndId_UsesId(obj? O) {
+		var T = Assert.IsTrue;
+		var Store = new FakeSessionStore();
+		var Agent = new FakeAgentSvc(Store);
+		var Vm = VmMain.Mk(Store, Agent);
+		Vm.Cwd = "/tmp/model-test";
+		Vm.Models.Clear();
+		var Entry = new ModelEntry { Id = "model-id-1", Name = "Display Name" };
+		Vm.Models.Add(Entry);
+		Vm.SelectedModelEntry = Entry;
+
+		T(Vm.SelectedModel == "model-id-1", $"選中值應取 Id，實際：{Vm.SelectedModel}");
+		T(Vm.SelectedModelEntry?.Name == "Display Name", "下拉應保留 Name");
+
+		await Vm.NewSessionAsync(CancellationToken.None);
+		T(Agent.LastModel == "model-id-1", $"請求應帶 Id，實際：{Agent.LastModel}");
+		T(Store.Metas.Count == 1 && Store.Metas[0].Model == "model-id-1", "會話中繼資料應存 Id");
+		return NIL;
+	}
 }
 
 [Doc("內存版會話存儲；只實作 ViewModel 會用到的 List／Create。")]
@@ -356,4 +377,6 @@ public sealed class FakeAgentSvc : IAgentSvc {
 	public IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct) {
 		return Store.Read(SessId, Ct);
 	}
+
+
 }

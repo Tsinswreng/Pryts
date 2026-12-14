@@ -1,6 +1,8 @@
 namespace Pryts.Test.Agent.Tools;
 
 using System.Diagnostics;
+using System.Text;
+using Pryts.Biz.Agent;
 using Pryts.Biz.Agent.Tools;
 using Pryts.Core.Agent;
 using Tsinswreng.CsTreeTest;
@@ -15,6 +17,8 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Bash_Background_Timeout), Bash_Background_Timeout!);
 		this.AddTestCase(nameof(Bash_JobSessionIsolation), Bash_JobSessionIsolation!);
 		this.AddTestCase(nameof(BashLocator_NotFound_ExplainsFix), BashLocator_NotFound_ExplainsFix!);
+		this.AddTestCase(nameof(Bash_Background_Truncated_Spills), Bash_Background_Truncated_Spills!);
+		this.AddTestCase(nameof(BashOutput_LongLine_Truncated), BashOutput_LongLine_Truncated!);
 	}
 
 	public partial async Task<nil> Bash_ExitCodeAndMergedOutput(obj? O) {
@@ -267,6 +271,52 @@ public partial class TestTools {
 	}
 
 	[Doc("從「Started background job `job-1`」這種文案裡取出任務 id。")]
+
+	public partial async Task<nil> Bash_Background_Truncated_Spills(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Spill = new SvcSpill(new FakeBaseDir { Path = Tmp.Path });
+		var Jobs = new SvcJobs { Spill = Spill };
+		try {
+			var Started = await ToolTestKit.Run(
+				new BashTool(Jobs)
+				,ToolTestKit.J(("command", "yes x | head -c 2000200"), ("run_in_background", true))
+				,Tmp.Path
+				,SessId: "sess-spill"
+			);
+			T(!Started.IsError, $"起背景任務不該失敗：{Started.Content}");
+			var JobId = ExtractJobId(Started.Content);
+
+			var Read = await ToolTestKit.Run(
+				new JobOutputTool(Jobs)
+				,ToolTestKit.J(("job_id", JobId), ("wait", true), ("timeout_ms", 20000))
+				,Tmp.Path
+				,SessId: "sess-spill"
+			);
+			T(!Read.IsError, $"讀輸出不该失敗：{Read.Content}");
+			T(Read.Content.Contains("已截斷"), $"應有截斷提示，實際：{Read.Content[^300..]}");
+			var Path = ToolTestKit.ExtractSpillPath(Read.Content);
+			T(System.IO.File.Exists(Path), $"spill 檔應存在，實際：{Path}");
+			T(new System.IO.FileInfo(Path).Length > 1_000_000, "spill 應保留超過顯示上限的完整內容");
+		} finally {
+			Jobs.Dispose();
+		}
+		return NIL;
+	}
+
+	public partial async Task<nil> BashOutput_LongLine_Truncated(obj? O) {
+		var T = Assert.IsTrue;
+		var Text = new string('a', BashOutput.MaxLineBytes + 100) + "\n";
+		using var Ms = new MemoryStream(Encoding.UTF8.GetBytes(Text));
+		var Lines = new List<str>();
+		await BashOutput.PumpAsync(Ms, Lines.Add, CancellationToken.None);
+
+		T(Lines.Count == 1, $"應只產生一行，實際 {Lines.Count}");
+		T(Lines[0].Contains("line truncated", StringComparison.OrdinalIgnoreCase), "應標記超長行截斷");
+		T(Lines[0].Length <= BashOutput.MaxLineBytes + 80, $"截斷後不應保留整行，實際 {Lines[0].Length}");
+		return NIL;
+	}
+
 	static str ExtractJobId(str Content) {
 		var Start = Content.IndexOf('`');
 		if (Start < 0) {

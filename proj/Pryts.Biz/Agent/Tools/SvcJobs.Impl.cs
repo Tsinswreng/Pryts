@@ -39,23 +39,46 @@ public partial class SvcJobs {
 		};
 		Job.Proc = Proc;
 
-		// 2: 先掛事件再啟動，否則極短的命令可能在掛上之前就結束，輸出與退出碼會漏接。
-		Proc.OutputDataReceived += (_, E) => {
-			if (E.Data is not null) {
-				AppendLine(Job, E.Data);
-			}
-		};
-		Proc.ErrorDataReceived += (_, E) => {
-			if (E.Data is not null) {
-				AppendLine(Job, E.Data);
-			}
-		};
-		Proc.Exited += (_, _) => OnExited(Job);
+		// 2: 起不來就讓例外傳回工具層，那裡會轉成清楚的錯誤；不要留一個假的任務。
+		try {
+			Proc.Start();
+		} catch {
+			Job.SpillStream?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+			throw;
+		}
 
-		// 3: 起不來就讓例外傳回工具層，那裡會轉成清楚的錯誤；不要留一個假的任務。
-		Proc.Start();
-		Proc.BeginOutputReadLine();
-		Proc.BeginErrorReadLine();
+		// 3: 輸出讀取與 spill 都在起進程之後才接；此時才能拿到 BaseStream。
+		//    *共用解碼器*: 背景與前台走同一套 UTF-8→GBK、BOM 與單行上限。
+		if (Spill is not null) {
+			Job.SpillStream = ToolSpillStream.Open(Spill, SessId, out var SpillErr);
+			if (Job.SpillStream is not null) {
+				Job.SpillPath = Job.SpillStream.Path;
+				Job.SpillQueue = System.Threading.Channels.Channel.CreateUnbounded<str>(
+					new System.Threading.Channels.UnboundedChannelOptions {
+						SingleReader = true,
+						SingleWriter = false,
+						AllowSynchronousContinuations = false,
+					}
+				);
+				Job.SpillTask = Task.Run(() => PumpSpillAsync(Job));
+			} else if (!str.IsNullOrWhiteSpace(SpillErr)) {
+				AppLog.Warn($"Failed to open spill file for job `{Job.Id}`: {SpillErr}");
+			}
+		}
+		Job.OutPump = BashOutput.PumpAsync(
+			Proc.StandardOutput.BaseStream
+			,Line => AppendLine(Job, Line)
+			,CancellationToken.None
+		);
+		Job.ErrPump = BashOutput.PumpAsync(
+			Proc.StandardError.BaseStream
+			,Line => AppendLine(Job, Line)
+			,CancellationToken.None
+		);
+		Proc.Exited += (_, _) => { _ = OnExitedAsync(Job); };
+		if (Proc.HasExited) {
+			_ = OnExitedAsync(Job);
+		}
 
 		lock (_Gate) {
 			_Jobs[Job.Id] = Job;
@@ -136,6 +159,8 @@ public partial class SvcJobs {
 				ExitCode = Job.ExitCode,
 				TimedOut = Job.TimedOut,
 				OutputTruncated = Job.OutputTruncated,
+				SpillPath = Job.SpillPath,
+				SpillChars = Job.SpillStream?.CharCount ?? 0,
 			};
 		}
 	}
@@ -217,8 +242,41 @@ public partial class SvcJobs {
 		}
 	}
 
-	[Doc("進程結束時回收退出碼與時刻，並喚醒等待者。")]
-	void OnExited(JobState Job) {
+	[Doc("進程結束時先等輸出與 spill 收尾，再回收退出碼並喚醒等待者。")]
+	async Task OnExitedAsync(JobState Job) {
+		if (Interlocked.Exchange(ref Job.ExitHandled, 1) != 0) {
+			return;
+		}
+		try {
+			if (Job.OutPump is not null) {
+				await Job.OutPump.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+			}
+			if (Job.ErrPump is not null) {
+				await Job.ErrPump.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+			}
+		} catch (Exception Ex) when (Ex is TimeoutException or IOException or OperationCanceledException) {
+			AppLog.Warn($"Job `{Job.Id}` output pump did not finish cleanly: {Ex.Message}");
+		}
+
+		try {
+			Job.SpillQueue?.Writer.TryComplete();
+			if (Job.SpillTask is not null) {
+				await Job.SpillTask.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
+			}
+			if (Job.SpillStream is not null) {
+				var Keep = Job.OutputTruncated;
+				var R = await Job.SpillStream.FinishAsync(Keep, CancellationToken.None);
+				if (Keep && R.Ok) {
+					Job.SpillPath = R.Path;
+				} else if (!Keep) {
+					Job.SpillPath = "";
+				}
+			}
+		} catch (Exception Ex) when (Ex is TimeoutException or IOException or OperationCanceledException) {
+			Job.SpillPath = "";
+			AppLog.Warn($"Job `{Job.Id}` spill writer did not finish cleanly: {Ex.Message}");
+		}
+
 		i32? Code = null;
 		try {
 			Code = Job.Proc?.ExitCode;
@@ -233,9 +291,22 @@ public partial class SvcJobs {
 		}
 		Job.Completion.TrySetResult();
 
-		// 完成的任務不能永不出字典：先按數量丟掉最舊的，再排一次定時清理。
 		TrimFinished(Job.SessId);
 		_ = CleanupLater(Job);
+	}
+
+	[Doc("背景 spill 寫入器；逐行消費佇列，避免在輸出回調裡做檔案 IO。")]
+	static async Task PumpSpillAsync(JobState Job) {
+		if (Job.SpillStream is null || Job.SpillQueue is null) {
+			return;
+		}
+		try {
+			await foreach (var Line in Job.SpillQueue.Reader.ReadAllAsync()) {
+				await Job.SpillStream.WriteLineAsync(Line, CancellationToken.None);
+			}
+		} catch (Exception Ex) when (Ex is IOException or OperationCanceledException) {
+			AppLog.Warn($"Job `{Job.Id}` spill writer stopped: {Ex.Message}");
+		}
 	}
 
 	[Doc("按數量上限丟棄最舊的已結束任務，並釋放進程句柄。")]
@@ -302,51 +373,41 @@ public partial class SvcJobs {
 	}
 
 	[Doc("""
-	把一行追加到輸出；超過上限就只留前面部分並標記截斷。
+		把一行追加到輸出；超過上限就只留前面部分並標記截斷。
 
-	*為何要留 Full*: 截斷之後模型只能看到前一百萬字符, 其餘要靠 spill 檔補讀;
-	Full 是落檔的來源, 故即使顯示被截斷也要繼續累積。
-	*為何落檔在背景做*: 這個回調由進程的輸出執行緒直接呼叫, 在這裡等檔案 IO
-	會把管道堵住, 反而讓子進程寫不進來。
-	""")]
+		*完整輸出*：`Full` 有 8 MiB 上限，超過就不再留記憶體；完整內容由
+		`SpillQueue` 交給背景 writer 直接寫檔，不在輸出回調裡做磁碟 IO。
+		""")]
 	void AppendLine(JobState Job, str Line) {
-		str? ToSpill = null;
 		lock (Job.Gate) {
-			// 1: 完整內容一律累積, 它是 spill 的來源。
-			Job.Full.Append(Line).Append('\n');
-			if (Job.OutputTruncated) {
-				return;
-			}
-			var Cost = Line.Length + 1;
-			if (Job.Output.Length + Cost > MaxOutputChars) {
-				var Remain = MaxOutputChars - Job.Output.Length;
-				if (Remain > 0) {
-					Job.Output.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+			if (Job.Full.Length < MaxFullChars) {
+				var Remain = MaxFullChars - Job.Full.Length;
+				var Take = (i32)Math.Min(Remain, Line.Length);
+				if (Take > 0) {
+					Job.Full.Append(Line, 0, Take);
 				}
-				Job.OutputTruncated = true;
-				// 2: 第一次截斷時把全文交給 spill; 同一任務只做一次。
-				if (Spill is not null && Job.SpillPath.Length == 0) {
-					Job.SpillPath = "(spilling)";
-					ToSpill = Job.Full.ToString();
+				if (Take < Line.Length) {
+					Job.FullTruncated = true;
 				}
 			} else {
-				Job.Output.Append(Line).Append('\n');
+				Job.FullTruncated = true;
+			}
+
+			if (!Job.OutputTruncated) {
+				var Cost = Line.Length + 1;
+				if (Job.Output.Length + Cost > MaxOutputChars) {
+					var Remain = MaxOutputChars - Job.Output.Length;
+					if (Remain > 0) {
+						Job.Output.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+					}
+					Job.OutputTruncated = true;
+				} else {
+					Job.Output.Append(Line).Append('\n');
+				}
 			}
 		}
-		if (ToSpill is not null) {
-			var SessId = Job.SessId;
-			var JobId = Job.Id;
-			_ = Task.Run(async () => {
-				try {
-					var Res = await Spill!.SpillAsync(SessId, ToSpill, default).ConfigureAwait(false);
-					Job.SpillPath = Res.Path;
-					AppLog.Info($"Background job {JobId} output spilled to {Res.Path}.");
-				} catch (Exception ex) {
-					Job.SpillPath = "";
-					AppLog.Warn($"Failed to spill background job {JobId} output: {ex.Message}");
-				}
-			});
-		}
+
+		Job.SpillQueue?.Writer.TryWrite(Line);
 	}
 
 	[Doc("殺整個進程樹；進程已結束或和平臺不支援時回 false。")]

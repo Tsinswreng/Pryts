@@ -47,8 +47,15 @@ public abstract partial class VmChatItem : ObservableObject {
 	[Doc("所屬那一輪的 TurnStart 事件 id；刪除訊息要刪整輪。")]
 	public str TurnStartId { get; set; } = "";
 
-	[Doc("事件時刻的顯示文字（HH:mm）；用於訊息底部。")]
-	public str TimeText { get; set; } = "";
+	[Doc("事件時刻的顯示文字（HH:mm）；串流補上時要通知底部操作列。")]
+	public str TimeText {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(TimeText));
+			}
+		}
+	} = "";
 }
 
 [Doc("用戶訊息氣泡。")]
@@ -358,4 +365,17 @@ public partial class VmChatInfoItem : VmChatItem {
 
 	[Doc("提示文字。")]
 	public str Text { get; set; } = "";
+}
+
+
+[Doc("軌跡頁的一列：一條會話事件的投影。")]
+public partial class VmTrailItem {
+	[Doc("事件時刻。")]
+	public str TimeText { get; set; } = "";
+	[Doc("事件種類名。")]
+	public str KindText { get; set; } = "";
+	[Doc("一行摘要。")]
+	public str Summary { get; set; } = "";
+	[Doc("完整內容。")]
+	public str Detail { get; set; } = "";
 }

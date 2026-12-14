@@ -6,6 +6,7 @@ using Pryts.Test.Ui.Chat;
 using Pryts.Test.Agent.Web;
 using Pryts.Test.Agent.Mcp;
 using Pryts.Test.Agent.Skills;
+using Pryts.Test.Client;
 using Pryts.Test.Agent.Engine;
 using Pryts.Test.Agent.Session;
 using Pryts.Test.Agent.Acp;
@@ -60,6 +61,8 @@ public class PrytsTester : Tester{
 		this.AddTester<TestMcpTools>();
 		// 技能根目錄的向上搜尋與快取；整棵子樹不並行（環境變數是行程層級的）。
 		this.AddTester<TestSkillRoots>();
+		// 模型清單的解析(容錯為主)。
+		this.AddTester<TestModelsCfg>();
 		this.AddTester<TestHeadless>();
 		// 循環與會話引擎的用例；每個用例自建臨時目錄與假模型，不共用狀態。
 		this.AddTester<TestAgentEngine>();

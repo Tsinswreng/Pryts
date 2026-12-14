@@ -39,4 +39,7 @@ public partial class TestUi {
 	[Doc("刪除當前會話後主窗體要選中下一個並切換對話區。")]
 	public partial Task<nil> MainVm_DeleteCurrent_SelectsNext(obj? O);
 
+	[Doc("模型下拉顯示 Name，但選中值與送出的模型 id 必須是 Id。")]
+	public partial Task<nil> MainVm_ModelNameAndId_UsesId(obj? O);
+
 }

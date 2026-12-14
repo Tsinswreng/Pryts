@@ -105,9 +105,4 @@ public partial class ViewMain : AppViewBase<VmMain> {
 		public const str BarBtn = nameof(BarBtn);
 	}
 
-	[Doc("軌跡列表一行用的摘要。")]
-	private static partial str MkTrailSnippet(VmChatItem Item);
-
-	[Doc("軌跡右側詳情。")]
-	private static partial str MkTrailDetail(VmChatItem Item);
 }

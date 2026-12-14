@@ -12,3 +12,8 @@ public partial class TestVmChat {
 	[Doc("跟隨與接收端送同一條事件時只套用一次（靠事件 id 去重）。")]
 	public partial Task<nil> Chat_Follow_AndSink_DeduplicateSameEvent(obj? O);
 }
+
+public partial class TestVmChat {
+	[Doc("串流完成的助手訊息要有事件 id、時間與所屬輪次。")]
+	public partial Task<nil> Chat_Streaming_SetsAssistantMeta(obj? O);
+}

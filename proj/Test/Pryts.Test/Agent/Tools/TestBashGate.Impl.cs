@@ -11,6 +11,7 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Bash_Gate_AllowsReadOnly), Bash_Gate_AllowsReadOnly!);
 		this.AddTestCase(nameof(Bash_Gate_AllowDangerous_Bypasses), Bash_Gate_AllowDangerous_Bypasses!);
 		this.AddTestCase(nameof(Bash_Gate_CustomRules), Bash_Gate_CustomRules!);
+		this.AddTestCase(nameof(Bash_Gate_TagAndBranchCreation), Bash_Gate_TagAndBranchCreation!);
 	}
 
 	public partial async Task<nil> Bash_Gate_BlocksGitWrite(obj? O) {
@@ -101,6 +102,42 @@ public partial class TestTools {
 			);
 			T(!Allowed.IsError || Allowed.Content.Contains("exit code"), "自訂規則不該誤攔其他命令");
 			T(!Allowed.Content.Contains("Command blocked"), "其他命令不該被閘門擋");
+		} finally {
+			Jobs.Dispose();
+		}
+		return NIL;
+	}
+
+	public partial async Task<nil> Bash_Gate_TagAndBranchCreation(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Jobs = new SvcJobs();
+		try {
+			var Tool = new BashTool(Jobs) { Cfg = new FakeAgentCfgSrc() };
+			foreach (var Cmd in new[] { "git tag v1", "git branch feature" }) {
+				var Blocked = await ToolTestKit.Run(
+					Tool
+					,ToolTestKit.J(("command", Cmd))
+					,Tmp.Path
+				);
+				T(Blocked.IsError, $"`{Cmd}` 應被閘門拒絕");
+				T(
+					Blocked.Content.Contains("command gate", StringComparison.OrdinalIgnoreCase)
+					,$"`{Cmd}` 的拒絕訊息應帶 command gate，實際：{Blocked.Content}"
+				);
+			}
+
+			foreach (var Cmd in new[] { "git tag", "git branch", "git branch -a" }) {
+				var Allowed = await ToolTestKit.Run(
+					new BashTool(Jobs) { Cfg = new FakeAgentCfgSrc() }
+					,ToolTestKit.J(("command", Cmd))
+					,Tmp.Path
+				);
+				T(
+					!Allowed.Content.Contains("command gate", StringComparison.OrdinalIgnoreCase)
+					,$"`{Cmd}` 不該被閘門擋，實際：{Allowed.Content}"
+				);
+			}
 		} finally {
 			Jobs.Dispose();
 		}

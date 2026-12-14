@@ -142,7 +142,7 @@ public partial class TestTools {
 			var Tool = new BashTool(Jobs) { Spill = Spill };
 			var Out = await ToolTestKit.Run(
 				Tool
-				,ToolTestKit.J(("command", "yes x | head -c 2000200 | tr -d '\\n'"))
+				,ToolTestKit.J(("command", "yes x | head -c 2000200"))
 				,Tmp.Path
 			);
 
@@ -154,8 +154,8 @@ public partial class TestTools {
 			T(Info.Length > 1_000_000, $"spill 應大於 1,000,000 位元組，實際 {Info.Length}");
 			T(
 				(await System.IO.File.ReadAllTextAsync(SpillPath, CancellationToken.None))
-					.TrimEnd('\n').All(C => C == 'x')
-				,"spill 內容應是完整的 x"
+					.All(C => C == 'x' || char.IsWhiteSpace(C))
+				,$"spill 內容應是完整的 x；非空白字元 {string.Join(",", System.IO.File.ReadAllText(SpillPath).Where(C => !char.IsWhiteSpace(C)).Distinct())}"
 			);
 		} finally {
 			Jobs.Dispose();

@@ -783,19 +783,22 @@ public partial class ViewChat {
 			Margin = new Thickness(0, 2, 0, 0),
 		};
 		Bar.Children.Add(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
-		Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.EditTurn(Item.EvId, Text)));
+		// 助手沒有「編輯」：它走截斷重發，語義不同；只有用戶訊息能編輯。
+		if (!IsAssistant) {
+			Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.EditTurn(Item.TurnStartId, Text)));
+		}
 		Bar.Children.Add(MkFootBtn(Todo.I18n("刪除"), () => _Vm?.DeleteTurnOf(Item.TurnStartId)));
 		if (IsAssistant) {
 			Bar.Children.Add(MkFootBtn(Todo.I18n("重新生成"), () => _Vm?.Regenerate()));
 		}
 		// 右側時間: 與 DSH 一樣, 每條訊息都能看出是哪一刻。
 		var Time = new TextBlock {
-			Text = Item.TimeText,
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
 			Margin = new Thickness(8, 0, 0, 0),
 		};
+		Time.Text(Item, x => x.TimeText);
 		Bar.Children.Add(Time);
 		return Bar;
 	}

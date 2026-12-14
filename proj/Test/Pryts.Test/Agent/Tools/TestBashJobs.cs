@@ -30,4 +30,10 @@ public partial class TestTools {
 
 	[Doc("Windows 上 PATH 沒有 bash.exe 時要回可操作的錯誤。")]
 	public partial Task<nil> BashLocator_NotFound_ExplainsFix(obj? O);
+
+	[Doc("背景任務截斷後要寫 spill，job_output 要附路徑。")]
+	public partial Task<nil> Bash_Background_Truncated_Spills(obj? O);
+
+	[Doc("BashOutput 遇到超長單行要截斷並標記，不能吃滿記憶體。")]
+	public partial Task<nil> BashOutput_LongLine_Truncated(obj? O);
 }

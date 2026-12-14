@@ -58,6 +58,12 @@ public partial class TestWebTools{
 	[Doc("開 `WebAllowPrivate` 時私網位址要放行。")]
 	public partial Task<nil> Fetch_PrivateAllowed_WhenConfigured(obj? O);
 
+	[Doc("SSRF 位址判斷要涵蓋 IPv4 與 IPv6 的各段保留範圍。")]
+	public partial Task<nil> Ssrf_IsBlockedAddress_Ranges(obj? O);
+
+	[Doc("回應是 GBK 時要依 charset 正確解碼(需註冊 code page provider)。")]
+	public partial Task<nil> Fetch_Gbk_Decoded(obj? O);
+
 	[Doc("造一個接上假處理器的抓取器; 選項可覆蓋。")]
 	private static partial SvcWebFetch MkSvc(
 		FakeHttpHandler Handler, OptWeb? Opt = null, bool AllowPrivate = true

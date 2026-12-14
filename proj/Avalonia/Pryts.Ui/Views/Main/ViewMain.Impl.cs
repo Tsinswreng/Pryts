@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Pryts.Client.Infra.Cfg;
 using Pryts.Ui.Infra;
 using Pryts.Ui.Views.Chat;
 using Pryts.Ui.Views.SessionList;
@@ -105,7 +106,18 @@ public partial class ViewMain {
 		};
 		_CmbModel = CmbModel;
 		CmbModel.ItemsSource(Vm, x => x.Models);
-		CmbModel.SelectedItem(Vm, x => x.SelectedModel, BindingMode.TwoWay);
+		CmbModel.SelectedItem(Vm, x => x.SelectedModelEntry, BindingMode.TwoWay);
+		CmbModel.ItemTemplate(new FuncDataTemplate<ModelEntry>((Entry, _) => {
+			if (Entry is null) {
+				return null;
+			}
+			return new TextBlock {
+				Text = str.IsNullOrWhiteSpace(Entry.Name) ? Entry.Id : Entry.Name,
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+				VerticalAlignment = VAlign.Center,
+			};
+		}));
 		Left.Children.Add(BtnNew);
 		Left.Children.Add(ModelLabel);
 		Left.Children.Add(CmbModel);
@@ -451,34 +463,43 @@ public partial class ViewMain {
 		var TrailList = new ListBox {
 			Background = AppTheme.PanelBg,
 		};
-		TrailList.ItemsSource(_ViewChat.Vm, x => x.Items);
-		TrailList.ItemTemplate(new FuncDataTemplate<VmChatItem>((Item, _) => {
+		TrailList.ItemsSource(_ViewChat.Vm, x => x.Trail);
+		TrailList.ItemTemplate(new FuncDataTemplate<VmTrailItem>((Item, _) => {
 			if (Item is null) {
 				return null;
 			}
 			var Row = new Grid();
-			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(76, GridUnitType.Pixel)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(48, GridUnitType.Pixel)));
+			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(96, GridUnitType.Pixel)));
 			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-			var Kind = new TextBlock {
-				Text = Item.Kind.ToString(),
+			var Time = new TextBlock {
+				Text = Item.TimeText,
 				FontSize = AppTheme.FontSmall,
 				Foreground = AppTheme.TextMuted,
 				VerticalAlignment = VAlign.Center,
 			};
+			var Kind = new TextBlock {
+				Text = Item.KindText,
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+				TextTrimming = TextTrimming.CharacterEllipsis,
+			};
 			var Snippet = new TextBlock {
-				Text = MkTrailSnippet(Item),
+				Text = Item.Summary,
 				FontSize = AppTheme.FontSmall,
 				Foreground = AppTheme.TextPrimary,
 				TextTrimming = TextTrimming.CharacterEllipsis,
 				VerticalAlignment = VAlign.Center,
 			};
-			Grid.SetColumn(Kind, 0);
-			Grid.SetColumn(Snippet, 1);
+			Grid.SetColumn(Time, 0);
+			Grid.SetColumn(Kind, 1);
+			Grid.SetColumn(Snippet, 2);
+			Row.Children.Add(Time);
 			Row.Children.Add(Kind);
 			Row.Children.Add(Snippet);
 			return new Border { Padding = new Thickness(8, 4), Child = Row };
 		}));
-
 		var Detail = new SelectableTextBlock {
 			FontFamily = ChatStyles.MonoFont,
 			FontSize = AppTheme.FontSmall,
@@ -487,7 +508,7 @@ public partial class ViewMain {
 			Padding = new Thickness(12),
 		};
 		TrailList.SelectionChanged += (_, _) => {
-			Detail.Text = TrailList.SelectedItem is VmChatItem One ? MkTrailDetail(One) : "";
+			Detail.Text = TrailList.SelectedItem is VmTrailItem One ? One.Detail : "";
 		};
 
 		Grid.SetColumn(TrailList, 0);
@@ -782,28 +803,6 @@ public partial class ViewMain {
 		}
 	}
 
-	[Doc("軌跡列表一行用的摘要；只取第一行，避免長文把清單撐爆。")]
-	private static partial str MkTrailSnippet(VmChatItem Item) {
-		return Item switch {
-			VmChatToolItem T => (T.HasResult ? "✓ " : "… ") + T.Name + " " + FirstLine(T.ArgsDisplay),
-			VmChatAssistantItem A => FirstLine(A.DisplayText),
-			VmChatUserItem U => FirstLine(U.Text),
-			VmChatInfoItem I => I.Text,
-			_ => "",
-		};
-	}
-
-	[Doc("軌跡右側詳情；工具項要把參數與結果都給出來。")]
-	private static partial str MkTrailDetail(VmChatItem Item) {
-		return Item switch {
-			VmChatToolItem T =>
-				"工具: " + T.Name + "\n狀態: " + T.StateText + "\n\n參數:\n" + T.ArgsDisplay + "\n\n結果:\n" + T.ResultDisplay,
-			VmChatAssistantItem A => A.DisplayText + (str.IsNullOrWhiteSpace(A.Thinking) ? "" : "\n\n[思考]\n" + A.Thinking),
-			VmChatUserItem U => U.Text,
-			VmChatInfoItem I => I.Text,
-			_ => Item.Kind.ToString(),
-		};
-	}
 
 	[Doc("取第一行並截短。")]
 	private static str FirstLine(str Text) {

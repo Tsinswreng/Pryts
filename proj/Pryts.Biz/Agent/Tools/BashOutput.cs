@@ -13,6 +13,9 @@ bash 子進程輸出的共用解碼與讀取。
 無法在非法 UTF-8 時回頭用 GBK 重解。這裡自己按行切位元組。
 """)]
 public static partial class BashOutput {
+	[Doc("單行最多保留的位元組數；超過就丟棄其餘部分並在行尾標記。")]
+	public const i32 MaxLineBytes = 64 * 1024;
+
 	[Doc("嚴格 UTF-8 解碼器；遇到非法位元組會拋，讓我們有機會改用 GBK。")]
 	static readonly System.Text.UTF8Encoding StrictUtf8 = new(false, true);
 
