@@ -363,16 +363,17 @@ public partial class ViewChat {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Grid.SetColumn(Inner, 1);
-			Inner.HorizontalAlignment = HAlign.Right;
+			// 撐滿 85% 欄位：短訊息也與長訊息同寬，左右陣營才對稱。
+			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
 		else if (Item is VmChatAssistantItem) {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Grid.SetColumn(Inner, 0);
-			Inner.HorizontalAlignment = HAlign.Left;
+			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
 		else if (Item is VmChatInfoItem) {
-			// 系統提示橫跨整列並置中，不當成對話氣泡。
+			// 系統提示是整列的一行灰字，不當成對話氣泡。
 		}
 		else {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
@@ -507,7 +508,9 @@ public partial class ViewChat {
 		var Stack = new StackPanel { Spacing = 6 };
 
 		// 1: 標頭：狀態色塊＋工具名置左，狀態文字／耗時／「參數」切換鈕置右。
-		var Head = new Grid();
+		var Head = new Grid {
+			ColumnSpacing = 8,
+		};
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
@@ -519,7 +522,6 @@ public partial class ViewChat {
 			Height = 8,
 			CornerRadius = ChatStyles.ZeroRadius,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(0, 0, 6, 0),
 		};
 		Dot.Background(Item, x => x.StateBrush);
 
@@ -534,7 +536,6 @@ public partial class ViewChat {
 		var State = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(8, 0, 0, 0),
 		};
 		State.Text(Item, x => x.StateText);
 		State.Foreground(Item, x => x.StateBrush);
@@ -543,27 +544,46 @@ public partial class ViewChat {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(8, 0, 8, 0),
 		};
 		Elapsed.Text(Item, x => x.ElapsedText);
 		Elapsed.IsVisible(Item, x => x.HasElapsed);
 
+		// 兩顆切換鈕排在同一行、等寬，貼齊卡片右緣；不要一顆在標頭、一顆在結果區，
+		// 那會被看成兩塊互不相干的控件。
+		var Toggle = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = 0,
+			VerticalAlignment = VAlign.Center,
+		};
 		var ArgsBtn = new Button()
 			.With(B => {
 				B.OnClick(_ => Item.ToggleArgs());
+				B.FontSize = AppTheme.FontSmall;
+				B.Padding = new Thickness(10, 2, 10, 2);
+				B.MinWidth = 56;
 			})
 			.Content(Todo.I18n("參數"));
+		var ResultBtn = new Button()
+			.With(B => {
+				B.OnClick(_ => Item.ToggleResult());
+				B.FontSize = AppTheme.FontSmall;
+				B.Padding = new Thickness(10, 2, 10, 2);
+				B.MinWidth = 56;
+			})
+			.Content(Todo.I18n("結果"));
+		Toggle.Children.Add(ArgsBtn);
+		Toggle.Children.Add(ResultBtn);
 
 		Grid.SetColumn(Dot, 0);
 		Grid.SetColumn(Name, 1);
 		Grid.SetColumn(State, 2);
 		Grid.SetColumn(Elapsed, 3);
-		Grid.SetColumn(ArgsBtn, 4);
+		Grid.SetColumn(Toggle, 4);
 		Head.Children.Add(Dot);
 		Head.Children.Add(Name);
 		Head.Children.Add(State);
 		Head.Children.Add(Elapsed);
-		Head.Children.Add(ArgsBtn);
+		Head.Children.Add(Toggle);
 
 		// 2: 參數區塊。等寬字、可折疊、超高時由內層 ScrollViewer 滾動。
 		var ArgsText = new TextBlock {
@@ -595,16 +615,8 @@ public partial class ViewChat {
 		};
 		ResultTitle.Text(Item, x => x.ResultHeader);
 
-		var ResultBtn = new Button()
-			.With(B => {
-				B.OnClick(_ => Item.ToggleResult());
-			})
-			.Content(Todo.I18n("結果"));
-
 		Grid.SetColumn(ResultTitle, 0);
-		Grid.SetColumn(ResultBtn, 1);
 		ResultHead.Children.Add(ResultTitle);
-		ResultHead.Children.Add(ResultBtn);
 
 		var ResultText = new TextBlock {
 			FontFamily = ChatStyles.MonoFont,
@@ -659,11 +671,14 @@ public partial class ViewChat {
 	}
 
 	public partial Control MkInfoLine(VmChatInfoItem Item) {
+		// 系統提示只是一行小字：無邊框、次要色、靠左；不要做成灰色方塊，
+		// 那看起來像錯誤或停用中的控件。
 		return new TextBlock {
 			Text = Item.Text,
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
-			HorizontalAlignment = HAlign.Center,
+			HorizontalAlignment = HAlign.Left,
+			Margin = new Thickness(0, 2, 0, 2),
 			TextWrapping = TextWrapping.Wrap,
 		};
 	}

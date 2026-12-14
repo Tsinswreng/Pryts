@@ -541,6 +541,11 @@ public partial class VmChat {
 				}
 				Bubble.MarkStreamEnded();
 				_Streaming = null;
+				// 這一步完全沒有正文也沒有思考：不要留空氣泡，改成一行灰色提示。
+				if (str.IsNullOrWhiteSpace(Bubble.Text) && str.IsNullOrWhiteSpace(Bubble.Thinking)) {
+					Items.Remove(Bubble);
+					AddInfo(Todo.I18n("（本步沒有文字回覆）"));
+				}
 				break;
 			}
 

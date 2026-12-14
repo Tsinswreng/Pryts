@@ -102,6 +102,11 @@ public partial class BashTool {
 			RedirectStandardError = true,
 			UseShellExecute = false,
 			CreateNoWindow = true,
+			// 子進程輸出一律按 UTF-8 解。
+			// 不設的話 .NET 用主控台碼頁（中文 Windows 上是 936），而 Git Bash 吐的是 UTF-8，
+			// 於是中文在工具結果裡變成亂碼。BOM 由 StreamReader 自己吞掉，故用 false。
+			StandardOutputEncoding = new System.Text.UTF8Encoding(false),
+			StandardErrorEncoding = new System.Text.UTF8Encoding(false),
 		};
 		Psi.ArgumentList.Add("-c");
 		Psi.ArgumentList.Add(Command);

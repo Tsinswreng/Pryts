@@ -205,7 +205,7 @@ public partial class TestTools {
 			await Task.Delay(10);
 		}
 		T(Agent.Prompts.Count == 4, $"應只放行 4 個 Prompt，實際 {Agent.Prompts.Count}");
-		Gate.SetResult();
+		Gate.SetResult(true);
 
 		var Outs = await Task.WhenAll(Tasks);
 		T(Outs.Count(One => !One.IsError) == 4, $"應成功 4 個，實際 {Outs.Count(One => !One.IsError)}");

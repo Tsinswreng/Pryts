@@ -108,11 +108,8 @@ public partial class VmChatAssistantItem {
 
 	public partial void MarkStreamEnded() {
 		IsStreaming = false;
-		// 串流結束卻一個字都沒有（例如供應商只給用量）：留一句說明，
-		// 否則界面會出現一顆沒有內容、看起來像壞掉的氣泡。
-		if (str.IsNullOrWhiteSpace(Text)) {
-			Text = Todo.I18n("（本步沒有文字回覆）");
-		}
+		// 空回覆不在氣泡裡塞佔位字：由 Vm 改成一條灰色提示行，
+		// 否則會留下一顆看起來像灰色錯誤框的空氣泡。
 	}
 }
 

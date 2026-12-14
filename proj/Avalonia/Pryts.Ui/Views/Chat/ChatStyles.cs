@@ -66,8 +66,8 @@ public static partial class ChatStyles {
 	[Doc("思考列（可折疊標題）的文字色。")]
 	public static readonly IBrush ThinkingHeaderFg = new SolidColorBrush(Color.Parse("#8FA0B5"));
 
-	[Doc("氣泡之間的垂直間距。")]
-	public static readonly Thickness ItemMargin = new(12, 4, 12, 4);
+	[Doc("氣泡之間的垂直間距；左右各 16，氣泡不貼視窗邊。")]
+	public static readonly Thickness ItemMargin = new(16, 4, 16, 4);
 
 	[Doc("工具卡片內距。")]
 	public static readonly Thickness CardPadding = new(10);

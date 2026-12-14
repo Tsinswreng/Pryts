@@ -44,5 +44,16 @@
 	<!-- 構建期生成語言包並複製到輸出目錄（見該檔頂部說明）。 -->
 	<Import Project="..\..\LangPack.targets" />
 
+
+	<!-- 發佈物裡不要 pdb: AOT 的符號檔（本程式 108MB、Skia 81MB、HarfBuzz 20MB）
+		 對使用者毫無用處，卻讓資料夾從 45MB 膨脹到 250MB。
+		 要事後除錯時另外保留一份帶符號的建置即可。 -->
+	<Target Name="RmPdbOnPublish" AfterTargets="Publish">
+		<ItemGroup>
+			<PdbFiles Include="$(PublishDir)*.pdb" />
+		</ItemGroup>
+		<Delete Files="@(PdbFiles)" />
+	</Target>
+
 </Project>
 
