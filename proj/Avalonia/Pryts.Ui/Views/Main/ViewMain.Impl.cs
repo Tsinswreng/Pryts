@@ -92,7 +92,7 @@ public partial class ViewMain {
 
 		// 對話區新增事件時不會回呼主窗體；用低頻輪詢讓狀態列跟上。
 		_StatsTimer = new DispatcherTimer(
-			TimeSpan.FromSeconds(2)
+			TimeSpan.FromSeconds(5)
 			,DispatcherPriority.Background
 			,(_, _) => Vm.RefreshStats()
 		);
@@ -418,7 +418,12 @@ public partial class ViewMain {
 			Padding = AppTheme.SidebarMorePadding,
 		};
 		MoreBtn.OnClick(_ => Vm.ToggleMore());
-		var MoreArea = new StackPanel { VerticalAlignment = VAlign.Bottom };
+		// 底部「更多」要有不透明底色: 清單捲到底時最後一行會被裁一半,
+		// 沒有底色就會像與「更多」重疊。
+		var MoreArea = new StackPanel {
+			VerticalAlignment = VAlign.Bottom,
+			Background = AppTheme.SidebarBg,
+		};
 		MoreArea.Children.Add(MoreMenu);
 		MoreArea.Children.Add(MoreBtn);
 

@@ -498,8 +498,8 @@ public partial class VmMain {
 			NotifyMetrics();
 
 			_QuotaLimit = Math.Max(0, AppCfg.Inst.Get(KeysAppCfg.SubagentMaxPerSess));
-			var List = await Store.List(Ct);
-			_QuotaUsed = List.Count(M => string.Equals(M.ParentId, Sess.Id, StringComparison.Ordinal));
+			// 子智能體數量直接從已載入的清單數, 不再每五秒掃一次會話目錄。
+			_QuotaUsed = Sessions.Count(M => string.Equals(M.ParentId, Sess.Id, StringComparison.Ordinal));
 			OnPropertyChanged(nameof(QuotaText));
 		} catch (OperationCanceledException) {
 		} catch (Exception Ex) {

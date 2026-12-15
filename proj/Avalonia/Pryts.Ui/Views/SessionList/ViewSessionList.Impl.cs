@@ -189,16 +189,20 @@ public partial class ViewSessionList {
 			Content = _GroupsHost,
 		};
 
-		Vm.Sessions.CollectionChanged += (_, _) => RebuildGroups();
+		Vm.Sessions.CollectionChanged += (_, _) => RequestRebuild();
 		Vm.PropertyChanged += (_, E) => {
-			if (E.PropertyName == nameof(VmSessionList.Selected)
-				|| E.PropertyName == nameof(VmSessionList.SearchText)
+			if (E.PropertyName == nameof(VmSessionList.Selected)) {
+				// 只換底色: 重建整棵樹是切會話卡一下的主因。
+				ApplySelection();
+				return;
+			}
+			if (E.PropertyName == nameof(VmSessionList.SearchText)
 				|| E.PropertyName == nameof(VmSessionList.SortMode)
 				|| E.PropertyName == nameof(VmSessionList.Renaming)) {
-				RebuildGroups();
+				RequestRebuild();
 			}
 		};
-		Vm.FilterChanged = RebuildGroups;
+		Vm.FilterChanged = RequestRebuild;
 		RebuildGroups();
 
 		var Root = new StackGrid(IsRow: true);
@@ -231,11 +235,38 @@ public partial class ViewSessionList {
 		return Btn;
 	}
 
+	[Doc("""
+	請求重建左欄, 但把同一輪的多個請求合併成一次。
+
+	*為何需要*: `SyncSessions` 會先清空再加回全部會話, 每次 Add 都觸發
+	`CollectionChanged`; 直接重建的話, 二十條會話就是二十次整棵樹重建,
+	切一次會話就卡一下。排到 Background 優先級後, 同一輪只重建一次。
+	""")]
+	public partial void RequestRebuild() {
+		if (_RebuildQueued) {
+			return;
+		}
+		_RebuildQueued = true;
+		Avalonia.Threading.Dispatcher.UIThread.Post(() => {
+			_RebuildQueued = false;
+			RebuildGroups();
+		}, Avalonia.Threading.DispatcherPriority.Background);
+	}
+
+	[Doc("只更新選中列的底色, 不重建清單。")]
+	public partial void ApplySelection() {
+		foreach (var Pair in _RowBtns) {
+			var IsSelected = Vm.Selected is { } Sel && Sel.Id == Pair.Key;
+			Pair.Value.Background = IsSelected ? AppTheme.SelectedBg : Brushes.Transparent;
+		}
+	}
+
 	public partial void RebuildGroups() {
 		if (_GroupsHost is null) {
 			return;
 		}
 		_GroupsHost.Children.Clear();
+		_RowBtns.Clear();
 		var Vm = this.Vm;
 		var Query = Vm.SearchText.Trim();
 
@@ -422,14 +453,21 @@ public partial class ViewSessionList {
 					FontSize = AppTheme.FontNormal,
 					Foreground = AppTheme.TextPrimary,
 					TextTrimming = TextTrimming.CharacterEllipsis,
+					TextWrapping = TextWrapping.NoWrap,
 					VerticalAlignment = VAlign.Center,
 					Margin = AppTheme.SidebarSessionTitleMargin,
+					// 星號欄要能縮到 0, 標題才會被省略而不是壓在時間上。
+					MinWidth = 0,
+					ClipToBounds = true,
 				};
 				var Ago = new TextBlock {
 					Text = Relative(Meta.UpdatedAt),
 					FontSize = AppTheme.FontSmall,
 					Foreground = AppTheme.TextMuted,
 					VerticalAlignment = VAlign.Center,
+					MinWidth = 44,
+					TextAlignment = TextAlignment.Right,
+					Margin = new Thickness(6, 0, 4, 0),
 				};
 				var PinMark = new TextBlock {
 					Text = "📌",

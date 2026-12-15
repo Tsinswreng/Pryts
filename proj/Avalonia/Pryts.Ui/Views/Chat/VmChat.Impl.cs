@@ -629,8 +629,31 @@ public partial class VmChat {
 			return NIL;
 		}
 		try {
+			// 回放時成批套用, 不要一條事件排一次 UI 調度。
+			// 每條都 Post 的話, 一百條歷史就是一百次「排隊→喚醒→佈局」, 切會話會卡一下;
+			// 成批之後一次回調套完整批, 佈局只跑一次。
+			var Batch = new List<SessEv>(64);
 			await foreach (var Ev in Agent.Follow(SessId, Ct).WithCancellation(Ct)) {
-				RunOnUi(() => ApplyEv(Ev));
+				Batch.Add(Ev);
+				if (Batch.Count < 64) {
+					continue;
+				}
+				var Chunk = Batch.ToArray();
+				Batch.Clear();
+				RunOnUi(() => {
+					foreach (var One in Chunk) {
+						ApplyEv(One);
+					}
+				});
+				await Task.Yield();
+			}
+			if (Batch.Count > 0) {
+				var Tail = Batch.ToArray();
+				RunOnUi(() => {
+					foreach (var One in Tail) {
+						ApplyEv(One);
+					}
+				});
 			}
 		}
 		catch (OperationCanceledException) {

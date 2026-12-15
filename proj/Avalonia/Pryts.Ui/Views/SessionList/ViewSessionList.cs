@@ -46,6 +46,12 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 	StackPanel? _GroupsHost;
 
 	[Doc("已展開的工作區目錄。")]
+	[Doc("重建請求是否已排隊；多次請求合併成一次, 避免整批替換會話時每加一條就重建整棵樹。")]
+	bool _RebuildQueued;
+
+	[Doc("會話 id → 該列的按鈕；切換選中時只改底色, 不重建。")]
+	readonly Dictionary<str, Button> _RowBtns = new(StringComparer.Ordinal);
+
 	readonly HashSet<str> _ExpandedCwds = new(StringComparer.Ordinal);
 
 	[Doc("""
@@ -71,5 +77,11 @@ public partial class ViewSessionList : AppViewBase<VmSessionList> {
 
 	[Doc("重建工作區分組。")]
 	public partial void RebuildGroups();
+
+	[Doc("請求重建左欄；同一輪的多個請求會合併成一次。")]
+	public partial void RequestRebuild();
+
+	[Doc("只更新選中列的底色，不重建清單。")]
+	public partial void ApplySelection();
 
 }
