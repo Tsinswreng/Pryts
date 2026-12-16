@@ -19,7 +19,7 @@ using Tsinswreng.CsCore;
 public static partial class ChatStyles {
 
 	[Doc("用戶氣泡底色：偏藍，與助手氣泡分得開。")]
-	public static readonly IBrush BubbleUserBg = new SolidColorBrush(Color.Parse("#23405E"));
+	public static readonly IBrush BubbleUserBg = new SolidColorBrush(Color.Parse("#1C334A"));
 
 	[Doc("助手氣泡底色：比視窗底色亮一階，靠左對齊，與頁面分得開。")]
 	public static readonly IBrush BubbleAssistantBg = new SolidColorBrush(Color.Parse("#1B2026"));

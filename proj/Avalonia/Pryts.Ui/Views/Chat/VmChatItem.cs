@@ -161,6 +161,7 @@ public partial class VmChatAssistantItem : VmChatItem {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(DisplayText));
 				OnPropertyChanged(nameof(WrappedText));
+				OnPropertyChanged(nameof(HasBody));
 			}
 		}
 	} = "";
@@ -192,6 +193,9 @@ public partial class VmChatAssistantItem : VmChatItem {
 
 	[Doc("是否有思考內容。")]
 	public partial bool HasThinking { get; }
+
+	[Doc("是否有正文；空正文時不顯示文字方塊，避免留一個空行的高度。")]
+	public partial bool HasBody { get; }
 
 	[Doc("顯示用正文；空且串流中時顯示一個省略號，讓空白氣泡看起來不是壞掉。")]
 	public partial str DisplayText { get; }

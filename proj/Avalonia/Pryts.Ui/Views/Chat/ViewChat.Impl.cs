@@ -405,10 +405,8 @@ public partial class ViewChat {
 			// 系統提示是整列的一行灰字，不當成對話氣泡。
 		}
 		else {
-			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
-			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
-			Grid.SetColumn(Inner, 0);
-			// 工具與錯誤行撐滿可用寬：窄方塊浮在左邊會讓整欄看起來鬆散。
+			// 工具與錯誤行不吃 80% 欄位：整列撐滿，右緣與對話區內距對齊。
+			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
 		Row.Children.Add(Inner);
@@ -502,12 +500,14 @@ public partial class ViewChat {
 			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = ChatStyles.BubblePadding,
 			HorizontalAlignment = HAlign.Stretch,
+			MaxWidth = 560,
 			Child = Stack,
 		};
 	}
 
 	public partial Control MkAssistantBubble(VmChatAssistantItem Item) {
-		var Stack = new StackPanel { Spacing = 6 };
+		// 组内行距要小: 思考、正文、操作列是同一條回覆的一部分, 不是三段訊息。
+		var Stack = new StackPanel { Spacing = 2 };
 		Stack.Children.Add(MkThinking(Item));
 
 		var Text = new SelectableTextBlock {
@@ -516,6 +516,8 @@ public partial class ViewChat {
 			Foreground = AppTheme.TextPrimary,
 		};
 		Text.Text(Item, x => x.WrappedText);
+		// 沒有正文時不要留一個空行的高度; 只在真的有文字時才佔位。
+		Text.IsVisible(Item, x => x.HasBody);
 
 		// 串流游標：只有串流中才出現，提示「還在長」。
 		var Mark = new TextBlock {
@@ -552,6 +554,8 @@ public partial class ViewChat {
 			Background = Brushes.Transparent,
 			BorderThickness = new Thickness(0),
 			Padding = new Thickness(0),
+			MinHeight = 24,
+			MaxHeight = 24,
 			// 撐滿氣泡寬：標題只是一行字，但整列都可點，視覺上也不會縮成一個小方塊。
 			HorizontalAlignment = HAlign.Stretch,
 			HorizontalContentAlignment = HAlign.Left,

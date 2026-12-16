@@ -78,6 +78,13 @@ public partial class VmChatAssistantItem {
 		}
 	}
 
+	[Doc("是否有正文；空字串或空白都算沒有。")]
+	public partial bool HasBody {
+		get {
+			return !str.IsNullOrWhiteSpace(WrappedText);
+		}
+	}
+
 	public partial str ThinkingHeader {
 		get {
 			if (ThinkingExpanded) {

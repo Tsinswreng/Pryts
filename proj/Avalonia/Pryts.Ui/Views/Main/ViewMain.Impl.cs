@@ -338,30 +338,7 @@ public partial class ViewMain {
 		var Side = new Grid {
 			Background = AppTheme.SidebarBg,
 		};
-		Side.RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto");
-
-		// 1: logo 列，右側折疊鈕把側欄收到 0 寬。
-		var Logo = new Grid { Margin = AppTheme.SidebarLogoMargin };
-		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		Logo.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		var Brand = new TextBlock {
-			Text = "◆ Pryts",
-			FontSize = AppTheme.FontLarge,
-			Foreground = AppTheme.TextPrimary,
-			VerticalAlignment = VAlign.Center,
-		};
-		var Collapse = new Button {
-			Content = new TextBlock { Text = "◧", FontSize = AppTheme.FontNormal, Foreground = AppTheme.TextMuted },
-			Background = Brushes.Transparent,
-			BorderThickness = new Thickness(0),
-			CornerRadius = new CornerRadius(0),
-			Padding = AppTheme.SidebarNavRowPadding,
-		};
-		Collapse.OnClick(_ => SetSidebarCollapsed(true));
-		Grid.SetColumn(Brand, 0);
-		Grid.SetColumn(Collapse, 1);
-		Logo.Children.Add(Brand);
-		Logo.Children.Add(Collapse);
+		Side.RowDefinitions = new RowDefinitions("Auto,*,Auto");
 
 		// 2: 新建會話：撐滿寬的次要底色按鈕。
 		var BtnNew = new Button {
@@ -439,11 +416,9 @@ public partial class ViewMain {
 		MoreArea.Children.Add(MoreMenu);
 		MoreArea.Children.Add(MoreBtn);
 
-		Grid.SetRow(Logo, 0);
-		Grid.SetRow(BtnNew, 1);
-		Grid.SetRow(_ViewSessions, 2);
-		Grid.SetRow(MoreArea, 3);
-		Side.Children.Add(Logo);
+		Grid.SetRow(BtnNew, 0);
+		Grid.SetRow(_ViewSessions, 1);
+		Grid.SetRow(MoreArea, 2);
 		Side.Children.Add(BtnNew);
 		Side.Children.Add(_ViewSessions);
 		Side.Children.Add(MoreArea);
@@ -984,6 +959,21 @@ public partial class ViewMain {
 			VerticalAlignment = VAlign.Center,
 			Margin = new Thickness(12, 0, 0, 0),
 		};
+		var SideToggle = new Button {
+			Content = new TextBlock {
+				Text = "◧",
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextMuted,
+			},
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			Padding = new Thickness(6, 2),
+			VerticalAlignment = VAlign.Center,
+		};
+		SideToggle.OnClick(_ => SetSidebarCollapsed(!_SidebarCollapsed));
+		ToolTip.SetTip(SideToggle, Todo.I18n("收合或展開側欄"));
+		Left.Children.Add(SideToggle);
 		Left.Children.Add(new TextBlock {
 			Text = "◈ Pryts",
 			FontSize = AppTheme.FontNormal,
