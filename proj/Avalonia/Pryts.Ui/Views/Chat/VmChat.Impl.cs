@@ -78,11 +78,11 @@ public partial class VmChat {
 		}
 	}
 
-	public partial str MetricsText {
+	public partial str PermDisplay {
 		get {
-			return str.IsNullOrWhiteSpace(UsageText)
-				? Todo.I18n("0 輪 · 0 步 · 0 tok · 快取 0 · 上下文 0%")
-				: UsageText;
+			return CfgPermRead() == "readonly"
+				? Todo.I18n("只讀模式")
+				: Todo.I18n("完全權限");
 		}
 	}
 
@@ -458,6 +458,7 @@ public partial class VmChat {
 		// 測試替身優先；正式路徑寫 AppCfg 並保存。引擎每次取配置，故下一輪即生效。
 		if (WritePermCfg is not null) {
 			WritePermCfg(Norm);
+			OnPropertyChanged(nameof(PermDisplay));
 			AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}"));
 			return NIL;
 		}
@@ -466,6 +467,7 @@ public partial class VmChat {
 			return NIL;
 		}
 		AppCfg.Inst.SetNoSave(KeysAppCfg.PermMode, Norm);
+		OnPropertyChanged(nameof(PermDisplay));
 		Fire(SavePermAsync(default));
 		AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}（已保存）"));
 		return NIL;

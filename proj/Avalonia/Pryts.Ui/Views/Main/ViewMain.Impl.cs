@@ -67,13 +67,25 @@ public partial class ViewMain {
 			VerticalAlignment = VAlign.Stretch,
 			IsVisible = !_SidebarCollapsed,
 		};
+		// 兩列: 自繪標題欄、內容。標題欄橫跨三欄, 內容才分側欄／分割條／主區。
+		Root.RowDefinitions.Clear();
+		Root.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+		Root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+
 		Root.Children.Clear();
+		var TitleBar = MkTitleBar(Vm);
+		Grid.SetRow(TitleBar, 0);
+		Grid.SetColumnSpan(TitleBar, 3);
+		Root.Children.Add(TitleBar);
 		Root.Children.Add(MkSidebar(Vm));
 		Root.Children.Add(_SidebarSplitter);
 		Root.Children.Add(MkMainColumn(Vm));
-		Grid.SetColumn(Root.Children[0], 0);
-		Grid.SetColumn(Root.Children[1], 1);
-		Grid.SetColumn(Root.Children[2], 2);
+		Grid.SetRow(Root.Children[1], 1);
+		Grid.SetRow(Root.Children[2], 1);
+		Grid.SetRow(Root.Children[3], 1);
+		Grid.SetColumn(Root.Children[1], 0);
+		Grid.SetColumn(Root.Children[2], 1);
+		Grid.SetColumn(Root.Children[3], 2);
 		return Root;
 	}
 
@@ -404,7 +416,7 @@ public partial class ViewMain {
 
 		var MoreLabel = new TextBlock {
 			FontSize = AppTheme.FontNormal,
-			Foreground = AppTheme.TextMuted,
+			Foreground = AppTheme.TextSecondary,
 		};
 		MoreLabel.Text(Vm, x => x.MoreText);
 		var MoreBtn = new Button {
@@ -712,7 +724,7 @@ public partial class ViewMain {
 			var Label = new TextBlock {
 				Text = Todo.I18n(Name),
 				FontSize = AppTheme.FontNormal,
-				Foreground = AppTheme.TextMuted,
+				Foreground = AppTheme.TextSecondary,
 				VerticalAlignment = VAlign.Center,
 				HorizontalAlignment = HAlign.Center,
 			};
@@ -915,5 +927,126 @@ public partial class ViewMain {
 		}
 		var Line = Text.Split('\n')[0];
 		return Line.Length <= 80 ? Line : Line[..80] + "…";
+	}
+
+	[Doc("最大化按鈕；切換狀態時要換圖標。")]
+	Button? _BtnMax;
+
+	[Doc("""
+	自繪標題欄。
+
+	*為何要自繪*: 系統標題列在本專案的黑底上會留下淺色邊框與圓角,
+	與整體視覺不一致; 視窗選項由桌面入口層設成 BorderOnly + 延伸到標題列,
+	這條 Bar 就佔住那 36 DIP。
+
+	*拖曳為何用 BeginMoveDrag*: 這是 Avalonia 提供的「交給系統拖視窗」路徑,
+	自己算位移會在最大化與多螢幕下出錯。
+	""")]
+	public partial Control MkTitleBar(VmMain Vm) {
+		var Bar = new Grid {
+			Height = AppTheme.TitleBarHeight,
+			Background = AppTheme.WindowBg,
+		};
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+		var Left = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = 8,
+			VerticalAlignment = VAlign.Center,
+			Margin = new Thickness(12, 0, 0, 0),
+		};
+		Left.Children.Add(new TextBlock {
+			Text = "◈ Pryts",
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextPrimary,
+			VerticalAlignment = VAlign.Center,
+		});
+		Grid.SetColumn(Left, 0);
+		Bar.Children.Add(Left);
+
+		// 中間空白是拖曳區: 只在按到 Bar 本身（不是按鈕）時才拖。
+		var Drag = new Border { Background = Brushes.Transparent };
+		Grid.SetColumn(Drag, 1);
+		Bar.Children.Add(Drag);
+
+		var Right = new StackPanel {
+			Orientation = Orientation.Horizontal,
+			Spacing = 0,
+			HorizontalAlignment = HAlign.Right,
+		};
+		Right.Children.Add(MkWindowButton("—", () => {
+			if (MkTopLevelWindow() is { } W) {
+				W.WindowState = WindowState.Minimized;
+			}
+		}, false));
+		var Max = MkWindowButton("□", ToggleMaximize, false);
+		_BtnMax = Max;
+		Right.Children.Add(Max);
+		Right.Children.Add(MkWindowButton("✕", () => MkTopLevelWindow()?.Close(), true));
+		Grid.SetColumn(Right, 2);
+		Bar.Children.Add(Right);
+
+		Drag.PointerPressed += (_, E) => {
+			if (E.GetCurrentPoint(Drag).Properties.IsLeftButtonPressed) {
+				MkTopLevelWindow()?.BeginMoveDrag(E);
+			}
+		};
+		Drag.DoubleTapped += (_, _) => ToggleMaximize();
+		return Bar;
+	}
+
+	[Doc("方形視窗按鈕；關閉鈕 hover 紅底，其餘用次要底色。")]
+	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose) {
+		var Btn = new Button {
+			Content = new TextBlock {
+				Text = Glyph,
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+				HorizontalAlignment = HAlign.Center,
+				VerticalAlignment = VAlign.Center,
+			},
+			Width = 46,
+			Height = AppTheme.TitleBarHeight,
+			Padding = new Thickness(0),
+			CornerRadius = new CornerRadius(0),
+			BorderThickness = new Thickness(0),
+			Background = Brushes.Transparent,
+			HorizontalContentAlignment = HAlign.Center,
+			VerticalContentAlignment = VAlign.Center,
+		};
+		Btn.PointerEntered += (_, _) => {
+			Btn.Background = IsClose ? AppTheme.DangerBg : AppTheme.CapsuleBg;
+		};
+		Btn.PointerExited += (_, _) => {
+			Btn.Background = Brushes.Transparent;
+		};
+		Btn.OnClick(_ => Do());
+		return Btn;
+	}
+
+	[Doc("最大化／還原；單視圖沒有視窗時是空操作。")]
+	public partial void ToggleMaximize() {
+		var W = MkTopLevelWindow();
+		if (W is null) {
+			return;
+		}
+		W.WindowState = W.WindowState == WindowState.Maximized
+			? WindowState.Normal
+			: WindowState.Maximized;
+		UpdateMaximizeGlyph();
+	}
+
+	[Doc("取當前視窗；單視圖生命週期回 null。")]
+	public partial Window? MkTopLevelWindow() {
+		return TopLevel.GetTopLevel(this) as Window;
+	}
+
+	[Doc("依當前視窗狀態更新最大化按鈕的圖標。")]
+	public partial void UpdateMaximizeGlyph() {
+		if (_BtnMax?.Content is TextBlock T) {
+			T.Text = MkTopLevelWindow()?.WindowState == WindowState.Maximized ? "❐" : "□";
+		}
 	}
 }

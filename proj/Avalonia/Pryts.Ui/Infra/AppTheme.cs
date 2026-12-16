@@ -40,6 +40,12 @@ public static partial class AppTheme {
 	public static readonly IBrush TextPrimary = new SolidColorBrush(Color.Parse("#E6E9ED"));
 
 	[Doc("次要文字色（說明、狀態列）。")]
+	[Doc("關閉鈕 hover 的底色；白字壓上去要看得清。")]
+	public static readonly IBrush DangerBg = new SolidColorBrush(Color.Parse("#8B1E1E"));
+
+	[Doc("次要文字：未選中頁籤、底部「更多」等；要比 TextMuted 亮, 不能與背景糊在一起。")]
+	public static readonly IBrush TextSecondary = new SolidColorBrush(Color.Parse("#C3CBD6"));
+
 	public static readonly IBrush TextMuted = new SolidColorBrush(Color.Parse("#98A2B3"));
 
 	[Doc("強調色（主要按鈕、選中項）。")]
@@ -165,6 +171,24 @@ public static partial class AppTheme {
 
 	[Doc("會話清單單列的固定高度。")]
 	public const f64 SessionRowHeight = 56;
+
+	[Doc("自繪標題欄高度（DIP）；同時交給視窗的 ExtendClientAreaTitleBarHeightHint。")]
+	public const f64 TitleBarHeight = 36;
+
+	[Doc("標題欄底色；比內容區深一階，讓它看起來是視窗的一層而不是內容的一部分。")]
+	public static readonly IBrush TitleBarBg = new SolidColorBrush(Color.Parse("#0E1114"));
+
+	[Doc("標題欄視窗按鈕的寬度；方形按鈕。")]
+	public const f64 WindowButtonWidth = 46;
+
+	[Doc("視窗按鈕 hover 底色（最小化／最大化）。")]
+	public static readonly IBrush WindowBtnHoverBg = new SolidColorBrush(Color.Parse("#242A32"));
+
+	[Doc("關閉鈕 hover 底色；紅底是桌面應用的通行語義。")]
+	public static readonly IBrush WindowBtnCloseHoverBg = new SolidColorBrush(Color.Parse("#C42B1C"));
+
+	[Doc("標題欄左側圖標槽的固定寬度；折疊側欄時放展開按鈕，展開時留白，兩者不互相遮蓋。")]
+	public const f64 TitleBarIconSlot = 28;
 
 	[Doc("頂欄模型下拉的最小寬度；要放得下完整模型名。")]
 	public const f64 ModelComboMinWidth = 260;

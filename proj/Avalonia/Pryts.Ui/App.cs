@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Pryts.Core.Infra;
+using Pryts.Ui.Infra.Shell;
 using Pryts.Ui.Views.Main;
 
 [Doc(@$"應用實例：四個入口層（Windows／Linux／Android／Browser）共用同一份。
@@ -21,12 +22,32 @@ public partial class App : Application{
 	[Doc("應用名稱：視窗標題用它，各入口層不再各寫一份。")]
 	public const str AppName = "Pryts";
 
+	[Doc($$"""
+	視窗工廠；由桌面入口層（Windows／Linux）在啟動前注入。
+
+	*為何 Ui 不自己 new Window*: `Window` 只在桌面存在；Android／Browser 用單視圖生命週期，
+	`new Window` 在那些平臺不能用。故 Ui 只保留這個注入點, 由知道自己在哪個平臺的入口層建立視窗。
+	""")]
+	public static IWindowFactory? WindowFactory { get; set; }
+
 	[Doc(@$"建立主視窗（只有走桌面生命週期的入口層會用到）。
 
-抽成方法而不是寫在建構流程裡：日後要加圖標、最小尺寸、自繪標題欄時只有一處要改。
+*工廠必須先注入*: 沒有的話這裡拋明確例外, 而不是在 Ui 裡偷偷 new 一個 `Window`;
+那會讓 Android 之類的入口在執行期才炸。
 #Rtn[尚未顯示、內容已掛好 `ViewMain` 的視窗。]
+#Throw[{{nameof(InvalidOperationException)}}][桌面入口沒有注入 {{nameof(WindowFactory)}} 時。]
 ")]
 	public static partial Window MkMainWindow();
+
+	[Doc(@$"建立對話框視窗（設定、配額等）。
+
+*為何對話框也走工廠*: Ui 同樣不能 new `Window`; 桌面入口給的工廠知道怎麼建對話框
+（系統標題列、置中於擁有者）。Android 目前沒有視窗對話框, 呼叫到這裡會得到明確例外。
+#Prm[內容控件]
+#Rtn[尚未顯示的對話框視窗]
+#Throw[{{nameof(InvalidOperationException)}}][桌面入口沒有注入 {{nameof(WindowFactory)}} 時。]
+")]
+	public static partial Window MkDialogWindow(Control Content);
 
 	[Doc(@"初始化全局樣式與主題。取代 Avalonia 模板中的 App.axaml——本專案不寫任何 XAML。
 這裡也是「主題的唯一入口」：換主題包時只改本方法。

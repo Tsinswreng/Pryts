@@ -45,6 +45,24 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("收合後在標題列最左出現的「展開側欄」按鈕。")]
 	public Button? _BtnExpandSidebar;
 
+	[Doc("自繪標題欄的容器；高度是 AppTheme.TitleBarHeight。")]
+	public Grid? _TitleBar;
+
+	[Doc("標題欄中間的拖曳區；按下拖動視窗、雙擊最大化／還原。")]
+	public Border? _TitleDrag;
+
+	[Doc("標題欄右側的三顆視窗按鈕容器；單視圖生命週期沒有視窗時隱藏。")]
+	public StackPanel? _WindowButtons;
+
+	[Doc("最小化按鈕。")]
+	public Button? _BtnMinimize;
+
+	[Doc("最大化／還原按鈕；圖標會隨視窗狀態改變。")]
+	public Button? _BtnMaximize;
+
+	[Doc("關閉按鈕；hover 紅底。")]
+	public Button? _BtnClose;
+
 	[Doc("左側會話清單子視圖。")]
 	public ViewSessionList? _ViewSessions;
 
@@ -77,6 +95,21 @@ public partial class ViewMain : AppViewBase<VmMain> {
 
 	[Doc("建立主區標題列與右側狀態膠囊。")]
 	public partial Control MkHeader(VmMain Vm);
+
+	[Doc("建立自繪標題欄：左側應用名與展開側欄、中間拖曳區、右側三顆視窗按鈕。")]
+	public partial Control MkTitleBar(VmMain Vm);
+
+	[Doc("建立一顆方形視窗按鈕；關閉鈕 hover 紅底，其餘用統一 hover 底色。")]
+	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose);
+
+	[Doc("最大化／還原當前視窗；沒有視窗（單視圖）時是空操作。")]
+	public partial void ToggleMaximize();
+
+	[Doc("取當前視窗；單視圖生命週期回 null。")]
+	public partial Window? MkTopLevelWindow();
+
+	[Doc("依當前視窗狀態更新最大化按鈕的圖標。")]
+	public partial void UpdateMaximizeGlyph();
 
 	[Doc("建立「對話／軌跡」頁籤列。")]
 	public partial Control MkTabs(VmMain Vm);

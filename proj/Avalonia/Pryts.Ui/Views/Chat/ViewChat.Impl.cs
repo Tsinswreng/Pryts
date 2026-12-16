@@ -242,7 +242,6 @@ public partial class ViewChat {
 		Attach.OnClick(_ => PickImages());
 
 		var Perm = new Button {
-			Content = Todo.I18n("完全權限 ▾"),
 			Background = Brushes.Transparent,
 			Foreground = AppTheme.TextMuted,
 			CornerRadius = ChatStyles.ZeroRadius,
@@ -250,7 +249,15 @@ public partial class ViewChat {
 			Height = 28,
 			Padding = new Thickness(8, 0),
 		};
-		Perm.OnClick(_ => Vm.StatusText = Todo.I18n("權限：完全"));
+		Perm.Content(new TextBlock().Text(Vm, x => x.PermDisplay));
+		var PermMenu = new MenuFlyout();
+		var FullItem = new MenuItem { Header = Todo.I18n("完全權限") };
+		FullItem.OnClick(_ => Vm.RunPermAsync("full", default));
+		var RoItem = new MenuItem { Header = Todo.I18n("只讀模式") };
+		RoItem.OnClick(_ => Vm.RunPermAsync("readonly", default));
+		PermMenu.Items.Add(FullItem);
+		PermMenu.Items.Add(RoItem);
+		Perm.Flyout = PermMenu;
 
 		var Metrics = new TextBlock {
 			FontSize = AppTheme.FontSmall,
@@ -261,7 +268,7 @@ public partial class ViewChat {
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			MaxWidth = 320,
 		};
-		Metrics.Text(Vm, x => x.MetricsText);
+		Metrics.Text(Vm, x => x.UsageText);
 
 		// 送出是主動作: 方塊主色按鈕, 只放箭頭, 高度與左側按鈕對齊。
 		var Send = new Button {
@@ -331,13 +338,11 @@ public partial class ViewChat {
 
 		Grid.SetColumn(Attach, 0);
 		Grid.SetColumn(Perm, 1);
-		Grid.SetColumn(Metrics, 2);
 		Grid.SetColumn(ModelCombo, 3);
 		Grid.SetColumn(Send, 4);
 		Grid.SetColumn(Stop, 5);
 		Bottom.Children.Add(Attach);
 		Bottom.Children.Add(Perm);
-		Bottom.Children.Add(Metrics);
 		Bottom.Children.Add(ModelCombo);
 		Bottom.Children.Add(NoModel);
 		Bottom.Children.Add(Send);
@@ -403,7 +408,8 @@ public partial class ViewChat {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Grid.SetColumn(Inner, 0);
-			Inner.HorizontalAlignment = HAlign.Left;
+			// 工具與錯誤行撐滿可用寬：窄方塊浮在左邊會讓整欄看起來鬆散。
+			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
 		Row.Children.Add(Inner);
 
@@ -887,7 +893,7 @@ public partial class ViewChat {
 		var Bar = new StackPanel {
 			Orientation = Orientation.Horizontal,
 			Spacing = 4,
-			Margin = new Thickness(0, 2, 0, 0),
+			Margin = new Thickness(0, 6, 0, 0),
 		};
 		// 編輯模式中整條操作列收起，避免誤按。
 		Bar.IsVisible(Item, x => x.ShowDisplay);

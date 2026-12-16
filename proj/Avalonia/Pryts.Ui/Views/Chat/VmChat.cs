@@ -112,8 +112,8 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("是否有用量可顯示。")]
 	public partial bool HasUsage { get; }
 
-	[Doc("輸入卡片右下角的用量摘要；沒有數據時顯示 0 與破折號，不留空白。")]
-	public partial str MetricsText { get; }
+	[Doc("權限按鈕的顯示文字；切換後要通知。")]
+	public partial str PermDisplay { get; }
 
 	[Doc("是否有一輪正在跑。")]
 	public bool IsRunning {

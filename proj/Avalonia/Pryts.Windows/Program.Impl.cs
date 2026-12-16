@@ -12,6 +12,7 @@ using Pryts.Core.Infra;
 using Pryts.Core.Infra.Cfg;
 using Pryts.Core.Infra.Log;
 using Pryts.Ui;
+using Pryts.Ui.Infra.Shell;
 
 public static partial class Program{
 
@@ -31,6 +32,10 @@ public static partial class Program{
 		//            單個伺服器失敗只警告, 不擋啟動(見 LocalClientBoot 的說明)。
 		var McpHost = Di.SvcProvider.GetRequiredService<IMcpHost>();
 		LocalClientBoot.Start(McpHost, default).GetAwaiter().GetResult();
+
+		// step 1.8: 視窗工廠。Ui 不能 new Window（Android／Browser 沒有這個型別），
+		//           故由桌面入口注入；主視窗要自繪標題欄，所以選 BorderOnly + 延伸到標題列。
+		App.WindowFactory = new WindowsWindowFactory();
 
 		// step 2: 桌面生命週期。本應用只有一個視窗，關掉它就等於退出。
 		var lifetime = new ClassicDesktopStyleApplicationLifetime{
@@ -62,7 +67,5 @@ public static partial class Program{
 
 		return Svc.BuildServiceProvider();
 	}
+
 }
-
-
-
