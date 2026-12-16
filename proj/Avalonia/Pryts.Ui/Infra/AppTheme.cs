@@ -61,22 +61,22 @@ public static partial class AppTheme {
 	public const f64 FontTitle = 20;
 
 	[Doc("小標題字號。")]
-	public const f64 FontSubTitle = 16;
+	public const f64 FontSubTitle = 14;
 
 	[Doc("正文字號。")]
-	public const f64 FontNormal = 14;
+	public const f64 FontNormal = 13;
 
 	[Doc("輔助文字字號。")]
-	public const f64 FontSmall = 12;
+	public const f64 FontSmall = 11;
 
 	[Doc("側邊欄寬度。")]
 	public const f64 SidebarWidthPx = 300;
 
 	[Doc("主區標題列高度。")]
-	public const f64 HeaderHeight = 44;
+	public const f64 HeaderHeight = 38;
 
 	[Doc("頁籤列高度。")]
-	public const f64 TabHeight = 36;
+	public const f64 TabHeight = 34;
 
 	[Doc("狀態列高度。")]
 	public const f64 StatusHeight = 28;
@@ -98,7 +98,7 @@ public static partial class AppTheme {
 
 
 	[Doc("工具列與狀態列的統一高度。")]
-	public const f64 BarHeight = 44;
+	public const f64 BarHeight = 38;
 
 	[Doc("一般控件的最小高度。")]
 	public const f64 ControlHeight = 32;
@@ -116,7 +116,7 @@ public static partial class AppTheme {
 	public const f64 SidebarSplitterWidth = 4;
 
 	[Doc("工作區組頭的高度。")]
-	public const f64 SidebarGroupHeadHeight = 34;
+	public const f64 SidebarGroupHeadHeight = 30;
 
 	[Doc("工作區組頭內容的間距。")]
 	public const f64 SidebarGroupSpacing = 4;
@@ -263,7 +263,7 @@ public static partial class AppTheme {
 	public static readonly Thickness SidebarMorePadding = new(16, 0);
 
 	[Doc("工作區會話列高度。")]
-	public const f64 SidebarSessionRowHeight = 44;
+	public const f64 SidebarSessionRowHeight = 32;
 
 	[Doc("工作區會話標題的左內距。")]
 	public static readonly Thickness SidebarSessionTitleMargin = new(24, 0, 6, 0);

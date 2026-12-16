@@ -413,8 +413,18 @@ public partial class ViewChat {
 		}
 		Row.Children.Add(Inner);
 
+		// 一條訊息內的思考、正文、工具、操作列要讀成一塊: 它們之間只留 2px,
+		// 真正的段距放在用戶訊息與助手正文之前。全部用同一個 ItemMargin 時,
+		// 每個附屬行上下各 8px, 一條訊息會看起來像三條。
+		var Margin = Item switch {
+			VmChatUserItem => new Thickness(16, 14, 16, 6),
+			VmChatAssistantItem => new Thickness(16, 10, 16, 2),
+			VmChatToolItem => new Thickness(16, 2, 16, 2),
+			VmChatErrItem => new Thickness(16, 6, 16, 6),
+			_ => new Thickness(16, 2, 16, 2),
+		};
 		return new Border {
-			Margin = ChatStyles.ItemMargin,
+			Margin = Margin,
 			Child = Row,
 		};
 	}
@@ -591,7 +601,7 @@ public partial class ViewChat {
 
 		var Name = new TextBlock {
 			Text = Item.Name,
-			FontSize = AppTheme.FontSubTitle,
+			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextPrimary,
 			VerticalAlignment = VAlign.Center,
 			TextTrimming = TextTrimming.CharacterEllipsis,

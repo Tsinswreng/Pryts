@@ -61,7 +61,7 @@ public static partial class ChatStyles {
 	public static readonly CornerRadius ZeroRadius = new(0);
 
 	[Doc("氣泡最多佔對話區寬度的比例；留白讓左右陣營看得出來。")]
-	public const f64 BubbleWidthRatio = 0.8;
+	public const f64 BubbleWidthRatio = 0.72;
 
 	[Doc("思考列（可折疊標題）的文字色。")]
 	public static readonly IBrush ThinkingHeaderFg = new SolidColorBrush(Color.Parse("#8FA0B5"));
