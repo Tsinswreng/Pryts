@@ -87,6 +87,9 @@ public partial class ViewChat : AppViewBase<Vm> {
 	public partial Control MkItem(VmChatItem Item);
 
 	[Doc("用戶氣泡：靠右、藍底。")]
+	[Doc("一輪的過程摘要行；整行可點，切換該輪過程行的可見性。")]
+	public partial Control MkProcessRow(VmChatProcessItem Item);
+
 	public partial Control MkUserBubble(VmChatUserItem Item);
 
 	[Doc("助手氣泡：靠左、含可折疊的思考區塊與串流游標。")]

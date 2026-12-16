@@ -87,14 +87,30 @@ public partial class VmChatAssistantItem {
 
 	public partial str ThinkingHeader {
 		get {
-			if (ThinkingExpanded) {
-				return Todo.I18n("思考過程（收起）");
+			// DSH 的思考列: 圖標 + Think + 2px 分隔點 + 第一行預覽 + 折疊箭頭。
+			// 收起時固定 24 高, 只有一行; 展開才長高。
+			var Mark = ThinkingExpanded ? "▾" : "▸";
+			var Title = Todo.I18n("✦ 思考");
+			var Line = FirstLineOfThinking();
+			if (!ThinkingExpanded && Line.Length > 0) {
+				return $"{Title}  ·  {Line}  {Mark}";
 			}
-			// 串流中還沒展開時給一個「正在想」的提示，讓等待有回應。
-			return IsStreaming
-				? Todo.I18n("思考中…")
-				: Todo.I18n("思考過程（展開）");
+			if (IsStreaming) {
+				return $"{Title}  ·  {Todo.I18n("進行中…")}  {Mark}";
+			}
+			return $"{Title}  {Mark}";
 		}
+	}
+
+	[Doc("思考內容的第一行；收起時放在標題旁預覽，太長就截斷。")]
+	private str FirstLineOfThinking() {
+		var T = Thinking;
+		if (str.IsNullOrWhiteSpace(T)) {
+			return "";
+		}
+		var Nl = T.IndexOf('\n');
+		var Line = (Nl < 0 ? T : T[..Nl]).Trim();
+		return Line.Length <= 60 ? Line : Line[..60] + "…";
 	}
 
 	public partial bool ShowThinkingBody {
@@ -274,5 +290,11 @@ public partial class VmChatToolItem {
 		get {
 			return CardExpanded ? "▾" : "▸";
 		}
+	}
+}
+
+public partial class VmChatProcessItem {
+	public partial VmChatProcessItem() {
+		Kind = EChatItemKind.Info;
 	}
 }

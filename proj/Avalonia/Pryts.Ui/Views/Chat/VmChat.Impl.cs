@@ -742,6 +742,8 @@ public partial class VmChat {
 					Name = Ev.ToolName ?? "",
 					ArgsJson = Ev.ArgsJson ?? "{}",
 					StartedTs = Ev.Ts,
+					// 過程行要按輪折疊, 工具行必須記住自己屬於哪一輪。
+					TurnStartId = _CurTurnStartId,
 				};
 				_ToolCards[Id] = Card;
 				AddItem(Card);
@@ -763,6 +765,7 @@ public partial class VmChat {
 					var Orphan = new VmChatToolItem {
 						ToolCallId = Id,
 						Name = Ev.ToolName ?? "",
+						TurnStartId = _CurTurnStartId,
 					};
 					Orphan.SetResult(Ev.Result, Ev.IsError ?? false);
 					AddItem(Orphan);
@@ -787,6 +790,7 @@ public partial class VmChat {
 
 			case ESessEvType.TurnEnd:
 				StatusText = StopText(Ev.StopReason);
+				FoldTurnProcess();
 				break;
 
 			case ESessEvType.Err: {
@@ -913,6 +917,57 @@ public partial class VmChat {
 	}
 
 	[Doc("新增一項並通知視圖滾動。")]
+	[Doc("""
+	一輪結束後把過程行收起來。
+
+	*為何在 TurnEnd 才做*: 執行中要讓使用者看到每一步在跑; 結束後才需要
+	「已工作 · N 步」這樣的摘要把人從過程裡拉回最終回答。
+	""")]
+	void FoldTurnProcess() {
+		var Tid = _CurTurnStartId;
+		if (str.IsNullOrEmpty(Tid)) {
+			return;
+		}
+		if (Items.OfType<VmChatProcessItem>().Any(One => One.TurnStartId == Tid)) {
+			return;
+		}
+		var Tools = Items.OfType<VmChatToolItem>()
+			.Where(One => One.TurnStartId == Tid)
+			.ToList();
+		AppLog.Info($"FoldTurnProcess tid={Tid} tools={Tools.Count}");
+		if (Tools.Count == 0) {
+			return;
+		}
+		var Idx = Items.IndexOf(Tools[0]);
+		if (Idx < 0) {
+			return;
+		}
+		foreach (var One in Tools) {
+			One.Collapsed = true;
+		}
+		Items.Insert(Idx, new VmChatProcessItem {
+			TurnStartId = Tid,
+			Label = Todo.I18n($"已工作 · {Tools.Count} 步"),
+		});
+		ItemsChanged?.Invoke();
+	}
+
+	public partial void ToggleProcess(VmChatProcessItem Item) {
+		if (Item is null) {
+			return;
+		}
+		Item.IsOpen = !Item.IsOpen;
+		var Tools = Items.OfType<VmChatToolItem>()
+			.Where(One => One.TurnStartId == Item.TurnStartId)
+			.ToList();
+		foreach (var One in Tools) {
+			One.Collapsed = !Item.IsOpen;
+		}
+		Item.Label = Item.IsOpen
+			? Todo.I18n($"已工作 · {Tools.Count} 步（收起）")
+			: Todo.I18n($"已工作 · {Tools.Count} 步");
+	}
+
 	void AddItem(VmChatItem Item) {
 		Items.Add(Item);
 		ItemsChanged?.Invoke();

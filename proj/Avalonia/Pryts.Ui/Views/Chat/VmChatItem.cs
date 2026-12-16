@@ -47,6 +47,19 @@ public abstract partial class VmChatItem : ObservableObject {
 	[Doc("所屬那一輪的 TurnStart 事件 id；刪除訊息要刪整輪。")]
 	public str TurnStartId { get; set; } = "";
 
+	[Doc("過程行是否被整輪折疊收起；只對工具行有意義。")]
+	public bool Collapsed {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(ShowRow));
+			}
+		}
+	}
+
+	[Doc("這一行現在是否可見；折疊收起時為假。")]
+	public virtual bool ShowRow => !Collapsed;
+
 	[Doc("是否顯示正常內容（非編輯模式）；操作列靠它隱藏。")]
 	public virtual bool ShowDisplay => true;
 
@@ -439,4 +452,40 @@ public partial class VmTrailItem {
 	public str Summary { get; set; } = "";
 	[Doc("完整內容。")]
 	public str Detail { get; set; } = "";
+}
+
+[Doc("""
+一輪的過程摘要行。
+
+*為何要有這一層*: dsh 在一輪結束後把整輪的思考與工具行收在一條
+「已工作 Ns」後面, 只留最終回答; 我們的列表原本是一條事件一行, 沒有地方放這個開關。
+*為何放在第一條過程行之前*: 折疊的是它下面的過程行, 放在末尾會讓使用者先看到一堆
+已收起的行再看到開關。
+""")]
+public partial class VmChatProcessItem : VmChatItem {
+	[Doc("建構子：種類固定成系統提示，但它有自己的版式。")]
+	public partial VmChatProcessItem();
+
+	[Doc("顯示文字，例如「已工作 1m 20s · 2 步」。")]
+	public str Label {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(Label));
+			}
+		}
+	} = "";
+
+	[Doc("是否展開；展開時該輪的過程行可見。")]
+	public bool IsOpen {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(Label));
+			}
+		}
+	}
+
+	[Doc("行首圖標；展開時朝下，收起時朝右。")]
+	public override str Glyph => IsOpen ? "▾" : "▸";
 }

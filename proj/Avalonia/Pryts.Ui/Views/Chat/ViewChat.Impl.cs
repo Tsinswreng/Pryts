@@ -384,6 +384,7 @@ public partial class ViewChat {
 			VmChatToolItem Tool => MkToolCard(Tool),
 			VmChatErrItem Err => MkErrBox(Err),
 			VmChatInfoItem Info => MkInfoLine(Info),
+			VmChatProcessItem Process => MkProcessRow(Process),
 			_ => new TextBlock { Text = "" },
 		};
 
@@ -423,13 +424,61 @@ public partial class ViewChat {
 			VmChatErrItem => new Thickness(16, 6, 16, 6),
 			_ => new Thickness(16, 2, 16, 2),
 		};
-		return new Border {
+		var Box = new Border {
 			Margin = Margin,
 			MaxWidth = ChatStyles.ContentMaxWidth,
 			// 內容置中: dsh 的對話是一條固定寬度的閱讀欄, 不是鋪滿整個視窗。
 			HorizontalAlignment = HAlign.Stretch,
 			Child = Row,
 		};
+		// 折疊收起時整行不占位；過程摘要行本身不折疊。
+		if (Item is VmChatToolItem) {
+			Box.IsVisible(Item, x => x.ShowRow);
+		}
+		return Box;
+	}
+
+	[Doc("""
+	一輪的過程摘要行：一條 33 高的按鈕，底部 0.5px 線，點一下展開或收起該輪過程。
+
+	*為何不是普通文字*: 它是這一輪唯一的折疊開關，整行可點比只點箭頭好按；
+	這與 dsh 的 TurnProcessNodeView 一致。
+	""")]
+	public partial Control MkProcessRow(VmChatProcessItem Item) {
+		var Label = new TextBlock {
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextSecondary,
+			VerticalAlignment = VAlign.Center,
+			TextTrimming = TextTrimming.CharacterEllipsis,
+		};
+		Label.Text(Item, x => x.Label);
+		var Arrow = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+		};
+		Arrow.Text(Item, x => x.Glyph);
+		var Row = new Grid {
+			MinHeight = 33,
+			ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+		};
+		Grid.SetColumn(Label, 0);
+		Grid.SetColumn(Arrow, 1);
+		Row.Children.Add(Label);
+		Row.Children.Add(Arrow);
+		var Btn = new Button {
+			Content = Row,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0, 0, 0, 0.5),
+			BorderBrush = ChatStyles.ToolCardBorder,
+			CornerRadius = ChatStyles.ZeroRadius,
+			Padding = new Thickness(0),
+			HorizontalAlignment = HAlign.Stretch,
+			HorizontalContentAlignment = HAlign.Stretch,
+			Cursor = new Cursor(StandardCursorType.Hand),
+		};
+		Btn.OnClick(_ => _Vm?.ToggleProcess(Item));
+		return Btn;
 	}
 
 	public partial Control MkUserBubble(VmChatUserItem Item) {
@@ -549,9 +598,10 @@ public partial class ViewChat {
 		// 1: 標題列：一行小字，點一下就展開／收起。默認收起，
 		//    否則整段 reasoning 會把對話淹掉。
 		var HeaderText = new TextBlock {
-			FontSize = AppTheme.FontSmall,
+			FontSize = AppTheme.FontNormal,
 			Foreground = ChatStyles.ThinkingHeaderFg,
-			TextWrapping = TextWrapping.Wrap,
+			TextWrapping = TextWrapping.NoWrap,
+			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
 		HeaderText.Text(Item, x => x.ThinkingHeader);
 
@@ -588,11 +638,13 @@ public partial class ViewChat {
 	}
 
 	public partial Control MkToolCard(VmChatToolItem Item) {
-		var Stack = new StackPanel { Spacing = 6 };
+		var Stack = new StackPanel { Spacing = 4 };
 
 		// 1: 標頭：狀態色塊＋工具名置左，狀態文字／耗時／「參數」切換鈕置右。
+		// 照 dsh 的過程行: 33 高、無卡片底、只有一條 0.5px 下邊線。
 		var Head = new Grid {
 			ColumnSpacing = 8,
+			MinHeight = 33,
 		};
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -611,7 +663,7 @@ public partial class ViewChat {
 		var Name = new TextBlock {
 			Text = Item.Name,
 			FontSize = AppTheme.FontNormal,
-			Foreground = AppTheme.TextPrimary,
+			Foreground = AppTheme.TextSecondary,
 			VerticalAlignment = VAlign.Center,
 			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
@@ -715,11 +767,11 @@ public partial class ViewChat {
 		Stack.Children.Add(ResultScroll);
 
 		return new Border {
-			Background = ChatStyles.ToolCardBg,
+			Background = Brushes.Transparent,
 			BorderBrush = ChatStyles.ToolCardBorder,
-			BorderThickness = new Thickness(1),
+			BorderThickness = new Thickness(0, 0, 0, 0.5),
 			CornerRadius = ChatStyles.ZeroRadius,
-			Padding = ChatStyles.CardPadding,
+			Padding = new Thickness(0, 0, 0, 2),
 			HorizontalAlignment = HAlign.Stretch,
 			Child = Stack,
 		};

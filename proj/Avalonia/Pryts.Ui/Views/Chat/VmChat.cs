@@ -273,6 +273,13 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	""")]
 	public partial void NotifyEditLoaded();
 
+	[Doc("""
+	展開或收起一整輪的過程行。
+
+	#Prm[Item][該輪的過程摘要行；它的 `TurnStartId` 決定要切換哪些工具行。]
+	""")]
+	public partial void ToggleProcess(VmChatProcessItem Item);
+
 	[Doc("把事件時間戳轉成 HH:mm。")]
 	private static partial str MkTime(i64 UnixMs);
 
