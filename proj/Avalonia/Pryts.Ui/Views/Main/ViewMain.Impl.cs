@@ -396,7 +396,7 @@ public partial class ViewMain {
 				Content = new TextBlock {
 					Text = $"{Glyph}  {Text}",
 					FontSize = AppTheme.FontNormal,
-					Foreground = AppTheme.TextMuted,
+					Foreground = AppTheme.TextSecondary,
 					VerticalAlignment = VAlign.Center,
 				},
 				Background = Brushes.Transparent,
@@ -524,13 +524,27 @@ public partial class ViewMain {
 
 	public partial Control MkMainColumn(VmMain Vm) {
 		var Main = new Grid { Background = AppTheme.WindowBg };
-		Main.RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto");
+		Main.RowDefinitions = new RowDefinitions("Auto,*,Auto");
 
 		_ViewChat = new ViewChat();
 		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
 
 		var Header = MkHeader(Vm);
 		var Tabs = MkTabs(Vm);
+		var HeaderGrid = new Grid();
+		HeaderGrid.RowDefinitions = new RowDefinitions("30,38");
+		Grid.SetRow(Header, 0);
+		Grid.SetRow(Tabs, 1);
+		HeaderGrid.Children.Add(Header);
+		HeaderGrid.Children.Add(Tabs);
+		var HeaderShell = new Border {
+			MinHeight = AppTheme.HeaderMinHeight,
+			Padding = AppTheme.HeaderPadding,
+			Background = AppTheme.WindowBg,
+			BorderBrush = AppTheme.BorderColor,
+			BorderThickness = AppTheme.HeaderBorderThickness,
+			Child = HeaderGrid,
+		};
 
 		var Body = new Grid();
 		Body.Children.Add(_ViewChat);
@@ -600,12 +614,10 @@ public partial class ViewMain {
 		_ViewChat.IsVisible(Vm, x => x.IsChatTab);
 
 		var Status = MkBottomStatus(Vm);
-		Grid.SetRow(Header, 0);
-		Grid.SetRow(Tabs, 1);
-		Grid.SetRow(Body, 2);
-		Grid.SetRow(Status, 3);
-		Main.Children.Add(Header);
-		Main.Children.Add(Tabs);
+		Grid.SetRow(HeaderShell, 0);
+		Grid.SetRow(Body, 1);
+		Grid.SetRow(Status, 2);
+		Main.Children.Add(HeaderShell);
 		Main.Children.Add(Body);
 		Main.Children.Add(Status);
 		return Main;
@@ -614,7 +626,7 @@ public partial class ViewMain {
 	public partial Control MkHeader(VmMain Vm) {
 		var Bar = new Grid {
 			Height = AppTheme.HeaderHeight,
-			Background = AppTheme.WindowBg,
+			Background = Brushes.Transparent,
 			Margin = AppTheme.HeaderMargin,
 		};
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -728,6 +740,19 @@ public partial class ViewMain {
 				VerticalAlignment = VAlign.Center,
 				HorizontalAlignment = HAlign.Center,
 			};
+			void ApplyTabColor() {
+				Label.Foreground = (Chat ? Vm.IsChatTab : Vm.IsTrailTab)
+					? AppTheme.TextPrimary
+					: AppTheme.TextSecondary;
+			}
+			ApplyTabColor();
+			Vm.PropertyChanged += (_, E) => {
+				if (E.PropertyName is nameof(VmMain.ActiveTab)
+					or nameof(VmMain.IsChatTab)
+					or nameof(VmMain.IsTrailTab)) {
+					ApplyTabColor();
+				}
+			};
 			var Ind = new Border {
 				Height = 2,
 				Background = AppTheme.TabIndicator,
@@ -755,6 +780,8 @@ public partial class ViewMain {
 				Height = AppTheme.TabHeight,
 			};
 			Btn.OnClick(_ => Vm.SelectTab(Name));
+			Btn.PointerEntered += (_, _) => Label.Foreground = AppTheme.TextPrimary;
+			Btn.PointerExited += (_, _) => ApplyTabColor();
 			return Btn;
 		}
 

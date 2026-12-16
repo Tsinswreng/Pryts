@@ -72,11 +72,14 @@ public static partial class AppTheme {
 	[Doc("側邊欄寬度。")]
 	public const f64 SidebarWidthPx = 300;
 
-	[Doc("主區標題列高度。")]
-	public const f64 HeaderHeight = 38;
+	[Doc("主區標題列高度；DSH 的 titleRow 是 30px。")]
+	public const f64 HeaderHeight = 30;
 
-	[Doc("頁籤列高度。")]
-	public const f64 TabHeight = 34;
+	[Doc("主區表頭最小高度；含 10px 上內距、30px 標題列與 38px 頁籤帶。")]
+	public const f64 HeaderMinHeight = 76;
+
+	[Doc("頁籤帶高度。")]
+	public const f64 TabHeight = 38;
 
 	[Doc("狀態列高度。")]
 	public const f64 StatusHeight = 28;
@@ -200,10 +203,10 @@ public static partial class AppTheme {
 	public static readonly Thickness BarPadding = new(16, 0);
 
 	[Doc("主區標題列的左右內距。")]
-	public static readonly Thickness HeaderMargin = new(16, 0, 16, 0);
+	public static readonly Thickness HeaderMargin = new(0);
 
 	[Doc("頁籤列的左內距；右側留空讓指示條自然結束。")]
-	public static readonly Thickness TabsMargin = new(16, 0, 0, 0);
+	public static readonly Thickness TabsMargin = new(0);
 
 	[Doc("底部狀態列的外距。")]
 	public static readonly Thickness StatusBarMargin = new(16, 0, 16, 0);
@@ -228,6 +231,12 @@ public static partial class AppTheme {
 
 	[Doc("工作區「展開其餘」的外距；比組頭多縮一級。")]
 	public static readonly Thickness SidebarGroupMoreMargin = new(24, 4);
+
+	[Doc("主區表頭的外距；DSH 為 10px 28px 0 20px。")]
+	public static readonly Thickness HeaderPadding = new(20, 10, 28, 0);
+
+	[Doc("主區表頭底部的 0.5px 分隔線。")]
+	public static readonly Thickness HeaderBorderThickness = new(0, 0, 0, 0.5);
 
 	[Doc("標題列膠囊的內距。")]
 	public static readonly Thickness CapsulePadding = new(8, 3);
