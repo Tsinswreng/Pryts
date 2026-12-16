@@ -197,6 +197,8 @@ public partial class ViewChat {
 		var Card = new Grid {
 			Background = AppTheme.CardBg,
 			Margin = new Thickness(16, 6, 16, 12),
+			MaxWidth = ChatStyles.ContentMaxWidth,
+			HorizontalAlignment = HAlign.Stretch,
 			MinHeight = 96,
 		};
 		Card.RowDefinitions = new RowDefinitions("*,Auto");
@@ -423,6 +425,9 @@ public partial class ViewChat {
 		};
 		return new Border {
 			Margin = Margin,
+			MaxWidth = ChatStyles.ContentMaxWidth,
+			// 內容置中: dsh 的對話是一條固定寬度的閱讀欄, 不是鋪滿整個視窗。
+			HorizontalAlignment = HAlign.Stretch,
 			Child = Row,
 		};
 	}

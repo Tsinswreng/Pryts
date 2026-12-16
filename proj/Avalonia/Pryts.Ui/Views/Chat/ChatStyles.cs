@@ -63,6 +63,9 @@ public static partial class ChatStyles {
 	[Doc("氣泡最多佔對話區寬度的比例；留白讓左右陣營看得出來。")]
 	public const f64 BubbleWidthRatio = 0.72;
 
+	[Doc("對話內容最大寬（DIP）。對齊 dsh 的單欄閱讀寬度；視窗更寬時置中，不讓一行橫貫整個螢幕。")]
+	public const f64 ContentMaxWidth = 900;
+
 	[Doc("思考列（可折疊標題）的文字色。")]
 	public static readonly IBrush ThinkingHeaderFg = new SolidColorBrush(Color.Parse("#8FA0B5"));
 
