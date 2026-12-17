@@ -65,26 +65,48 @@ public class SvcCompactor : ICompactor {
 		return await ForceCompact(SessId, Ct);
 	}
 
+	[Doc($$"""
+	{{nameof(MaybeCompact)}} 的事件版（審查擴-1／效-6）。
+	壓了回剛追加的 {{nameof(ESessEvType.Compact)}} 事件; 沒壓回 null。
+	引擎拿著返回的事件直接廣播, 免去「回讀全量日誌找最後一條」的補償。
+	""")]
+	public async Task<SessEv?> MaybeCompactEv(str SessId, CT Ct) {
+		var Msgs = await LoadMsgsAsync(SessId, Ct);
+		if (EstimateTokens(Msgs) <= Cfg.Cur.CompactThreshold) {
+			return null;
+		}
+		// 摘要生成與事件追加只有一份（ForceCompact）, 這裡只是把它的 bool 結果換成事件實體。
+		return await CompactEvOrNull(SessId, Msgs, Ct);
+	}
+
 	public async Task<bool> ForceCompact(str SessId, CT Ct) {
 		// 1: 重新讀歷史。呼叫方（例如 `/compact`）可能剛追加了事件，故不共用 MaybeCompact 的結果。
 		var Msgs = await LoadMsgsAsync(SessId, Ct);
+		return await CompactEvOrNull(SessId, Msgs, Ct) is not null;
+	}
 
+	[Doc($$"""
+	壓縮的共用主體: 給定已投影的歷史, 生成摘要並追加事件。
+	#Rtn[追加了的 {{nameof(ESessEvType)}}.Compact 事件; 沒壓（歷史太短／摘要爲空）回 null。]
+	""")]
+	async Task<SessEv?> CompactEvOrNull(str SessId, IList<LlmMsg> Msgs, CT Ct) {
 		// 2: 歷史太短就沒有可壓的東西：只有一條訊息時，摘要只是把原文換成更短的轉述。
 		if (Msgs.Count < 2) {
-			return false;
+			return null;
 		}
 
 		// 3: 生成摘要。摘要請求本身也要有上限，否則歷史越長、摘要請求越容易先撐爆上下文。
-		var Summary = await Summarize(Msgs, Ct);
+		var Summary = await Summarize(SessId, Msgs, Ct);
 		if (str.IsNullOrWhiteSpace(Summary)) {
 			// 模型沒吐出任何摘要時不追加事件：追加一條空摘要等於把整段歷史刪掉。
 			AppLog.Warn($"會話 '{SessId}' 的壓縮摘要為空，本次不追加 Compact 事件。");
-			return false;
+			return null;
 		}
 
-		// 4: 追加事件即完成壓縮；不需要改寫既有事件。
-		await Store.Append(SessId, SessEvMk.CompactEv(Summary), Ct);
-		return true;
+		// 4: 追加事件即完成壓縮；不需要改寫既有事件。事件實體隨返回值交給引擎廣播（審查效-6）。
+		var Ev = SessEvMk.CompactEv(Summary);
+		await Store.Append(SessId, Ev, Ct);
+		return Ev;
 	}
 
 	[Doc("""
@@ -125,7 +147,7 @@ public class SvcCompactor : ICompactor {
 	}
 
 	[Doc("呼叫模型生成摘要；串流只取正文，Error 片段轉成例外。")]
-	async Task<str> Summarize(IList<LlmMsg> Msgs, CT Ct) {
+	async Task<str> Summarize(str SessId, IList<LlmMsg> Msgs, CT Ct) {
 		// 1: 把訊息渲染成文字。摘要只需要內容，不需要工具調用的結構。
 		//    上限取閾值的字元等價值：寧可摘要只看最近的部分，也不要摘要請求先超長。
 		var MaxChars = Math.Max(16000, Cfg.Cur.CompactThreshold * 8);
@@ -142,8 +164,12 @@ public class SvcCompactor : ICompactor {
 		var SysPrompt = str.IsNullOrWhiteSpace(Cfg.Cur.CompactPrompt)
 			? SummarySystemPrompt
 			: Cfg.Cur.CompactPrompt;
+		// 模型走三層回退（審查需-7）: 壓縮跟主循環看的是「同一個會話」,
+		// 會話選了模型摘要也該用它——否則界面上換模型後壓縮仍打到舊模型。
+		// 取不到模型屬於配置缺失: 走摘要失敗路徑（空摘要不追加事件）, 不讓壓縮拖垮整輪。
+		var Model = ModelResolve.TryResolve(null, await Store.Get(SessId, Ct) ?? new SessMeta(), Cfg);
 		var Req = new LlmReq {
-			Model = Cfg.Cur.Model,
+			Model = Model ?? "",
 			Msgs = [
 				new LlmMsg { Role = EMsgRole.System, Text = SysPrompt },
 				new LlmMsg { Role = EMsgRole.User, Text = Transcript },

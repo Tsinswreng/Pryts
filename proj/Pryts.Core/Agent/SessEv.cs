@@ -58,4 +58,7 @@ public class SessEv : IAppSerializable{
 
 	[Doc("待辦清單的 JSON 陣列。Todo 用; 每項是 {text, done}。")]
 	public str? TodoJson {get;set;}
+
+	[Doc("新的工作目錄絕對路徑。CfgChange 用; 本次的變更不含 Cwd 時為 null。")]
+	public str? Cwd {get;set;}
 }

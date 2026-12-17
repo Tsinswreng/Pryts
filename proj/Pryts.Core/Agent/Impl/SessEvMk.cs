@@ -97,9 +97,18 @@ public static partial class SessEvMk {
 	public static partial SessEv SessMetaEv(SessMeta Meta);
 
 	[Doc($$"""
-	配置變更（權限模式或模型）。
+	配置變更（權限模式、模型或工作目錄）。
 	#Prm[{{nameof(PermMode)}}][新的權限模式；null 表示本次沒改。]
 	#Prm[{{nameof(Model)}}][新的會話模型；null 表示本次沒改。]
+	#Prm[{{nameof(Cwd)}}][新的工作目錄；null 表示本次沒改。]
 	""")]
-	public static partial SessEv CfgChangeEv(EPermMode? PermMode, str? Model);
+	public static partial SessEv CfgChangeEv(EPermMode? PermMode, str? Model, str? Cwd = null);
+
+	[Doc($$"""
+	子智能體狀態通知（審查需-2）。
+	#Prm[{{nameof(ChildId)}}][子會話 id。]
+	#Prm[{{nameof(State)}}][狀態; 目前用引擎的停止原因字串, 建立時爲 running。]
+	#Prm[{{nameof(Summary)}}][一句摘要; 建立時帶任務首行, 完成時帶停止原因說明。]
+	""")]
+	public static partial SessEv SubagentEv(str ChildId, str State, str Summary);
 }

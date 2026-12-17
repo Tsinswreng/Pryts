@@ -29,6 +29,28 @@ public interface ISessionStore{
 	Task Append(str SessId, SessEv Ev, CT Ct);
 
 	[Doc($$"""
+	一次追加一批事件（審查效-4, Fork 批量複製用）。
+
+	*契約*: 清單按序全部落盤; 實現應只開一次檔、逐行寫入，
+	原子性與 {{nameof(Append)}} 一致（單次寫入要麼全成功要麼全不落）。
+	空清單是空操作。活動時刻取最後一條事件的時間。
+	*默認實現*: 逐條呼叫 {{nameof(Append)}}——正確但無原子性、每條開銷一次;
+	真正的批量實現（單檔單鎖）由存儲實現覆寫。
+	#Throw[與 {{nameof(Append)}} 相同。]
+	""")]
+	Task AppendBatch(str SessId, IList<SessEv> Evs, CT Ct) {
+		return AppendBatchFallback(this, SessId, Evs, Ct);
+	}
+
+	[Doc("AppendBatch 的默認退化：逐條 Append（見 AppendBatch 的取捨說明）。")]
+	static async Task AppendBatchFallback(ISessionStore z, str SessId, IList<SessEv> Evs, CT Ct) {
+		foreach (var Ev in Evs) {
+			Ct.ThrowIfCancellationRequested();
+			await z.Append(SessId, Ev, Ct);
+		}
+	}
+
+	[Doc($$"""
 	刪除一個會話: 日誌、元資料、附件與溢出檔一併移除。
 	*不可逆*: 契約只有刪除, 沒有軟刪除; 呼叫方要先取得人確認。
 	#Throw[{{nameof(System.IO.IOException)}}][檔案被佔用或權限不足時; 不靜默當成刪掉了。]

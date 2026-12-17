@@ -69,22 +69,133 @@ public interface IAgentEvSink{
 	}
 }
 
-[Doc("""
+[Doc($$"""
+排隊訊息的插入時機（審查需-2, 語義照 dsh 的 inbox 兩條隊列）。
+
+*為何是兩種時機而不是一種*: 「本步工具後」讓用戶能在模型工作中途補充指示
+（下一步請求立刻看到, 不必打斷）, 「整輪結束後」保持當前輪的完整語義。
+""")]
+public enum EMsgSlot{
+	[Doc("當前步的工具結果寫完之後、下一步模型請求之前, 作為用戶訊息插入當前輪。會話空閒時等同立即開跑。")]
+	NextStep,
+	[Doc("當前整輪結束之後, 作為新的一輪開跑。會話空閒時等同立即開跑。")]
+	NextTurn,
+}
+
+[Doc($$"""
+「最後一條用戶訊息」在日誌裡的定位（審查耦-3）。
+
+*用途*: 重新生成分叉。界面過去靠自己的顯示下標反推分叉點（顯示層承擔數據層職責）,
+改由引擎從日誌（唯一真相）給出分叉點, 顯示層只消費。
+""")]
+public class LastUserMsgLoc{
+	[Doc("最後一條用戶訊息事件本身; 它的文字即「重發」要用的正文。")]
+	public SessEv UserEv {get;set;} = null!;
+
+	[Doc($$"""
+	緊接在它之前的事件 id; 供 {{nameof(IAgentSvc.Fork)}} 作為截止點。
+	用戶訊息就是日誌首條（前面只有 SessMeta）時為 null——那種情況沒有「之前」可截,
+	呼叫方應改開空會話重發。
+	""")]
+	public str? PrevEvId {get;set;}
+}
+
+[Doc($$"""
 轡對外的會話服務: 建會話、發提示、取消、跟隨。
 
-*一個會話同時只跑一輪*: 重入由實現拒絕, 呼叫方不必自己加鎖。
+*一個會話同時只跑一輪*: 重入由實現拒絕（排隊投遞走 {{nameof(Send)}}）, 呼叫方不必自己加鎖。
+
+*接口演化策略（審查 2-16 的配套）*: 新能力一律以「帶默認實現的成員」加入——
+默認體只做兩種事之一: 回傳中性的「不支援」值（如 null／false）, 或拋
+{{nameof(NotSupportedException)}} 並在 Doc 註明。
+*同步紀律*: 任何轉發代理（如 LazyAgentSvc）與宿主自訂實現，在接口长新成員時必須同步表態
+（轉發或明確拒絕）, 不得依賴默認體默默吞掉新能力; 默認拋成員的 Doc 會逐一提醒。
 """)]
 public interface IAgentSvc{
 	[Doc("建立會話。Cwd 給 null 時用實現的預設工作目錄。")]
 	Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct);
 
 	[Doc($$"""
+	以完整的種子中繼資料建立會話（審查擴-3, 照漸近重構法新增）。
+
+	*與 {{nameof(CreateSess)}} 的差別*: 種子可以帶 {{nameof(SessMeta.ParentId)}}
+	（子智能體、分叉）與預生成的 {{nameof(SessMeta.Id)}}（配額預留要先佔 id 再建會話）,
+	引擎建立流程裡的任何登記也因此對子會話生效, 呼叫端不必再直連存儲層。
+	#Prm[{{nameof(Seed)}}][種子; Id 可空（由存儲層補）, Cwd 為空時用進程當前目錄。]
+	#Throw[{{nameof(NotSupportedException)}}][實現未接新入口時; 轉發代理與宿主實現應同步接管。]
+	""")]
+	Task<SessMeta> CreateSessV2(SessMeta Seed, CT Ct) {
+		throw new NotSupportedException("This agent service does not support seeded session creation.");
+	}
+
+	[Doc($$"""
 	發一輪提示並在輪結束後返回。
 	#Prm[{{nameof(Req)}}][提示內容。]
 	#Prm[{{nameof(Sink)}}][事件接收端, 可為 null。]
 	#Rtn[本輪的停止原因, 例如 end_turn、cancelled、max_steps、error。]
+	#Throw[AgentStateErr][同一會話已有在跑的一輪時; 鍵 Agent/TurnBusy。想排隊改用 {{nameof(Send)}}。]
 	""")]
 	Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct);
+
+	[Doc($$"""
+	投遞一輪提示; 會話忙時按指定時機排隊, 空閒時立即開跑（審查需-2）。
+
+	*語義*: 佇列在引擎記憶體裡, 不落日誌; 被消費的那一刻才寫 UserMsg 事件（照常廣播）。
+	NextStep 項在「當前步工具結果寫完後」寫入, 下一步模型請求即可看到;
+	NextTurn 項在當前輪自然結束（end_turn／max_steps）後作為新輪開跑,
+	取消或出錯的輪不會自動續跑佇列（照 dsh: 待投遞內容留給下一次投遞認領）。
+	*Rtn*: 消費該訊息的那一輪的停止原因。
+	#Throw[AgentArgErr][參數不合法時; 鍵同 {{nameof(Prompt)}}。]
+	""")]
+	Task<str> Send(PromptReq Req, EMsgSlot Slot, IAgentEvSink? Sink, CT Ct) {
+		throw new NotSupportedException("This agent service does not support queued message delivery.");
+	}
+
+	[Doc($$"""
+	切換會話的工作目錄並寫入 CfgChange 事件（審查需-2）。
+
+	*語義*: 中繼資料的 Cwd 立即更新; 日誌追加一條
+	{{nameof(Pryts.Core.Session.ESessEvType.CfgChange)}}（攜帶新 Cwd）並照常廣播。
+	正在跑的輪不受阻——提示每步重組, 之後的步驟自然看到新目錄。
+	新舊 Cwd 相同時不追加事件。
+	""")]
+	Task SetCwd(str SessId, str NewCwd, CT Ct) {
+		throw new NotSupportedException("This agent service does not support changing the working directory.");
+	}
+
+	[Doc($$"""
+	定位最後一條用戶訊息及其前一條事件（審查耦-3）, 供「重新生成」分叉用。
+
+	#Rtn[定位結果; 會話沒有任何用戶訊息時回 null。]
+	#Throw[AgentArgErr][會話不存在時; 鍵 Agent/SessNotFound。]
+	""")]
+	Task<LastUserMsgLoc?> FindLastUserMsg(str SessId, CT Ct) {
+		throw new NotSupportedException("This agent service does not support locating the last user message.");
+	}
+
+	[Doc($$"""
+	該會話此刻是否有一輪正在跑（審查效-5）。
+
+	*為何經接口暴露*: 子智能體的配額檢查過去靠「列出全部會話再逐個全量讀日誌反推狀態」,
+	改問引擎的記憶體登記後掃描成本歸零。
+	*默認 false*: 未登記狀態的實現（測試樁等）視為「沒有在跑」, 配額只靠預留名額把關。
+	""")]
+	bool IsTurnRunning(str SessId) {
+		return false;
+	}
+
+	[Doc($$"""
+	最近一次背景標題生成工作（審查三性-3）。
+
+	*用途*: 一次性宿主（無界面 `--run`）要在標題落盤之後才退出, 過去只能把引擎轉型成
+	具體型別窺探內部把手; 提升到契約層後換實現不再使等待靜默失效。
+	*默認 null*: 沒有背景工作（或實現不生成標題）; 呼叫方對 null 直接跳過等待即可。
+	""")]
+	Task? LastTitleWork {
+		get {
+			return null;
+		}
+	}
 
 	[Doc($$"""
 	從既有會話的某個事件點複製出新會話。
@@ -107,7 +218,7 @@ public interface IAgentSvc{
 
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	#Prm[{{nameof(BeforeEvId)}}][分界事件 id。]
-	#Throw[{{nameof(ArgumentException)}}][會話不存在, 或分界事件不屬於本會話時。]
+	#Throw[AgentArgErr][會話不存在, 或分界事件不屬於本會話時; 鍵 Agent/SessNotFound／Agent/EvNotFound。]
 	""")]
 	Task Rewind(str SessId, str BeforeEvId, CT Ct) {
 		throw new NotSupportedException("This agent service does not support rewinding sessions.");
@@ -129,8 +240,8 @@ public interface IAgentSvc{
 
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	#Prm[{{nameof(TurnStartId)}}][該輪 TurnStart 的 id。]
-	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件找不到, 或不是 TurnStart 時。]
-	#Throw[{{nameof(InvalidOperationException)}}][這一輪在時限內沒有收尾時。]
+	#Throw[AgentArgErr][會話不存在、事件找不到, 或不是 TurnStart 時。]
+	#Throw[AgentStateErr][這一輪在時限內沒有收尾時; 鍵 Agent/TurnStillRunning。]
 	""")]
 	Task RewindTurn(str SessId, str TurnStartId, CT Ct) {
 		throw new NotSupportedException("This agent service does not support rewinding turns.");
@@ -145,7 +256,7 @@ public interface IAgentSvc{
 	*正在跑時*: 先取消並等它收尾, 再改寫。
 	#Prm[{{nameof(SessId)}}][會話 id。]
 	#Prm[{{nameof(TurnStartEvId)}}][該輪 TurnStart 事件的 id。]
-	#Throw[{{nameof(ArgumentException)}}][會話不存在、事件不存在, 或給的不是 TurnStart 時。]
+	#Throw[AgentArgErr][會話不存在、事件不存在, 或給的不是 TurnStart 時。]
 	""")]
 	Task DeleteTurn(str SessId, str TurnStartEvId, CT Ct) {
 		throw new NotSupportedException("This agent service does not support deleting turns.");
@@ -153,4 +264,47 @@ public interface IAgentSvc{
 
 	[Doc("跟隨會話事件; 用於界面訂閱已有會話。")]
 	IAsyncEnumerable<SessEv> Follow(str SessId, CT Ct);
+}
+
+[Doc($$"""
+引擎域給人讀的錯誤文案（契約層）。
+
+*與錯誤鍵的分工*（審查需-4）: {{nameof(KeysErr)}}.Agent 是跨端的機器契約,
+本類只是文案來源——拋錯時兩者由 {{nameof(AgentErr)}} 組裝到同一條例外,
+界面與日誌顯示文字、機器按鍵分類, 互不依賴。
+放在契約層是為了讓 ACP／界面等呼叫端也能引用同一份文字（三性-1 的 Msg* 上移）。
+""")]
+public static class AgentMsgs{
+	[Doc("會話不存在。")]
+	public static str SessNotFound => Todo.I18n("會話不存在。");
+
+	[Doc("會話 id 不能為空。")]
+	public static str EmptySessId => Todo.I18n("會話 id 不能為空。");
+
+	[Doc("提示至少要有一個文字或一張圖片。")]
+	public static str EmptyPrompt => Todo.I18n("提示至少要有一個文字或一張圖片。");
+
+	[Doc("找不到指定的事件。")]
+	public static str EvNotFound => Todo.I18n("找不到指定的事件。");
+
+	[Doc("事件 id 不能為空。")]
+	public static str EmptyEvId => Todo.I18n("事件 id 不能為空。");
+
+	[Doc("指定的事件不是一輪的開始。")]
+	public static str NotTurnStart => Todo.I18n("指定的事件不是一輪的開始。");
+
+	[Doc("同一會話已有一輪正在進行。")]
+	public static str TurnBusy => Todo.I18n("此會話已有一輪正在進行，請先取消或等它結束。");
+
+	[Doc("會話仍在執行，請稍後再試。")]
+	public static str TurnStillRunning => Todo.I18n("會話仍在執行，請稍後再試。");
+
+	[Doc("複製會話事件失敗。")]
+	public static str CopyEvFail => Todo.I18n("複製會話事件失敗。");
+
+	[Doc("沒有可用的模型：請在會話或配置裡指定。")]
+	public static str NoModel => Todo.I18n("沒有可用的模型：請在會話或配置裡指定。");
+
+	[Doc("選定的模型不支援圖片輸入。")]
+	public static str ModelNoImages => Todo.I18n("選定的模型不支援圖片輸入。");
 }

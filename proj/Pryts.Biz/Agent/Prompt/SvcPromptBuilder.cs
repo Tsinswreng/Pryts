@@ -55,13 +55,13 @@ public class SvcPromptBuilder : IPromptBuilder {
 	public TimeSpan CacheTtl { get; set; } = TimeSpan.FromSeconds(5);
 
 	[Doc("說明檔段的快取；鍵是工作目錄。")]
-	readonly Dictionary<str, (DateTimeOffset At, str Text)> _DocCache = new(StringComparer.OrdinalIgnoreCase);
+	readonly Dictionary<str, (DateTimeOffset At, str Text)> DocCache = new(StringComparer.OrdinalIgnoreCase);
 
 	[Doc("技能清單段的快取；鍵是工作目錄。")]
-	readonly Dictionary<str, (DateTimeOffset At, str Text)> _SkillCache = new(StringComparer.OrdinalIgnoreCase);
+	readonly Dictionary<str, (DateTimeOffset At, str Text)> SkillCache = new(StringComparer.OrdinalIgnoreCase);
 
 	[Doc("保護兩個快取字典；同一行程可能有多個會話同時組提示。")]
-	readonly Lock _CacheLock = new();
+	readonly Lock CacheLock = new();
 
 	[Doc("建構子；事件來源與工具註冊表不可為 null。")]
 	public SvcPromptBuilder(ISessionStore Store, IToolRegistry Tools) {
@@ -91,6 +91,17 @@ public class SvcPromptBuilder : IPromptBuilder {
 		return string.Join("\n\n", Secs.Where(x => !string.IsNullOrWhiteSpace(x)));
 	}
 
+	[Doc($$"""
+	把會話日誌投影成給模型的消息歷史。
+
+	*每步全量重建的固有成本(登記備查)*: 一次 {{nameof(BuildHistory)}} 要
+	「讀完整份日誌→逐條投影→整段重組」, 成本 O(會話全長), 每個模型步都付一次。
+	這是事件溯源形態的固有代價——歷史的唯一真相在日誌, 不另存投影快照,
+	換來的是「壓縮、改寫、fork 之後歷史永遠一致」。
+	長會話若真成爲瓶頸, 改進方向是快照+增量: 以「第 N 條事件之前的投影」
+	落一份快照, 之後只投影增量; 快照失效條件(截斷/刪輪/壓縮)要一并設計。
+	現階段(2026-12)會話長度尚在數千事件內, 不做。
+	""")]
 	public async Task<IList<LlmMsg>> BuildHistory(str SessId, CT Ct) {
 		// 1: 事件是唯一真相，先把日誌讀全（壓縮與否、投影成什麼，全部由事件決定）。
 		var Evs = new List<SessEv>();
@@ -140,6 +151,8 @@ public class SvcPromptBuilder : IPromptBuilder {
 		var Sb = new StringBuilder();
 		Sb.AppendLine("【環境事實】");
 		// 時間同時給人讀的格式與 Unix 毫秒：前者供模型理解，後者供它與日誌對照。
+		// 行前綴與引擎的去重鍵共用 SysPromptVolatileLines（審查工-2）——改措辭兩端一起改,
+		// 不會再出現「組裝端換了字、引擎認不出」的靜默失效。
 		Sb.Append("當前時間：").AppendLine(Now.ToString("yyyy-MM-dd HH:mm:ss zzz"));
 		Sb.Append("Unix 毫秒：").AppendLine(((i64)UnixMs.Now()).ToString());
 		Sb.Append("作業系統：").AppendLine(RuntimeInformation.OSDescription);
@@ -239,14 +252,14 @@ public class SvcPromptBuilder : IPromptBuilder {
 	同一 cwd 的多個會話共用一份即可。
 	""")]
 	public async Task<str> SecAgentDocsCached(str Cwd, CT Ct) {
-		lock (_CacheLock) {
-			if (_DocCache.TryGetValue(Cwd, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
+		lock (CacheLock) {
+			if (DocCache.TryGetValue(Cwd, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
 				return Hit.Text;
 			}
 		}
 		var Text = await SecAgentDocs(Cwd, Ct);
-		lock (_CacheLock) {
-			_DocCache[Cwd] = (DateTimeOffset.UtcNow, Text);
+		lock (CacheLock) {
+			DocCache[Cwd] = (DateTimeOffset.UtcNow, Text);
 		}
 		return Text;
 	}
@@ -262,23 +275,23 @@ public class SvcPromptBuilder : IPromptBuilder {
 	public str SecSkillsCached(str Cwd) {
 		var Roots = SkillRoots.Resolve(Cwd);
 		var Key = Cwd + "|" + string.Join(';', Roots);
-		lock (_CacheLock) {
-			if (_SkillCache.TryGetValue(Key, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
+		lock (CacheLock) {
+			if (SkillCache.TryGetValue(Key, out var Hit) && DateTimeOffset.UtcNow - Hit.At < CacheTtl) {
 				return Hit.Text;
 			}
 		}
 		var Text = SecSkills(Roots);
-		lock (_CacheLock) {
-			_SkillCache[Key] = (DateTimeOffset.UtcNow, Text);
+		lock (CacheLock) {
+			SkillCache[Key] = (DateTimeOffset.UtcNow, Text);
 		}
 		return Text;
 	}
 
 	[Doc("清空兩段快取；測試或設定變更後要立刻生效時用。")]
 	public void ClearCache() {
-		lock (_CacheLock) {
-			_DocCache.Clear();
-			_SkillCache.Clear();
+		lock (CacheLock) {
+			DocCache.Clear();
+			SkillCache.Clear();
 		}
 	}
 
@@ -415,7 +428,13 @@ public class SvcPromptBuilder : IPromptBuilder {
 		return (Name!, Desc ?? "");
 	}
 
-	[Doc("按 UTF-8 字節上限截斷字串；用二分搜尋，避免逐字元試算。")]
+	[Doc($$"""
+	按 UTF-8 字節上限截斷字串；用二分搜尋，避免逐字元試算。
+
+	*代理對（審查功-10）*: 二分切點可能落在代理對中間——那樣頭尾各留半個,
+	兩邊都是無效字元（亂碼）。切在最後一個字元是高代理項時退一格, 照
+	{{nameof(SessEvProjector.SafeHead)}} 的做法。
+	""")]
 	static str TruncateToUtf8Bytes(str Text, i32 MaxBytes) {
 		if (MaxBytes <= 0) {
 			return "";
@@ -430,6 +449,10 @@ public class SvcPromptBuilder : IPromptBuilder {
 			else {
 				Hi = Mid - 1;
 			}
+		}
+		// 切點正好停在高代理項上: 退一格讓代理對完整地留在（或完整地離開）結果裡。
+		if (Lo > 0 && char.IsHighSurrogate(Text[Lo - 1])) {
+			Lo--;
 		}
 		return Text[..Lo];
 	}

@@ -62,6 +62,77 @@ public static class KeysErr {
 		[Doc("令牌已過期或被撤銷。客戶端應引導重新登錄。")]
 		public static K TokenExpired = Mk(_R, [nameof(TokenExpired)]);
 	}
+
+	[Doc($$"""
+	轡引擎與會話域的錯誤鍵（審查需-4 遷移）。
+
+	*與 {{nameof(Pryts.Core.Agent.AgentMsgs)}} 的分工*: 鍵是跨端的機器契約（路徑＋參數），
+	文案常量只是人讀的訊息來源；兩者由 {{nameof(Pryts.Core.Agent.AgentErr)}} 的工廠組裝到同一條例外上。
+	*佔位符*: 成員名結尾的 `__` 是參數位置，`ToErr(參數...)` 依序填入
+	（如 `SessNotFound__.ToErr(SessId)` → `Agent/SessNotFound[SessId]`）。
+	""")]
+	public static class Agent {
+		[Doc("本組的根節點。")]
+		public static K _R = Mk(ErrRoot.Node, [nameof(Agent)]);
+
+		[Doc("會話不存在。佔位符填會話 id。")]
+		public static K SessNotFound__ = Mk(_R, [nameof(SessNotFound__)]);
+
+		[Doc("會話 id 為空或空白。")]
+		public static K EmptySessId__ = Mk(_R, [nameof(EmptySessId__)]);
+
+		[Doc("提示既沒有文字也沒有圖片。")]
+		public static K EmptyPrompt__ = Mk(_R, [nameof(EmptyPrompt__)]);
+
+		[Doc("指定的事件在會話日誌裡找不到。佔位符填事件 id。")]
+		public static K EvNotFound__ = Mk(_R, [nameof(EvNotFound__)]);
+
+		[Doc("改寫日誌時事件 id 為空或空白。")]
+		public static K EmptyEvId__ = Mk(_R, [nameof(EmptyEvId__)]);
+
+		[Doc("改寫日誌時指定的目標事件不是一輪的 TurnStart。佔位符填事件 id。")]
+		public static K NotTurnStart__ = Mk(_R, [nameof(NotTurnStart__)]);
+
+		[Doc("同一會話已有一輪正在進行。佔位符填會話 id。")]
+		public static K TurnBusy__ = Mk(_R, [nameof(TurnBusy__)]);
+
+		[Doc("取消後等這一輪收尾，時限內沒有等到。佔位符填會話 id。")]
+		public static K TurnStillRunning__ = Mk(_R, [nameof(TurnStillRunning__)]);
+
+		[Doc("複製會話事件（fork）時序列化失敗。佔位符填事件 id。")]
+		public static K CopyEvFail__ = Mk(_R, [nameof(CopyEvFail__)]);
+
+		[Doc("三層回退（單輪覆蓋→會話→全域）都沒有可用的模型名。")]
+		public static K NoModel__ = Mk(_R, [nameof(NoModel__)]);
+
+		[Doc($$"""
+		選定的模型不支援圖片輸入，本輪卻帶了圖片。
+		佔位符填模型名。能力來源見 {{nameof(Pryts.Core.Agent.IModelCapSrc)}}；未接來源時引擎不會做這個校驗。
+		""")
+		]
+		public static K ModelNoImages__ = Mk(_R, [nameof(ModelNoImages__)]);
+	}
+
+	[Doc($$"""
+	會話存儲域的錯誤鍵（SvcSessionStore 的 throw 遷移用）。
+
+	*與 Agent 組的分工*: 「會話不存在／id 為空」是引擎與存儲共用的失敗概念，
+	存儲側直接引用 {{nameof(Agent)}}.SessNotFound__／EmptySessId__，不另立重複鍵；
+	本組只放存儲層特有的失敗（建立撞 id、附件內容不合法等）。
+	""")]
+	public static class Session {
+		[Doc("本組的根節點。")]
+		public static K _R = Mk(ErrRoot.Node, [nameof(Session)]);
+
+		[Doc("以既存的 id 建立會話（撞 id）。佔位符填會話 id。")]
+		public static K SessExists__ = Mk(_R, [nameof(SessExists__)]);
+
+		[Doc("附件引用的相對路徑越出會話附件目錄（路徑攻擊防護攔下）。佔位符填相對路徑。")]
+		public static K AttachPathEscape__ = Mk(_R, [nameof(AttachPathEscape__)]);
+
+		[Doc("附件的 Base64 內容不合法，無法解碼成圖片。佔位符填原因或引用路徑。")]
+		public static K BadBase64__ = Mk(_R, [nameof(BadBase64__)]);
+	}
 }
 
 [Doc($$"""

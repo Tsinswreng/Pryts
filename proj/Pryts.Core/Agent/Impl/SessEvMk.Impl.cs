@@ -105,12 +105,23 @@ public static partial class SessEvMk {
 		return R;
 	}
 
-	public static partial SessEv CfgChangeEv(EPermMode? PermMode, str? Model) {
+	public static partial SessEv CfgChangeEv(EPermMode? PermMode, str? Model, str? Cwd) {
 		var R = Mk(ESessEvType.CfgChange);
 		// 權限模式是枚舉，事件沒有對應欄位，故以文字存；
 		// 讀端用 Enum.TryParse 還原，格式由本工廠與投影端約定。
 		R.Text = PermMode?.ToString();
 		R.Model = Model;
+		// 工作目錄有專屬欄位; 沒改時留 null, 序列化端會省略。
+		R.Cwd = Cwd;
+		return R;
+	}
+
+	public static partial SessEv SubagentEv(str ChildId, str State, str Summary) {
+		var R = Mk(ESessEvType.Subagent);
+		R.SubagentId = ChildId;
+		R.SubagentState = State;
+		// 摘要放 Text: 界面對 Subagent 事件的顯示分支讀它, 不必另解結構。
+		R.Text = Summary;
 		return R;
 	}
 }

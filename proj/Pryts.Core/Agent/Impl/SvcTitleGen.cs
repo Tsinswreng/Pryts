@@ -60,36 +60,53 @@ public class SvcTitleGen : ISvcTitleGen {
 			return null;
 		}
 
-		// 2: 收齊判斷所需的少量事件。整份日誌只讀一次，不做多次掃描。
-		var Evs = new List<SessEv>();
+		// 2: 單遍流式掃描（審查效-11）, 邊讀邊收, 不把整份日誌留在記憶體。
+		//    數到第二個 TurnEnd 即停——「只認首輪」的判斷只需要這個計數,
+		//    之後的日誌（可能很長）對標題毫無用處, 早停把讀取成本壓到最小。
+		var TurnEnds = 0;
+		str? FirstUser = null;
+		var Replies = new List<str>(3);
 		await foreach (var Ev in Store.Read(SessId, Ct)) {
-			Evs.Add(Ev);
+			switch (Ev.Type) {
+				case ESessEvType.TurnEnd:
+					TurnEnds++;
+					// 第二個 TurnEnd 出現即可判定「不是首輪」, 再讀下去沒有新信息。
+					if (TurnEnds > 1) {
+						return null;
+					}
+					break;
+				case ESessEvType.UserMsg:
+					FirstUser ??= Ev.Text;
+					break;
+				case ESessEvType.AssistantMsg:
+					// 只留前三條有正文的助手回覆; 更多內容對標題沒有邊際價值。
+					if (!str.IsNullOrWhiteSpace(Ev.Text) && Replies.Count < 3) {
+						Replies.Add(Ev.Text!);
+					}
+					break;
+				default:
+					break;
+			}
 		}
 
-		// 3: 只認首輪。第二輪都跑完了標題還沒生成，代表首輪那次失敗，
-		//    此時再補也沒必要——標題要的是「開場在談什麼」。
-		var TurnEnds = Evs.Count(x => x.Type == ESessEvType.TurnEnd);
-		if (TurnEnds > 1) {
-			return null;
-		}
-
-		var FirstUser = Evs.FirstOrDefault(x => x.Type == ESessEvType.UserMsg)?.Text;
+		// 3: 只有圖片、沒有文字的輪次無從命名。
 		if (str.IsNullOrWhiteSpace(FirstUser)) {
-			// 只有圖片、沒有文字的輪次無從命名。
 			return null;
 		}
 
-		var Replies = Evs
-			.Where(x => x.Type == ESessEvType.AssistantMsg && !str.IsNullOrWhiteSpace(x.Text))
-			.Select(x => x.Text!)
-			.Take(3);
 		var ReplyText = string.Join("\n", Replies);
 
 		// 4: 組請求。工具清單留空：標題不需要工具。
+		//    模型走三層回退（會話級優先於全域, 審查需-7）: 界面上選了模型,
+		//    標題也應該用同一個; 取不到（全域也沒配）就放棄生成。
+		var Model = ModelResolve.TryResolve(null, Meta, Cfg);
+		if (Model is null) {
+			return null;
+		}
 		var Payload = "用戶：\n" + Clip(FirstUser!)
 			+ (str.IsNullOrWhiteSpace(ReplyText) ? "" : "\n\n助手：\n" + Clip(ReplyText));
 		var Req = new LlmReq {
-			Model = Cfg.Cur.Model,
+			Model = Model,
 			Msgs = [
 				new LlmMsg { Role = EMsgRole.System, Text = SystemPrompt },
 				new LlmMsg { Role = EMsgRole.User, Text = Payload },
