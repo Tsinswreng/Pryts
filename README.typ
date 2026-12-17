@@ -41,13 +41,13 @@
 	命令列跑一輪:
 
 	```sh
-	Pryts.Server.exe --run "列出 proj 下所有 csproj 的 TargetFramework" --cfg C:/Users/you/.pryts/cowork.jsonc --cwd E:/_code/some-repo
+	Pryts.Headless.exe --run "列出 proj 下所有 csproj 的 TargetFramework" --cfg C:/Users/you/.pryts/cowork.jsonc --cwd E:/_code/some-repo
 	```
 
 	續用同一個會話:
 
 	```sh
-	Pryts.Server.exe --run "接著剛才的進度" --session 01M9... --cfg ... --cwd ...
+	Pryts.Headless.exe --run "接著剛才的進度" --session 01M9... --cfg ... --cwd ...
 	```
 ]
 
@@ -104,7 +104,8 @@
 		#I[`Pryts.Client.Net`] 模型接入(OpenAI 兼容串流)。
 		#I[`Pryts.Biz`] 引擎實作、會話存儲、工具集、Web、MCP、ACP。
 		#I[`Pryts.Biz.LocalClient`] 本地客戶端裝配(配置、模型、引擎、工具、MCP)。
-		#I[`Pryts.Server`] 無界面入口(`--run`／`--list`／`--delete`／`--acp`)。
+		#I[`Pryts.Headless`] 無界面入口(`--run`／`--list`／`--delete`／`--acp`), 不攜 Web 棧。
+		#I[`Pryts.Server`] 模板服務端入口, 本期留殼。
 		#I[`Pryts.Ui`] Avalonia 視圖與視圖模型, 純 C\# 聲明式, 無 XAML。
 		#I[`Pryts.Windows`] 桌面入口。Linux 與 Android 頭保留, 尚未驗證。
 	]
@@ -114,7 +115,7 @@
 	建置與測試:
 
 	```sh
-	dotnet build proj/Pryts.Server/Pryts.Server.csproj
+	dotnet build proj/Pryts.Headless/Pryts.Headless.csproj
 	dotnet run --project proj/Test/Pryts.Test/Pryts.Test.csproj
 	```
 

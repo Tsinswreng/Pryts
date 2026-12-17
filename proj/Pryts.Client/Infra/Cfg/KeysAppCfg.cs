@@ -56,8 +56,64 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 
 	每項 `{ "id": "deepseek-v4.1-flash-1017", "name": "顯示名稱" }`;
 	空字串或 `[]` 表示未配置。解析不合法時只記警告, 由界面提示使用者重新設定。
+
+	*與 {{nameof(Providers)}} 的關係*: 這是舊的單供應商鍵; {{nameof(Providers)}} 配置了任何
+	供應商時以 {{nameof(Providers)}} 爲準, 本鍵只在兼容層(Providers 爲空)合成默認供應商時
+	提供模型清單。新配置建議直接寫 {{nameof(Providers)}}。
 	""")]
 	public static KeyNode<str> Models = Mk(null, [nameof(Models)], "[]");
+
+	[Doc($$"""
+	多供應商模型配置; 內容是 JSON 對象: 供應商名 → 該供應商的配置。
+
+	每個供應商的形狀(欄位皆可省, 除 baseUrl 外):
+	```
+	"deepseek": {
+	  "baseUrl": "https://api.deepseek.com",
+	  "apiKey": "sk-…",
+	  "displayName": "DeepSeek",
+	  "defaultContextWindow": 128000,
+	  "models": [
+	    { "id": "deepseek-chat", "name": "對話", "contextWindow": 64000,
+	      "supportsTools": true, "supportsImages": false, "supportsThinking": false }
+	  ]
+	}
+	```
+	模型條目裏只有 `id` 必填; `name` 省則顯示 id; `contextWindow` 省則三級回退
+	(條目 → 供應商的 defaultContextWindow → 全局 {{nameof(ContextWindow)}} 鍵);
+	三個能力項默認 true／false／false——能力欠聲明按「不支援」處理,
+	免得界面上能附加、送出去才被供應商拒。
+
+	*模型引用語義*(Model 鍵、會話模型、單輪覆蓋通用):
+	`"供應商名/模型id"` 顯式指定; 純 `"模型id"` 先跨供應商查找,
+	唯一命中即用, 多處命中歸 {{nameof(DefaultProvider)}}, 零命中則掛在默認供應商名下
+	原樣透傳(兼容直接填供應商模型名的舊用法)。
+
+	*兼容*: 空字串或 `{}` 表示未配置, 此時自動合成名爲 `default` 的舊式供應商
+	(讀舊全局 {{nameof(ApiBaseUrl)}}／{{nameof(ApiKey)}}／{{nameof(Models)}} 三鍵),
+	現有配置零改動照常工作。
+
+	*金鑰存放*: 直存值, 與日常配置檔的 {{nameof(ApiKey)}} 同一存放法;
+	日後若要環境變數引用語義, 再加前綴約定(如 `env:NAME`), 現在不預做。
+	""")]
+	public static KeyNode<str> Providers = Mk(null, [nameof(Providers)], "");
+
+	[Doc($$"""
+	默認供應商名; 空串表示用 {{nameof(Providers)}} 清單中的第一個。
+
+	用於兩處: 模型引用只寫模型 id 且多個供應商都有它時的歸屬,
+	以及純模型 id 零命中時的透傳宿主。清單爲空時無語義。
+	""")]
+	public static KeyNode<str> DefaultProvider = Mk(null, [nameof(DefaultProvider)], "");
+
+	[Doc($$"""
+	上下文窗口的全局回退 token 數。
+
+	模型條目沒寫 `contextWindow`、供應商也沒寫 `defaultContextWindow` 時用它。
+	它是全應用的唯一出處: 界面的佔用百分比與 ACP 的 usage_update 都從這裏取,
+	不要再在任何地方另寫一份 200000。
+	""")]
+	public static KeyNode<i64> ContextWindow = Mk(null, [nameof(ContextWindow)], 200_000L);
 
 	[Doc("""
 	是否允許 `web_fetch` 抓私網、迴環與保留位址; 默認 false(擋)。
@@ -68,6 +124,15 @@ public class KeysAppCfg : KeysDeclBase<KeysAppCfg>, IStaticKeysDecl {
 
 	[Doc("一輪之內最多走幾步, 防止無限循環。")]
 	public static KeyNode<i32> MaxSteps = Mk(null, [nameof(MaxSteps)], 100);
+
+	[Doc($$"""
+	同一回覆內多個工具的並行上限。
+
+	*取值語義*: 引擎側小於 1 按 1 處理(見 {{nameof(Pryts.Core.Agent.AgentCfg)}}),
+	配置層不預夾, 原值透傳——「填 0 讓它變 1」與「填 1」對使用者是同一件事,
+	夾在中間只會讓配置值與實際行爲對不上。
+	""")]
+	public static KeyNode<i32> MaxToolParallel = Mk(null, [nameof(MaxToolParallel)], 4);
 
 	[Doc("權限模式: `full` 或 `readonly`。")]
 	public static KeyNode<str> PermMode = Mk(null, [nameof(PermMode)], "full");

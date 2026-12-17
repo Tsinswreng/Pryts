@@ -1,4 +1,4 @@
-namespace Pryts.Server.Headless;
+namespace Pryts.Headless;
 
 using Tsinswreng.CsCore;
 

@@ -1,4 +1,4 @@
-namespace Pryts.Server.Headless;
+namespace Pryts.Headless;
 
 using Pryts.Core.Agent;
 using Pryts.Core.Infra.Json;
@@ -75,7 +75,9 @@ public partial class HeadlessRunner {
 
 		// 4: 等標題生成。它平常是背景工作，但這是一次性進程：
 		//    不等它，剛生成的標題會隨進程一起消失。
-		if (Agent is SvcAgent Svc && Svc.LastTitleTask is { } TitleTask) {
+		//    經契約把手(IAgentSvc.LastTitleWork)等, 不窺探具體實現——
+		//    換掉引擎實現的宿主同樣能等到; null 表示該實現不產生標題工作, 跳過即可。
+		if (Agent.LastTitleWork is { } TitleTask) {
 			try {
 				await TitleTask;
 			}

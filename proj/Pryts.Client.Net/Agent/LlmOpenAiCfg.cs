@@ -17,4 +17,13 @@ public class LlmOpenAiCfg{
 
 	[Doc("模型名。請求自己指定時用請求的, 否則取配置的預設模型。")]
 	public str Model {get;set;} = "";
+
+	[Doc("""
+	此模型是否支援思考欄位(`reasoning_content`)的回寫。
+
+	*為何要快照在這層*: 能力屬於「這一次請求用的那個模型」;
+	由 {{nameof(SvcLlmOpenAi)}} 的配置解析按模型清單填入,
+	wire 層只看快照, 不再回頭查配置——同一條請求內語義穩定。
+	""")]
+	public bool SupportsThinking {get;set;}
 }

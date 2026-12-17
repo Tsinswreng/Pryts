@@ -26,6 +26,10 @@ public static partial class DiLocalClient{
 		z.SetupLlm(AppCfg.Inst);
 
 		// 4: 引擎(含工具、會話存儲、提示詞、壓縮、權限、循環)。
+		//    模型能力來源(IModelCapSrc)先進容器: SvcAgent 的構造器以可選參數消費它,
+		//    DI 見容器有注冊就注入——引擎按它過濾工具與校驗圖片,
+		//    配置改了(加供應商、改能力)下一次請求即生效(見 SvcModelCapSrc.Find)。
+		z.AddSingleton<Pryts.Core.Agent.IModelCapSrc>(new SvcModelCapSrc(AppCfg.Inst));
 		z.SetupAgent(new SvcAgentCfgSrc());
 
 		// 5: Web 工具(web_fetch／web_search)。必須在解析 IToolRegistry 之前註冊,

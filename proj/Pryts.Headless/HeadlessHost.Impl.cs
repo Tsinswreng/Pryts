@@ -1,4 +1,4 @@
-namespace Pryts.Server.Headless;
+namespace Pryts.Headless;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;

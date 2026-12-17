@@ -17,10 +17,11 @@ internal static partial class LlmOpenAiWire{
 	把請求組成 OpenAI 兼容的 JSON 請求體。
 	#Prm[{{nameof(Req)}}][請求內容。]
 	#Prm[{{nameof(Model)}}][實際使用的模型名。]
+	#Prm[{{nameof(SupportsThinking)}}][模型是否支援思考欄位的回寫; 見 WriteMsg 的說明。]
 	#Rtn[請求體 JSON。]
 	#Throw[{{nameof(LlmCallErr)}}][工具聲明裡的參數不是合法 JSON 時; 那屬於呼叫方的程式缺陷。]
 	""")]
-	public static partial str MkReqBody(LlmReq Req, str Model);
+	public static partial str MkReqBody(LlmReq Req, str Model, bool SupportsThinking);
 
 	[Doc($$"""
 	解析一條 SSE `data` 的 JSON, 映射成片段。
@@ -38,8 +39,12 @@ internal static partial class LlmOpenAiWire{
 	""")]
 	public static partial void ParseErrBody(str Body, out str Msg, out bool Refused);
 
-	[Doc("寫一條消息; 角色決定哪些欄位有意義。")]
-	private static partial void WriteMsg(Utf8JsonWriter W, LlmMsg Msg);
+	[Doc("""
+	寫一條消息; 角色決定哪些欄位有意義。
+	Thinking 的回寫只寫進「支援思考的模型」的請求——由 SupportsThinking 參數控制,
+	本類不自己判斷(能力資訊在模型清單, 不在 wire 層)。
+	""")]
+	private static partial void WriteMsg(Utf8JsonWriter W, LlmMsg Msg, bool SupportsThinking);
 
 	[Doc("寫多模態用戶內容: 文字與圖片同屬一條消息, 圖片用 data URL 帶。")]
 	private static partial void WriteUserContent(Utf8JsonWriter W, LlmMsg Msg);

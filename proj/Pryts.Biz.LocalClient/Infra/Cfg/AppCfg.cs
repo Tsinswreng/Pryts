@@ -77,6 +77,20 @@ public partial class AppCfg : LayeredCfgAccessor{
 	public str RwCfgPath { get; private set; } = "";
 
 	[Doc($$"""
+	工作目錄層配置檔的慣用檔名; 放在會話工作目錄下, 覆蓋全域兩層。
+
+	*命名照需求文書的說明檔慣例*: AGENTS.md 之類的項目級約定都放工作目錄根,
+	配置的同居者用 `.pryts.jsonc` 這種點前綴名, 與項目檔案明顯區分。
+	""")]
+	public const str WsCfgFileName = ".pryts.jsonc";
+
+	[Doc(@$"工作目錄層的讀者; 沒接這一層時爲 null。這一層唯讀——項目配置由人手維護, 界面不改它。")]
+	public ICfgReader? WsCfg { get; private set; }
+
+	[Doc(@$"工作目錄層配置檔的實際路徑(絕對); 沒接這一層時爲空串。")]
+	public str WsCfgPath { get; private set; } = "";
+
+	[Doc($$"""
 	按應用儲存區接上兩個源並疊起來。宿主各呼叫一次，必須早於任何取配置的地方。
 
 	日常配置檔的位置由引導鍵 {{nameof(KeysAppCfg.RwCfgPath)}} 決定, 它的默認值就是默認檔名;
@@ -91,6 +105,21 @@ public partial class AppCfg : LayeredCfgAccessor{
 	#Throw[{{nameof(System.IO.FileNotFoundException)}}][顯式指定了路徑但檔案不存在時。]
 	""")]
 	public partial void Setup(I_GetBaseDir BaseDir, str? RoCfgPath = null);
+
+	[Doc($$"""
+	接上(或換掉)工作目錄層: 讀 {{nameof(WsCfgFileName)}}, 把它疊在全局兩層之前。
+
+	*語義*: 需求文書「分層配置」條目——全局一份, 工作目錄一份, 後者覆蓋前者。
+	疊加後同一個鍵工作目錄命中即贏, 全局兩層(出廠→日常)退居其後。
+	*這一層唯讀*: 項目配置由人手維護, 寫入仍只落日常那份。
+	*檔案不存在*: 視爲這一層沒有覆蓋, 源列表保持原樣, 不是錯誤。
+	*壞 JSON*: 工作目錄的配置壞了也按「沒有這一層」處理並記警告——
+	打不開會話比少幾個覆蓋嚴重得多, 使用者看得到警告再去修。
+	*重複呼叫*: 換工作目錄(切會話)時先摘掉舊層再掛新層, 同一时刻只有一層。
+
+	#Prm[{{nameof(WsDir)}}][會話工作目錄(絕對路徑); 空串表示摘掉這一層, 回到全局兩層。]
+	""")]
+	public partial void SetWorkspaceDir(str WsDir);
 
 	[Doc($$"""
 	從命令列參數取出 `--cfg <路徑>`。

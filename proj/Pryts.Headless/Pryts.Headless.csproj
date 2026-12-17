@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!-- 轡的無界面入口：ACP stdio 代理端＋一次性命令（run／list／delete）。
+
+		 爲何獨立成專案: 這條路徑是「沒有界面的本地客戶端」, 只需要引擎與模型接入;
+		 掛在模板的 HTTP 服務端(Pryts.Server)下會讓無界面進程攜帶 Kestrel／ASP.NET／
+		 Postgres 遷移整套 Web 棧, NativeAOT 單檔體積直接受害, 雙產品形態也不該同居一個 Exe。
+		 拆出來之後 Pryts.Server 按模板規矩恢復「服務端入口」單一職責。
+
+		 依賴面: Core(引擎契約)＋Biz(ACP 協議)＋Biz.LocalClient(本地裝配)。
+		 不引用 Biz.Server 與任何 Web 棧。 -->
+	<PropertyGroup>
+		<RootNamespace>Pryts.Headless</RootNamespace>
+		<OutputType>Exe</OutputType>
+		<!-- 無界面入口按模板歸在「本地客戶端」一側, 與桌面頭同一 AOT 政策(發佈時由腳本開)。 -->
+		<PublishAot>false</PublishAot>
+		<InvariantGlobalization>false</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!-- 引擎契約與基建(日誌、配置門面由宿主接線)。 -->
+		<ProjectReference Include="../Pryts.Core/Pryts.Core.csproj" />
+		<!-- ACP 協議端在 Biz; 工具集也在 Biz, 裝配時經 Biz.LocalClient 一併帶入。 -->
+		<ProjectReference Include="../Pryts.Biz/Pryts.Biz.csproj" />
+		<!-- 本地客戶端裝配: 配置、模型接入、引擎、工具、會話存儲一次到位。 -->
+		<ProjectReference Include="../Pryts.Biz.LocalClient/Pryts.Biz.LocalClient.csproj" />
+	</ItemGroup>
+
+</Project>

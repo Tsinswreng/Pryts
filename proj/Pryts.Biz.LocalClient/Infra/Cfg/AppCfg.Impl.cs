@@ -4,6 +4,7 @@ namespace Pryts.Biz.LocalClient.Infra.Cfg;
 using Pryts.Core.Infra;
 using Pryts.Client.Infra;
 using Pryts.Client.Infra.Cfg;
+using Pryts.Core;
 
 using System.Text.Json;
 using Tsinswreng.CsCfg;
@@ -73,6 +74,48 @@ public partial class AppCfg{
 		catch(JsonException Ex){
 			throw new InvalidOperationException($"{Path}：{Ex.Message}", Ex);
 		}
+	}
+
+	[Doc("工作目錄層在源列表裡的技術標識; 設定頁據此顯示「這一項由工作目錄提供」。")]
+	const str WsSrcName = "workspace";
+
+	public partial void SetWorkspaceDir(str WsDir){
+		// 1: 先摘舊層。不論新路徑成敗, 舊會話的覆蓋都不能帶進新會話。
+		DetachWorkspace();
+
+		// 2: 空路徑=明確只要全局兩層; 檔案不存在=這個工作目錄沒有覆蓋, 都不算錯。
+		if(str.IsNullOrWhiteSpace(WsDir)){
+			return;
+		}
+		var Path = System.IO.Path.Combine(WsDir, WsCfgFileName);
+		if(!File.Exists(Path)){
+			return;
+		}
+
+		// 3: 壞 JSON 按「沒有這一層」處理並記警告: 打不開會話比少幾個覆蓋嚴重。
+		JsonFileCfgReader Ws;
+		try{
+			Ws = new JsonFileCfgReader(Path, WsSrcName);
+		}
+		catch(JsonException Ex){
+			AppLog.Warn($"工作目錄配置 '{Path}' 不是合法 JSON, 忽略這一層：{Ex.Message}");
+			return;
+		}
+
+		// 4: 掛到最前(優先級最高)。事件轉發由 AddSrc 自己接, 這裡不用管。
+		AddSrc(Ws);
+		WsCfg = Ws;
+		WsCfgPath = Ws.Path;
+	}
+
+	[Doc("摘掉當前工作目錄層; 沒掛過就是空操作。")]
+	void DetachWorkspace(){
+		if(WsCfg is null){
+			return;
+		}
+		RemoveSrc(WsCfg);
+		WsCfg = null;
+		WsCfgPath = "";
 	}
 
 	private static partial JsonFileCfgAccessor OpenAccessor(str Path){

@@ -17,6 +17,8 @@ public partial class SvcAgentCfgSrc : IAgentCfgSrc{
 		get{
 			return new AgentCfg{
 				MaxSteps = AppCfg.Inst.Get(KeysAppCfg.MaxSteps),
+				// 並行上限照鍵值透傳; 引擎側對小於 1 的值按 1 收斂, 配置層不重複夾。
+				MaxToolParallel = AppCfg.Inst.Get(KeysAppCfg.MaxToolParallel),
 				CompactThreshold = AppCfg.Inst.Get(KeysAppCfg.CompactThreshold),
 				PermMode = AppCfg.Inst.Get(KeysAppCfg.PermMode) == "readonly"
 					? EPermMode.ReadOnly : EPermMode.Full,

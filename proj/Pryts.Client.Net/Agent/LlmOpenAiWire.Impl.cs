@@ -20,7 +20,7 @@ internal static partial class LlmOpenAiWire{
 	[Doc("錯誤響應體最長保留的字元數。")]
 	private const i32 MaxErrBodyLen = 2000;
 
-	public static partial str MkReqBody(LlmReq Req, str Model){
+	public static partial str MkReqBody(LlmReq Req, str Model, bool SupportsThinking){
 		var Buffer = new MemoryStream();
 		using(var W = new Utf8JsonWriter(Buffer, new JsonWriterOptions{
 			// 中文原樣寫出: 預設編碼器會轉成 \uXXXX, 合法但難讀、payload 也變大。
@@ -35,10 +35,10 @@ internal static partial class LlmOpenAiWire{
 			W.WriteBoolean("include_usage", true);
 			W.WriteEndObject();
 
-			// 2: 消息歷史。
+			// 2: 消息歷史。思考欄位的回寫與否由模型能力決定(SupportsThinking)。
 			W.WriteStartArray("messages");
 			foreach(var Msg in Req.Msgs){
-				WriteMsg(W, Msg);
+				WriteMsg(W, Msg, SupportsThinking);
 			}
 			W.WriteEndArray();
 
@@ -144,7 +144,7 @@ internal static partial class LlmOpenAiWire{
 		}
 	}
 
-	private static partial void WriteMsg(Utf8JsonWriter W, LlmMsg Msg){
+	private static partial void WriteMsg(Utf8JsonWriter W, LlmMsg Msg, bool SupportsThinking){
 		W.WriteStartObject();
 		switch(Msg.Role){
 			case EMsgRole.System:
@@ -166,7 +166,10 @@ internal static partial class LlmOpenAiWire{
 				W.WriteString("role", RoleAssistant);
 				W.WriteString("content", Msg.Text ?? "");
 				// 只有需要回放思考時才填 Thinking; 正常對話歷史不帶, 免得模型把自己的舊思路當新輸入。
-				if(!str.IsNullOrEmpty(Msg.Thinking)){
+				// *按能力剝離*: `reasoning_content` 是 DeepSeek 一系的私有欄位,
+				// 嚴格的 OpenAI 兼容端會因未知欄位回 400——支援旗標為假時整段剝離,
+				// 歷史裏的思考對話在無關模型上等於普通對話, 不炸請求。
+				if(SupportsThinking && !str.IsNullOrEmpty(Msg.Thinking)){
 					W.WriteString("reasoning_content", Msg.Thinking);
 				}
 				if(Msg.ToolCalls is { Count: > 0 }){

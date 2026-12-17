@@ -1,4 +1,4 @@
-namespace Pryts.Server.Headless;
+namespace Pryts.Headless;
 
 using Pryts.Core.Infra.Json;
 using Pryts.Core.Session;

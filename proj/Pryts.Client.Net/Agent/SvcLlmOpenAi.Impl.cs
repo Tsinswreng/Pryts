@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Pryts.Client.Infra.Cfg;
+using Pryts.Core;
 using Pryts.Core.Llm;
 using Tsinswreng.CsCfg;
 
@@ -59,6 +60,10 @@ public partial class SvcLlmOpenAi{
 					}
 					// 空閒超時同樣表現為 OperationCanceledException, 但外層 CT 沒取消, 故落在這裡。
 					catch(OperationCanceledException Ex){
+						// 逾時留痕: 使用者看到的「卡了一分鐘後報錯」就是它; Info 級(可重試, 非故障)。
+						AppLog.Info(
+							$"LLM stream idle-timeout after {Opt.IdleTimeout}. Model: {Cfg.Model}."
+						);
 						Err = new LlmCallErr(
 							ELlmErrKind.Timeout, true
 							, $"no stream event within {Opt.IdleTimeout}", null, Ex
@@ -67,6 +72,14 @@ public partial class SvcLlmOpenAi{
 					}
 					// 本層已分類過的失敗(HTTP 狀態、內容拒絕、協議、工具聲明)。
 					catch(LlmCallErr Ex){
+						// 協議類失敗 Warn: 供應商改了串流形狀或網關行爲異常, 需要人看;
+						// 其餘(HTTP/內容拒絕)屬正常業務失敗, 走最終一條 Info 即可, 這裡不重複記。
+						if(Ex.Kind is ELlmErrKind.Protocol or ELlmErrKind.Config){
+							AppLog.Warn(
+								$"LLM protocol/config error. Model: {Cfg.Model}. "
+								+ $"Kind: {Ex.Kind}. Reason: {Ex.Message}"
+							);
+						}
 						Err = Ex.ToChunk();
 						break;
 					}
@@ -107,12 +120,23 @@ public partial class SvcLlmOpenAi{
 				ELlmErrKind.Protocol, false, "stream ended without a terminal chunk"
 			).ToChunk();
 
-			// 5: 只有一片都沒吐過才重試; 否則重試會在介面上留下重複的內容。
+			// 5: 重試前的可見性: 「回覆慢了兩拍」多半是這裡退避了幾次,
+			//    不留痕就只剩玄學排查。Warn 一條帶嘗試序號、上限與失敗原因。
 			if(Err.Retryable == true && !Emitted && Attempt < Opt.MaxRetries){
 				Attempt++;
+				AppLog.Warn(
+					$"LLM stream failed (attempt {Attempt}/{Opt.MaxRetries} will follow). "
+					+ $"Model: {Cfg.Model}. Reason: {Err.ErrMsg}"
+				);
 				await DelayBackoff(Attempt, Opt, Ct).ConfigureAwait(false);
 				continue;
 			}
+			// 6: 不再重試的失敗是最後一次——同樣留痕, 但級別取 Info:
+			//    這是「供應商說不」而不是「接入層在掙扎」, 排查時兩類要能分開。
+			AppLog.Info(
+				$"LLM stream ended with error. Model: {Cfg.Model}. "
+				+ $"Retryable: {Err.Retryable}. Reason: {Err.ErrMsg}"
+			);
 			yield return Err;
 			yield break;
 		}
@@ -123,13 +147,39 @@ public partial class SvcLlmOpenAi{
 	}
 
 	private partial LlmOpenAiCfg ResolveCfg(LlmReq Req){
-		// 請求自己指定了模型就用請求的(會話級切換), 否則回配置的預設模型。
-		var Model = str.IsNullOrWhiteSpace(Req.Model) ? Cfg.Get(KeysAppCfg.Model) : Req.Model;
+		// 1: 解析輸入快照: 供應商配置、默認供應商與兼容層的舊全局鍵一次讀齊。
+		var Ctx = ModelCatalog.Load(Cfg);
+		// 2: 模型引用。請求自己指定了就用請求的(會話級切換),
+		//    否則回全局 Model 鍵的預設模型; 兩者皆空時引用爲空, 走兼容層透傳不了,
+		//    後面的配置校驗會把它擋下來。
+		var ModelRef = str.IsNullOrWhiteSpace(Req.Model)
+			? Cfg.Get(KeysAppCfg.Model)
+			: Req.Model;
+
+		// 3: 三級解析: 顯式「供應商/模型id」→跨供應商查找→默認供應商透傳。
+		//    落空(整個應用沒配任何供應商)回 null, 交給舊全局鍵兜底——
+		//    這相容「只有 ApiBaseUrl/ApiKey 沒有 Providers」的最小配置。
+		var Resolved = ModelCatalog.Resolve(Ctx, ModelRef);
+		if(Resolved is not null){
+			return new LlmOpenAiCfg{
+				ApiBaseUrl = Resolved.BaseUrl,
+				ApiKey = Resolved.ApiKey,
+				Model = Resolved.Id,
+				// 思考欄位回寫按條目能力; 透傳合成的條目未聲明時爲 false——
+				// 欠聲明按「不支援」處理(低報的代價不對稱, 見 ModelEntry 的說明)。
+				SupportsThinking = Resolved.Entry.SupportsThinking,
+			};
+		}
+
+		// 4: 兼容兜底: 解析落空時退回舊全局三鍵(單供應商時代的路徑)。
+		//    基地址結尾的斜線去掉, 否則拼出來會是 `//chat/completions`。
 		return new LlmOpenAiCfg{
-			// 基地址結尾的斜線去掉, 否則拼出來會是 `//chat/completions`。
-			ApiBaseUrl = Cfg.Get(KeysAppCfg.ApiBaseUrl).TrimEnd('/'),
-			ApiKey = Cfg.Get(KeysAppCfg.ApiKey),
-			Model = Model,
+			ApiBaseUrl = Ctx.FallbackBaseUrl.TrimEnd('/'),
+			ApiKey = Ctx.FallbackApiKey,
+			Model = ModelRef,
+			// 舊三鍵沒有能力聲明; 模型名命中不了清單, 保守關閉思考回寫,
+			// 避免對嚴格端發送私有欄位。
+			SupportsThinking = false,
 		};
 	}
 
@@ -139,7 +189,7 @@ public partial class SvcLlmOpenAi{
 		,[EnumeratorCancellation] CT Ct
 	){
 		// 1: 組請求體。工具聲明壞掉時會在這裡拋出, 由 Stream 的分類邏輯處理。
-		var Body = LlmOpenAiWire.MkReqBody(Req, Cfg.Model);
+		var Body = LlmOpenAiWire.MkReqBody(Req, Cfg.Model, Cfg.SupportsThinking);
 		using var HttpReq = MkHttpReq(Body, Cfg);
 
 		// 2: 空閒超時用一個與 CT 連動的源: 每次讀取前重設, 任何一次卡住都會取消。

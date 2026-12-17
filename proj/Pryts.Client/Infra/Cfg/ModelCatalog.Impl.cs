@@ -3,8 +3,11 @@ namespace Pryts.Client.Infra.Cfg;
 
 using System.Text.Json;
 using Pryts.Core;
+using Tsinswreng.CsCfg;
+using Tsinswreng.CsCore;
 
 public static partial class ModelCatalog{
+
 	public static partial IList<ModelEntry> Parse(str Json){
 		var R = new List<ModelEntry>();
 		if(str.IsNullOrWhiteSpace(Json)){
@@ -23,6 +26,7 @@ public static partial class ModelCatalog{
 		}
 
 		using(Doc){
+			// 1: 根必須是陣列; 其他形狀一律當「未配置」處理, 不讓應用起不來。
 			var Root = Doc.RootElement;
 			if(Root.ValueKind != JsonValueKind.Array){
 				AppLog.Warn(
@@ -31,23 +35,246 @@ public static partial class ModelCatalog{
 				);
 				return R;
 			}
+			// 2: 逐項解析; 壞項跳過, 好項照收——一個壞條目不該拖垮整份清單。
 			foreach(var Item in Root.EnumerateArray()){
 				if(Item.ValueKind != JsonValueKind.Object){
 					AppLog.Warn($"Model list entry is not a JSON object (got {Item.ValueKind}); skipped.");
 					continue;
 				}
-				var Id = ReadStr(Item, "id") ?? "";
-				if(Id.Length == 0){
-					AppLog.Warn("Model list entry has no `id`; skipped.");
-					continue;
+				var Entry = ReadModelEntry(Item);
+				if(Entry is not null){
+					R.Add(Entry);
 				}
-				R.Add(new ModelEntry{
-					Id = Id,
-					Name = ReadStr(Item, "name") ?? "",
-				});
 			}
 		}
 		return R;
+	}
+
+	public static partial IList<ProviderProfile> ParseProviders(str Json){
+		var R = new List<ProviderProfile>();
+		if(str.IsNullOrWhiteSpace(Json)){
+			return R;
+		}
+
+		JsonDocument Doc;
+		try{
+			Doc = JsonDocument.Parse(Json);
+		} catch(JsonException Ex){
+			AppLog.Warn(
+				$"`{nameof(KeysAppCfg)}.{nameof(KeysAppCfg.Providers)}` is not valid JSON: {Ex.Message}; "
+				+ "falling back to the legacy single-provider keys."
+			);
+			return R;
+		}
+
+		using(Doc){
+			var Root = Doc.RootElement;
+			if(Root.ValueKind != JsonValueKind.Object){
+				AppLog.Warn(
+					$"`{nameof(KeysAppCfg)}.{nameof(KeysAppCfg.Providers)}` must be a JSON object "
+					+ $"(provider name → profile), but got {Root.ValueKind}; falling back to the legacy keys."
+				);
+				return R;
+			}
+			foreach(var Prop in Root.EnumerateObject()){
+				var Profile = ReadProvider(Prop.Name, Prop.Value);
+				if(Profile is not null){
+					R.Add(Profile);
+				}
+			}
+		}
+		return R;
+	}
+
+	public static partial ModelCatalogCtx Load(ICfgReader Cfg){
+		return new ModelCatalogCtx{
+			ProvidersJson = Cfg.Get(KeysAppCfg.Providers),
+			DefaultProvider = Cfg.Get(KeysAppCfg.DefaultProvider),
+			FallbackBaseUrl = Cfg.Get(KeysAppCfg.ApiBaseUrl),
+			FallbackApiKey = Cfg.Get(KeysAppCfg.ApiKey),
+			FallbackModelsJson = Cfg.Get(KeysAppCfg.Models),
+			GlobalContextWindow = Cfg.Get(KeysAppCfg.ContextWindow),
+		};
+	}
+
+	public static partial IList<ModelEntry> Flatten(ModelCatalogCtx Ctx){
+		var R = new List<ModelEntry>();
+		foreach(var P in Effective(Ctx)){
+			R.AddRange(P.Models);
+		}
+		return R;
+	}
+
+	public static partial ResolvedModel? Resolve(ModelCatalogCtx Ctx, str ModelRef){
+		// 0: 空白引用交回調用方(它會先補全局 Model 鍵再來); 這裡只認非空引用。
+		if(str.IsNullOrWhiteSpace(ModelRef)){
+			return null;
+		}
+		var Providers = Effective(Ctx);
+		if(Providers.Count == 0){
+			return null;
+		}
+
+		// 1: 「供應商/模型id」是顯式引用: 查不到就明確失敗, 不猜歸屬。
+		var Slash = ModelRef.IndexOf('/');
+		if(Slash > 0 && Slash < ModelRef.Length - 1){
+			var PName = ModelRef[..Slash];
+			var Id = ModelRef[(Slash + 1)..];
+			var Host = Providers.FirstOrDefault(P => P.Name == PName);
+			if(Host is null){
+				return null;
+			}
+			var Hit = Host.Models.FirstOrDefault(M => M.Id == Id);
+			return Hit is null ? null : MkResolved(Host, Hit, Ctx.GlobalContextWindow);
+		}
+
+		// 2: 純模型 id: 跨供應商收集命中。
+		var Hits = new List<(ProviderProfile P, ModelEntry M)>();
+		foreach(var P in Providers){
+			foreach(var M in P.Models){
+				if(M.Id == ModelRef){
+					Hits.Add((P, M));
+				}
+			}
+		}
+		if(Hits.Count == 1){
+			return MkResolved(Hits[0].P, Hits[0].M, Ctx.GlobalContextWindow);
+		}
+		if(Hits.Count > 1){
+			// 2.1: 多處命中: 默認供應商優先(它得真的含有該模型), 否則第一個命中。
+			var ByDefault = Hits.FirstOrDefault(H => H.P.Name == Ctx.DefaultProvider);
+			var Pick = ByDefault.P is null ? Hits[0] : ByDefault;
+			return MkResolved(Pick.P, Pick.M, Ctx.GlobalContextWindow);
+		}
+
+		// 3: 零命中: 掛在默認供應商名下原樣透傳——兼容「直接填供應商模型名」的舊用法,
+		//    也讓臨時用新模型不需要先改配置。
+		var Fallback = FindHost(Providers, Ctx.DefaultProvider)!;
+		return MkResolved(Fallback, new ModelEntry{
+			Id = ModelRef,
+			Provider = Fallback.Name,
+		}, Ctx.GlobalContextWindow);
+	}
+
+	[Doc("""
+	解析後的供應商清單; Providers 未配置時合成舊式 default 供應商(兼容層)。
+
+	兼容層只在連舊全局基地址都沒有時才落空: 那等於整個應用沒配任何供應商。
+	合成清單的條目 Provider 已回填, 與正式清單同一形狀, 消費端不必區分來源。
+	""")]
+	static IList<ProviderProfile> Effective(ModelCatalogCtx Ctx){
+		var Parsed = ParseProviders(Ctx.ProvidersJson);
+		if(Parsed.Count > 0){
+			return Parsed;
+		}
+		if(str.IsNullOrWhiteSpace(Ctx.FallbackBaseUrl)){
+			return [];
+		}
+		// 合成 default: 舊三鍵拼一個供應商出來, 舊配置零改動照常工作。
+		// *兼容層的思考默認是 true(經 lead 仲裁)*: 舊配置的用戶一直有思考回放
+		// (接入層一直回寫 reasoning_content), 「欠聲明不支援」的新條目原則只約束新供應商新條目,
+		// 不能反過來砍既有功能——兼容層的目的就是零改動照舊工作。
+		// 舊 Models 鍵的條目形狀沒有思考欄位, 這裏統一回填 true; 工具/圖片維持全局默認(真/假)。
+		var Models = Parse(Ctx.FallbackModelsJson);
+		foreach(var M in Models){
+			M.Provider = "default";
+			M.SupportsThinking = true;
+		}
+		return [
+			new ProviderProfile{
+				Name = "default",
+				BaseUrl = Ctx.FallbackBaseUrl,
+				ApiKey = Ctx.FallbackApiKey,
+				DisplayName = "default",
+				Models = Models,
+			},
+		];
+	}
+
+	[Doc("默認供應商: 指名者存在用指名者, 否則清單第一個; 清單空回 null。")]
+	static ProviderProfile? FindHost(IList<ProviderProfile> Providers, str DefaultName){
+		if(!str.IsNullOrWhiteSpace(DefaultName)){
+			var Named = Providers.FirstOrDefault(P => P.Name == DefaultName);
+			if(Named is not null){
+				return Named;
+			}
+		}
+		return Providers.Count > 0 ? Providers[0] : null;
+	}
+
+	[Doc("湊一次解析結果: 窗口走三級回退(條目→供應商→全局鍵), 金鑰允許空(本地網關)。")]
+	static ResolvedModel MkResolved(ProviderProfile Host, ModelEntry Entry, i64 GlobalWindow){
+		var Window = Entry.ContextWindow > 0 ? Entry.ContextWindow
+			: Host.DefaultContextWindow > 0 ? Host.DefaultContextWindow
+			: GlobalWindow;
+		return new ResolvedModel{
+			Id = Entry.Id,
+			Provider = Host.Name,
+			BaseUrl = Host.BaseUrl.TrimEnd('/'),
+			ApiKey = Host.ApiKey,
+			ContextWindow = Window,
+			Entry = Entry,
+		};
+	}
+
+	[Doc("讀一個供應商條目; 名空白或形狀不對回 null(已記警告)。基地址空者跳過——無法服務任何請求。")]
+	static ProviderProfile? ReadProvider(str Name, JsonElement Elem){
+		if(str.IsNullOrWhiteSpace(Name)){
+			AppLog.Warn("Provider entry has an empty name; skipped.");
+			return null;
+		}
+		if(Elem.ValueKind != JsonValueKind.Object){
+			AppLog.Warn($"Provider `{Name}` is not a JSON object (got {Elem.ValueKind}); skipped.");
+			return null;
+		}
+		var BaseUrl = ReadStr(Elem, "baseUrl") ?? "";
+		if(str.IsNullOrWhiteSpace(BaseUrl)){
+			AppLog.Warn($"Provider `{Name}` has no `baseUrl`; skipped. A provider without a base URL cannot serve any request.");
+			return null;
+		}
+		var R = new ProviderProfile{
+			Name = Name,
+			BaseUrl = BaseUrl,
+			ApiKey = ReadStr(Elem, "apiKey") ?? "",
+			DisplayName = ReadStr(Elem, "displayName") ?? "",
+			DefaultContextWindow = ReadI64(Elem, "defaultContextWindow") ?? 0,
+		};
+		// models 可省; 省略或形狀不對當空清單(該供應商只剩透傳語義), 不整個丟棄。
+		if(Elem.TryGetProperty("models", out var ModelsEl) && ModelsEl.ValueKind == JsonValueKind.Array){
+			foreach(var Item in ModelsEl.EnumerateArray()){
+				if(Item.ValueKind != JsonValueKind.Object){
+					AppLog.Warn($"Provider `{Name}` has a model entry that is not an object (got {Item.ValueKind}); skipped.");
+					continue;
+				}
+				var Entry = ReadModelEntry(Item);
+				if(Entry is not null){
+					Entry.Provider = Name;
+					R.Models.Add(Entry);
+				}
+			}
+		} else if(Elem.TryGetProperty("models", out var Wrong) && Wrong.ValueKind != JsonValueKind.Null){
+			AppLog.Warn($"Provider `{Name}` `models` is not a JSON array (got {Wrong.ValueKind}); treated as empty.");
+		}
+		return R;
+	}
+
+	[Doc("讀一個模型條目; 沒有非空 id 回 null(已記警告)。其餘欄位盡量讀, 讀不到走默認。")]
+	static ModelEntry? ReadModelEntry(JsonElement Elem){
+		var Id = ReadStr(Elem, "id") ?? "";
+		if(Id.Length == 0){
+			AppLog.Warn("Model list entry has no `id`; skipped.");
+			return null;
+		}
+		return new ModelEntry{
+			Id = Id,
+			// 鍵名大小寫不敏感: 配置文件常見 `Id`/`Name`, 程式內部用 `id`/`name`;
+			// 大小寫不同就當成沒配置, 使用者只會看到「未配置模型」而查不出原因。
+			Name = ReadStr(Elem, "name") ?? "",
+			ContextWindow = ReadI64(Elem, "contextWindow") ?? 0,
+			SupportsTools = ReadBool(Elem, "supportsTools") ?? true,
+			SupportsImages = ReadBool(Elem, "supportsImages") ?? false,
+			SupportsThinking = ReadBool(Elem, "supportsThinking") ?? false,
+		};
 	}
 
 	[Doc("讀字串成員; 不是物件或型別不符時回 null。")]
@@ -57,16 +284,45 @@ public static partial class ModelCatalog{
 		}
 		// 鍵名大小寫不敏感: 配置文件常見 `Id`/`Name`, 程式內部用 `id`/`name`;
 		// 大小寫不同就當成沒配置, 使用者只會看到「未配置模型」而查不出原因。
-		if(Obj.TryGetProperty(Name, out var El) && El.ValueKind == JsonValueKind.String){
-			return El.GetString();
-		}
 		foreach(var Prop in Obj.EnumerateObject()){
-			if(str.Equals(Prop.Name, Name, StringComparison.OrdinalIgnoreCase)
-				&& Prop.Value.ValueKind == JsonValueKind.String){
-				return Prop.Value.GetString();
+			if(!str.Equals(Prop.Name, Name, StringComparison.OrdinalIgnoreCase)){
+				continue;
 			}
+			return Prop.Value.ValueKind == JsonValueKind.String ? Prop.Value.GetString() : null;
 		}
 		return null;
-		return El.GetString();
+	}
+
+	[Doc("讀整數成員; 缺席或型別不符回 null(呼叫方自行給默認)。")]
+	static i64? ReadI64(JsonElement Obj, str Name){
+		if(Obj.ValueKind != JsonValueKind.Object){
+			return null;
+		}
+		foreach(var Prop in Obj.EnumerateObject()){
+			if(!str.Equals(Prop.Name, Name, StringComparison.OrdinalIgnoreCase)){
+				continue;
+			}
+			return Prop.Value.ValueKind == JsonValueKind.Number && Prop.Value.TryGetInt64(out var V)
+				? V : null;
+		}
+		return null;
+	}
+
+	[Doc("讀布林成員; 缺席或型別不符回 null(呼叫方自行給默認)。")]
+	static bool? ReadBool(JsonElement Obj, str Name){
+		if(Obj.ValueKind != JsonValueKind.Object){
+			return null;
+		}
+		foreach(var Prop in Obj.EnumerateObject()){
+			if(!str.Equals(Prop.Name, Name, StringComparison.OrdinalIgnoreCase)){
+				continue;
+			}
+			return Prop.Value.ValueKind switch{
+				JsonValueKind.True => true,
+				JsonValueKind.False => false,
+				_ => null,
+			};
+		}
+		return null;
 	}
 }
