@@ -26,9 +26,14 @@ public static class DiWindows {
 		//    雙擊啟動（WinExe 沒有終端）則留下 logs/<應用名>.log 事後查。
 		z.AddAppLog(MkrLogger.ConsoleEtFile(App.AppName));
 
-		// 2.5: i18n 來源。排在日誌之後，因為語言包缺失與語言退回都要留痕。
-		//      必須早於 SetupUi，界面首次組裝就會取文案。
-		AppI18n.Setup(new DirLangPackSrc(AppDirBaseDirMgr.Inst), AppCfg.Inst.Get(KeysAppCfg.Lang));
+		// 2.5: i18n 來源——暫不接線（2026-12-17 使用者拍板方案一）。
+		//      現況：界面文案全部經 Todo.I18n 透傳（見 Pryts.Core/Todo.cs，270 處），
+		//      唯一消費 AppI18n.Inst 的 Account 模塊是模板帶來的死代碼（無導航入口），
+		//      故運行時其實不依賴 i18n；而語言包建置管線在乾淨環境下不會生成
+		//      （LangPack.targets 的 MkLangPack 用萬用字元當 Outputs，_gen 為空時目標被跳過），
+		//      兩者相乘＝一道無人需要的檢查攔住 GUI 啟動。
+		//      真採用 i18n 時：先修 LangPack.targets 的自舉問題，再把下面這行解開。
+		//AppI18n.Setup(new DirLangPackSrc(AppDirBaseDirMgr.Inst), AppCfg.Inst.Get(KeysAppCfg.Lang));
 
 		// 3: 本地客戶端的轡裝配（配置門面、模型接入、引擎與工具）。
 		//    必須早於 SetupUi: 視圖解析 Vm 時就會向容器要 IAgentSvc 之類的服務。

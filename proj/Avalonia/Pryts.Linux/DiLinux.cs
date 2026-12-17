@@ -23,9 +23,9 @@ public static class DiLinux {
 		// 2: 日誌出口：主控台。
 		z.AddAppLog(MkrLogger.Console(App.AppName));
 
-		// 2.5: i18n 來源。排在日誌之後，因為語言包缺失與語言退回都要留痕。
-		//      必須早於 SetupUi，界面首次組裝就會取文案。
-		AppI18n.Setup(new DirLangPackSrc(AppDirBaseDirMgr.Inst), AppCfg.Inst.Get(KeysAppCfg.Lang));
+		// 2.5: i18n 來源——暫不接線（2026-12-17 使用者拍板方案一）。
+		//      緣由與接回條件見 DiWindows 同號步驟的說明，兩頭保持一致。
+		//AppI18n.Setup(new DirLangPackSrc(AppDirBaseDirMgr.Inst), AppCfg.Inst.Get(KeysAppCfg.Lang));
 
 		// 3: 共用的 UI 層（內部會先接上共享層的 SetupCore）。
 		z.SetupUi();

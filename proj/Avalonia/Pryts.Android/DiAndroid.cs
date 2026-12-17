@@ -22,12 +22,12 @@ public static class DiAndroid {
 		// 2: 日誌出口：logcat。tag 用全名寫出，避免與 Android 的命名空間混淆。
 		z.AddAppLog(new AndroidLogger(Pryts.Ui.App.AppName));
 
-		// 2.5: i18n 來源。語言包落在外部私有目錄下的 Languages，
-		//      與配置檔同一個根，卸載即清。必須早於 SetupUi。
-		AppI18n.Setup(
-			new DirLangPackSrc(ExternalFilesBaseDirMgr.Inst),
-			AppCfg.Inst.Get(KeysAppCfg.Lang)
-		);
+		// 2.5: i18n 來源——暫不接線（2026-12-17 使用者拍板方案一）。
+		//      緣由與接回條件見 DiWindows 同號步驟的說明，各頭保持一致。
+		//AppI18n.Setup(
+		//	new DirLangPackSrc(ExternalFilesBaseDirMgr.Inst),
+		//	AppCfg.Inst.Get(KeysAppCfg.Lang)
+		//);
 
 		// 3: 共用的 UI 層（內部會先接上共享層的 SetupCore）。
 		Pryts.Ui.DiUi.SetupUi(z);
