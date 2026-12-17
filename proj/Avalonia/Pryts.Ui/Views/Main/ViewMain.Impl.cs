@@ -77,10 +77,12 @@ public partial class ViewMain {
 		Root.RowDefinitions.Add(new RowDefinition(GridLength.Star));
 
 		Root.Children.Clear();
+		// 具名局部變量直接用; _TitleBar 成員在首次 Build 時尚未賦值(舊代碼誤用成員導致啟動即崩)。
 		var TitleBar = MkTitleBar(Vm);
-		Grid.SetRow(_TitleBar, 0);
-		Grid.SetColumnSpan(_TitleBar, 3);
-		Root.Children(_TitleBar, MkSidebar(Vm), _SidebarSplitter, MkMainColumn(Vm));
+		Root.Children(TitleBar, MkSidebar(Vm), _SidebarSplitter, MkMainColumn(Vm));
+		// 標題欄佔第 0 行且橫跨三欄; 其餘三個子項落在第 1 行的三個欄位。
+		Grid.SetRow(TitleBar, 0);
+		Grid.SetColumnSpan(TitleBar, 3);
 		Grid.SetRow(Root.Children[1], 1);
 		Grid.SetRow(Root.Children[2], 1);
 		Grid.SetRow(Root.Children[3], 1);
