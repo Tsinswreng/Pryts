@@ -182,12 +182,16 @@ public partial class TestAgentEngine {
 		var Meta = await Env.Store.Create(new SessMeta { Cwd = Env.Cwd }, CT.None);
 
 		// 1: 各種不是 ULID 的輸入都要被拒，包含路徑穿越。
+		//    拒絕方式是鍵化異常(KeysErr.Agent.EmptySessId__); TypedErr 的 Message 爲空,
+		//    以 ITypedErrView 的 Key 斷言。
 		foreach (var Bad in new[] { "s1", "../" + Meta.Id, Meta.Id + "/../../x", "01ARZ3NDEKTSV4RRFFQ69G5FAU" }) {
 			var Threw = false;
 			try {
 				await Env.Store.Delete(Bad, CT.None);
 			}
-			catch (ArgumentException) {
+			catch (Exception Ex) when (
+				Ex is Tsinswreng.CsErr.ITypedErrView View && View.Key.Contains("EmptySessId")
+			) {
 				Threw = true;
 			}
 			T(Threw, $"應拒絕非 ULID 的 id：'{Bad}'");

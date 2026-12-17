@@ -1,5 +1,5 @@
 using System.IO;
-using Pryts.Server.Headless;
+using Pryts.Headless;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test.Server;

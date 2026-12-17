@@ -3,11 +3,13 @@ namespace Pryts.Windows;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 
 using Microsoft.Extensions.DependencyInjection;
 
 using Pryts.Biz.Agent.Mcp;
 using Pryts.Biz.LocalClient;
+using Pryts.Core;
 using Pryts.Core.Infra;
 using Pryts.Core.Infra.Cfg;
 using Pryts.Core.Infra.Log;
@@ -28,10 +30,15 @@ public static partial class Program{
 
 		Di.SvcProvider = MkServices();
 
-		// step 1.5: 接上 MCP 伺服器。清單為空時是瞬時;
-		//            單個伺服器失敗只警告, 不擋啟動(見 LocalClientBoot 的說明)。
+		// step 1.5: 接上 MCP 伺服器——在後臺接, 不在 STA Main 上同步等。
+		//         為何非同步不可: 清單裡的伺服器要逐個起子進程、走 stdio 握手,
+		//         慢伺服器會把「雙擊圖示到看見視窗」拖長成白屏等待;
+		//         而在 STA 執行緒上同步等異步(GetAwaiter().GetResult)是有死鎖面的寫法,
+		//         一旦 MCP 傳輸層某天漏了 ConfigureAwait 就會挂死在啟動路上。
+		//         視窗出來再接, 使用者看到界面的時間與 MCP 無關;
+		//         工具清單是啟動後「模型第一次要工具」才讀的, 晚幾百毫秒無感知。
 		var McpHost = Di.SvcProvider.GetRequiredService<IMcpHost>();
-		LocalClientBoot.Start(McpHost, default).GetAwaiter().GetResult();
+		var McpBoot = Task.Run(() => LocalClientBoot.Start(McpHost, default));
 
 		// step 1.8: 視窗工廠。Ui 不能 new Window（Android／Browser 沒有這個型別），
 		//           故由桌面入口注入；主視窗要自繪標題欄，所以選 BorderOnly + 延伸到標題列。
@@ -56,11 +63,30 @@ public static partial class Program{
 		lifetime.Start(Args);
 
 		// step 4: 視窗關閉、生命週期結束後收掉 MCP 子進程。
+		//         這裡允許同步等: 視窗已關, STA 上沒有別的續體可能與它互等;
+		//         啟動那一半(McpBoot)若還沒完(使用者秒關視窗)也一併觀察掉,
+		//         免得留下一個未觀察的任務例外。
+		ObserveBoot(McpBoot);
 		LocalClientBoot.Stop(McpHost, default).GetAwaiter().GetResult();
 	}
 
+	private static partial void ObserveBoot(Task Boot){
+		// 聲明見 Program.cs; 這裡只兜「警告路徑自己也拋了」的殘餘,
+		// 不讓它變成未觀察的任務例外。
+		_ = Boot.ContinueWith(
+			T => {
+				if (T.IsFaulted) {
+					AppLog.Error(T.Exception!, "MCP 啟動任務意外失敗。");
+				}
+			}
+			,CancellationToken.None
+			,TaskContinuationOptions.ExecuteSynchronously
+			,TaskScheduler.Default
+		);
+	}
+
 	private static partial IServiceProvider MkServices(){
-				var Svc = new ServiceCollection();
+		var Svc = new ServiceCollection();
 
 		// 本平臺的全部註冊都集中在 DiWindows（依賴注入裝配的約定：一處裝配、入口只呼叫）。
 		Svc.SetupWindows();

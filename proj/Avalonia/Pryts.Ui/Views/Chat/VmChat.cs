@@ -11,23 +11,22 @@ using Tsinswreng.CsCore;
 [Doc("""
 對話區的 ViewModel：消息流、串流、工具卡片、輸入與取消。
 
+*分工（三性-2 拆分後）*：
+事件投影在 `ChatEvProjector`（SessEv → Items/Todos/Trail 的純投影），
+斜線命令執行在 `SlashRunner`（命令 → 會話／配置動作）；
+本類保留編排——發送、取消、串流氣泡管理、會話切換——
+並以 `Projector`／`Slash` 兩個成員把依賴暴露給測試。
+
 *唯一入口不變*：主窗體切換會話時只呼叫 `OpenSession(str)`；本類自己負責取消上一條跟隨、
 清空並重新載入歷史。視圖不碰「哪些事件變成哪種氣泡」的規則。
 
 *歷史從 `IAgentSvc.Follow` 來*: 跟隨一開始會回放既有事件，之後推送本輪實時事件。
-發送時 `IAgentSvc.Prompt` 的事件接收端也會收到同一批已提交事件，故一律用事件 id 去重，
-兩條來源不會讓同一條訊息出現兩次。
+發送時 `IAgentSvc.Prompt` 的事件接收端也會收到同一批已提交事件，故一律用事件 id 去重。
 
-*增量只走接收端*: `OnDelta` 的文字／思考增量接到當前助手氣泡；日誌裡只留最終完整回覆，
-故切換會話重載後看到的是完整訊息，不會是一堆碎片。
-
-*串流不重建控件樹*: 增量只改助手氣泡的 `Text`，控件只在「新增一項」時才建立；
-氣泡本身由 `Items` 的虛擬化清單管理。
-
-*重新生成*: 分叉到最後一條用戶訊息之前，在新會話上重發，日誌不會多一條重複輸入。
-
-*斜線命令*: 輸入以 `/` 開頭時先當命令處理，不送模型、不進日誌；
-認不得的命令回「未知命令」並列出可用命令。命令的結果以系統提示氣泡顯示。
+*服務定位器的取捨（耦-2）*: 依賴經 `TryGetSvc` 直探容器而非全走構造器注入，
+是爲了「單獨預覽視圖／單元測試時容器未建也不崩」。這是文檔化的權衡：
+日後容器生命週期穩定（四個入口層都保證先建容器），應收緊回純構造器注入，
+收緊時刪 `TryGetSvc` 並把依賴聲明改回 `default!` 欄位。
 """)]
 public partial class VmChat : AppVmBase, IMk<VmChat> {
 
@@ -53,11 +52,17 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("會話服務；容器未註冊時為 null，此時發送與跟隨都變成空操作並在狀態列說明。")]
 	public IAgentSvc? Agent { get; set; }
 
-	[Doc("會話存儲；`/clear` 要讀當前會話的工作目錄、`/model` 要更新中繼資料。")]
+	[Doc("會話存儲；斜線命令與重新生成讀中繼資料用。")]
 	public ISessionStore? Store { get; set; }
 
 	[Doc("壓縮器；`/compact` 用它無視閾值立即壓縮。")]
 	public ICompactor? Compactor { get; set; }
+
+	[Doc("事件投影器；持有 Items/Todos/Trail 的投影規則與中間狀態。測試直接餵事件斷言輸出。")]
+	public ChatEvProjector Projector { get; set; } = new();
+
+	[Doc("斜線命令執行器；命令的實際動作在它身上。")]
+	public SlashRunner Slash { get; set; } = new();
 
 	[Doc("""
 	讀取權限模式的可替換入口；null 表示直接讀 `AppCfg`。
@@ -127,7 +132,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 		}
 	}
 
-	[Doc("可選的模型清單；來自 `KeysAppCfg.Models`。")]
+	[Doc("可選的模型清單；來自模型目錄（多供應商攤平）。")]
 	public ObservableCollection<ModelEntry> Models { get; } = [];
 
 	[Doc("當前選中的模型；切換時寫回會話中繼資料。")]
@@ -165,13 +170,9 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 
 	[Doc("最後一條用戶訊息；重新生成與狀態顯示都用它。")]
 	public str LastUserText {
-		get;
-		set {
-			if (SetProperty(ref field, value)) {
-				OnPropertyChanged(nameof(CanRegenerate));
-			}
-		}
-	} = "";
+		get => Projector.LastUserText;
+		set => Projector.LastUserText = value;
+	}
 
 	[Doc("本會話最新的待辦清單；由最後一條 Todo 事件覆蓋。唯讀。")]
 	public ObservableCollection<VmChatTodoItem> Todos { get; } = [];
@@ -210,6 +211,13 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("消息流變動的通知；視圖用它把清單滾到最新一項。")]
 	public Action? ItemsChanged { get; set; }
 
+	[Doc($$"""
+	一條事件被套用後的通知（效-7 接線點）。
+	主窗體（Views.Main 的 VmMain）用它把事件轉發給自己的增量統計器
+	做狀態列的累計；Vm 自己不關心統計，故用回呼而不是直接引用。
+	""")]
+	public Action<Pryts.Core.Session.SessEv>? EvApplied { get; set; }
+
 	[Doc("""
 	重新生成後切到新會話的通知；主窗體可用它同步左側清單的選中項。
 	*為何是回調而不是事件*: 主窗體是視圖層，Vm 不引用它；由視圖自己接線。
@@ -217,34 +225,16 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	public Action<str>? SessionSwitched { get; set; }
 
 	[Doc("當前會話的跟隨取消源；切換會話時取消它，舊的跟隨串流才會結束。")]
-	CancellationTokenSource? _FollowCts;
+	CancellationTokenSource? FollowCts;
 
 	[Doc("當前輪的取消源；`Stop` 同時取消它與向會話服務發 Cancel，兩條路都斷得乾淨。")]
-	CancellationTokenSource? _TurnCts;
+	CancellationTokenSource? TurnCts;
 
 	[Doc("當前輪屬於哪個會話；切換會話後，`Stop` 不該去停別的會話的輪次。")]
-	str _TurnSessId = "";
-
-	[Doc("正在串流的助手氣泡；沒有串流時為 null。")]
-	VmChatAssistantItem? _Streaming;
-
-	[Doc("工具調用 id → 卡片；工具結果靠它找回卡片。")]
-	readonly Dictionary<str, VmChatToolItem> _ToolCards = new();
-
-	[Doc("已套用過的事件 id；跟隨與接收端兩條來源會送同一批事件，靠它去重。")]
-	readonly HashSet<str> _Seen = new();
-
-	[Doc("""
-	已套用事件的 id，按日誌順序。
-	*為何要留順序*: 重新生成需要「最後一條用戶訊息之前」那個事件 id，才能分叉出不含它的新會話。
-	""")]
-	readonly List<str> _AppliedIds = [];
-
-	[Doc("最後一條用戶訊息在 _AppliedIds 中的下標；-1 表示還沒有。")]
-	i32 _LastUserIdx = -1;
+	str TurnSessId = "";
 
 	[Doc("保護消息流與待辦清單的改動；測試裡多條來源就地執行時也要串行化。")]
-	readonly object _UiLock = new();
+	readonly object UiLock = new();
 
 	[Doc("切換到指定會話；由主視圖在選擇會話時呼叫。")]
 	public partial void OpenSession(str SessId);
@@ -295,7 +285,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("編輯重發的異步本體；實現在 .Impl.cs。")]
 	private partial Task<nil> CommitEditAsync(str TurnStartId, str Text, CT Ct);
 
-	[Doc("""
+	[Doc($$"""
 	刪除一整輪; 用該輪 `TurnStart` 的事件 id 定位。
 	#Prm[TurnStartId][該輪的 TurnStart 事件 id。]
 	""")]
@@ -310,32 +300,27 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	[Doc("清空待送圖片。")]
 	public partial void ClearImages();
 
-	[Doc("把一條例外或失敗訊息顯示成錯誤氣泡。")]
+	[Doc("把一條例外或失敗訊息顯示成錯誤氣泡；同時補一條日誌（調-2：事後排查要有痕）。")]
 	public partial void ReportErr(str Message);
 
 	[Doc("把一句系統提示顯示成提示氣泡。")]
 	public partial void AddInfo(str Text);
 
 	[Doc($$"""
-	執行一條已解析的斜線命令。
+	執行一條已解析的斜線命令（派發給 {{nameof(SlashRunner)}}，結果轉成氣泡）。
 	#Prm[{{nameof(Cmd)}}][解析結果；種類不為 None。]
 	""")]
 	public partial Task<nil> RunSlashAsync(SlashCmd Cmd, CT Ct);
 
-	[Doc("`/clear`：開一個同工作目錄、同模型的新會話並切過去。")]
-	public partial Task<nil> RunClearAsync(CT Ct);
-
-	[Doc("`/compact`：立即壓縮；結果以提示氣泡回報。")]
-	public partial Task<nil> RunCompactAsync(CT Ct);
-
-	[Doc("`/model [名稱]`：沒有參數時顯示當前模型，有參數時寫回會話中繼資料。")]
-	public partial Task<nil> RunModelAsync(str Arg, CT Ct);
-
-	[Doc("`/perm [full|readonly]`：沒有參數時顯示當前權限，有參數時寫入配置並保存。")]
-	public partial Task<nil> RunPermAsync(str Arg, CT Ct);
-
 	[Doc("讀取當前的權限模式字串；可被 `ReadPermCfg` 替換。")]
 	public partial str CfgPermRead();
+
+	[Doc($$"""
+	以斜線命令切換權限模式的公開入口（給視圖的選單綁定用；
+	{{nameof(AppVmBase)}} 的 Fire 是 protected，視圖不能直接調）。
+	#Prm[{{nameof(Mode)}}][`full` 或 `readonly`。]
+	""")]
+	public partial void RunPerm(str Mode);
 
 	[Doc("把權限模式寫回配置並保存；失敗只留訊息，不影響其他功能。")]
 	public partial Task<nil> SavePermAsync(CT Ct);
@@ -354,14 +339,14 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 	""")]
 	public partial Task<nil> SendAsync(str? Text, CT Ct);
 
-	[Doc("重新生成：把最後一條用戶文字再送一次。")]
+	[Doc("重新生成：把最後一條用戶文字再送一次（新會話沿用原會話的工作目錄與模型）。")]
 	public partial Task<nil> RegenerateAsync(CT Ct);
 
 	[Doc("跟隨會話事件；由 `OpenSession` 啟動，切換會話時取消。")]
 	public partial Task<nil> FollowAsync(str SessId, CT Ct);
 
 	[Doc($$"""
-	把一條已提交事件套用到消息流；接收端與跟隨兩條來源都會呼叫，靠事件 id 去重。
+	把一條已提交事件套用到消息流（派發給 {{nameof(Projector)}}）。
 	#Prm[{{nameof(Ev)}}][已提交事件。]
 	""")]
 	public partial void ApplyEv(SessEv Ev);
@@ -383,4 +368,7 @@ public partial class VmChat : AppVmBase, IMk<VmChat> {
 
 	[Doc("停止原因的字串轉成人能讀的狀態文字。")]
 	public static partial str StopText(str? StopReason);
+
+	[Doc("從全域容器解析服務；未初始化或未註冊時回 null。取捨見類文檔。")]
+	private static partial T? TryGetSvc<T>() where T : class;
 }

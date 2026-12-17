@@ -101,6 +101,30 @@ public partial class ViewChat : AppViewBase<Vm> {
 	[Doc("工具卡片：名稱、狀態、可折疊的參數與結果。")]
 	public partial Control MkToolCard(VmChatToolItem Item);
 
+	[Doc("工具行左側的狀態色塊；運行／成功／失敗各一色。")]
+	private partial Control MkToolDot(VmChatToolItem Item);
+
+	[Doc("工具名；置左、過長省略。")]
+	private partial Control MkToolName(VmChatToolItem Item);
+
+	[Doc("工具狀態文字；色隨狀態。")]
+	private partial Control MkToolState(VmChatToolItem Item);
+
+	[Doc("工具耗時文字；有結果才顯示。")]
+	private partial Control MkToolElapsed(VmChatToolItem Item);
+
+	[Doc("""
+	右側的折疊指示箭頭。純指示器：點擊區是整行（dsh DisclosureRow 的
+	expandOnRowClick 模式），箭頭只標示展開方向；運行中尚無結果可看時隱藏。
+	""")]
+	private partial Control MkToolChevron(VmChatToolItem Item);
+
+	[Doc("展開體裡的參數區塊；等寬字、超高由內層 ScrollViewer 滾動。")]
+	private partial Control MkToolArgsBox(VmChatToolItem Item);
+
+	[Doc("展開體裡的結果區塊；標題隨成敗，正文可選取複製。")]
+	private partial Control MkToolResultBox(VmChatToolItem Item);
+
 	[Doc("錯誤氣泡。")]
 	public partial Control MkErrBox(VmChatErrItem Item);
 

@@ -39,12 +39,11 @@ public static partial class AppTheme {
 	[Doc("主要文字色。")]
 	public static readonly IBrush TextPrimary = new SolidColorBrush(Color.Parse("#E6E9ED"));
 
-	[Doc("次要文字色（說明、狀態列）。")]
+	[Doc("次要文字色（說明、狀態列）；同時是未選中頁籤與底部「更多」的文字色。")]
+	public static readonly IBrush TextSecondary = new SolidColorBrush(Color.Parse("#C3CBD6"));
+
 	[Doc("關閉鈕 hover 的底色；白字壓上去要看得清。")]
 	public static readonly IBrush DangerBg = new SolidColorBrush(Color.Parse("#8B1E1E"));
-
-	[Doc("次要文字：未選中頁籤、底部「更多」等；要比 TextMuted 亮, 不能與背景糊在一起。")]
-	public static readonly IBrush TextSecondary = new SolidColorBrush(Color.Parse("#C3CBD6"));
 
 	public static readonly IBrush TextMuted = new SolidColorBrush(Color.Parse("#98A2B3"));
 
@@ -195,9 +194,6 @@ public static partial class AppTheme {
 
 	[Doc("頂欄模型下拉的最小寬度；要放得下完整模型名。")]
 	public const f64 ModelComboMinWidth = 260;
-
-	[Doc("模型上下文窗口的估算值；狀態列的上下文佔用百分比用它作分母。")]
-	public const i64 ContextWindowTokens = 200_000;
 
 	[Doc("狀態列與工具列的統一向內距。")]
 	public static readonly Thickness BarPadding = new(16, 0);

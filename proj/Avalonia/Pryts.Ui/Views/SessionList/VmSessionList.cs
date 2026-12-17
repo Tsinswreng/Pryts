@@ -197,6 +197,22 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 
 	[Doc("歸檔；本地隱藏，不刪除會話。")]
 	public partial void Archive(SessMeta Meta);
+
+	[Doc($$"""
+	複製會話 id 到剪貼簿（範-11：異步工作由 Vm 的 Fire 啟動，View 只調同步入口）。
+	狀態列回報結果；剪貼簿由視圖層注入的可替換委託取得（測試不碰系統剪貼簿）。
+	#Prm[{{nameof(Meta)}}][要複製 id 的會話。]
+	""")]
+	public partial void CopyId(SessMeta Meta);
+
+	[Doc("剪貼簿文字寫入的可替換入口；null 時視為「剪貼簿不可用」。由視圖接線。")]
+	public Func<str, Task>? ClipboardSetText {
+		get;
+		set;
+	}
+
+	[Doc("CopyId 的異步本體。")]
+	private partial Task<nil> CopyIdAsync(SessMeta Meta, CT Ct);
 }
 
 [Doc("會話排序方式。")]

@@ -406,6 +406,14 @@ public partial class VmChatToolItem : VmChatItem {
 
 	[Doc("切換結果區塊的展開狀態。")]
 	public partial void ToggleResult();
+
+	[Doc($$"""
+	整行折疊開關：把卡與結果一起切換。
+	*為何收斂成這一個入口*: 標頭整行是點擊區（照 dsh 的 DisclosureRow），
+	視圖只呼叫它，不再各自改 CardExpanded／ResultExpanded 兩個屬性——
+	兩處分開寫運氣差時會出現「卡開着、結果收着」的中間態。
+	""")]
+	public partial void ToggleCard();
 }
 
 [Doc("錯誤氣泡。")]

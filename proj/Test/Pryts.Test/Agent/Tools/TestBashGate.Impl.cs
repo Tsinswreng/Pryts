@@ -11,6 +11,7 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Bash_Gate_AllowsReadOnly), Bash_Gate_AllowsReadOnly!);
 		this.AddTestCase(nameof(Bash_Gate_AllowDangerous_Bypasses), Bash_Gate_AllowDangerous_Bypasses!);
 		this.AddTestCase(nameof(Bash_Gate_CustomRules), Bash_Gate_CustomRules!);
+		this.AddTestCase(nameof(Bash_Gate_CustomRules_StillAppliesBuiltins), Bash_Gate_CustomRules_StillAppliesBuiltins!);
 		this.AddTestCase(nameof(Bash_Gate_TagAndBranchCreation), Bash_Gate_TagAndBranchCreation!);
 	}
 
@@ -102,6 +103,49 @@ public partial class TestTools {
 			);
 			T(!Allowed.IsError || Allowed.Content.Contains("exit code"), "自訂規則不該誤攔其他命令");
 			T(!Allowed.Content.Contains("Command blocked"), "其他命令不該被閘門擋");
+		} finally {
+			Jobs.Dispose();
+		}
+		return NIL;
+	}
+
+	// 功-5: 配置了自訂規則後, 內建攔截(詞法的 git 寫入與預設正則)仍要生效——疊加而非替換。
+	public partial async Task<nil> Bash_Gate_CustomRules_StillAppliesBuiltins(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Cfg = new FakeAgentCfgSrc();
+		// 自訂規則只寫一條 `^forbidden$`; 內建的 git 詞法攔截與 shutdown 正則都不在這份清單裏。
+		Cfg.Cur.CmdGateRulesJson = """[{"pattern":"^forbidden$","note":"自訂規則","level":"block"}]""";
+		var Jobs = new SvcJobs();
+		try {
+			// 1: 內建詞法攔截(詞法 git 寫入)在配置了自訂規則後仍生效。
+			var GitBlocked = await ToolTestKit.Run(
+				new BashTool(Jobs) { Cfg = Cfg }
+				,ToolTestKit.J(("command", "git commit -m x"))
+				,Tmp.Path
+			);
+			T(GitBlocked.IsError, "配置自訂規則後, git 寫入仍應被內建攔截");
+			T(
+				GitBlocked.Content.Contains("command gate", StringComparison.OrdinalIgnoreCase)
+				,"內建攔截的拒絕訊息應帶 command gate"
+			);
+
+			// 2: 內建預設正則(shutdown)同樣疊加生效。
+			var ShutdownBlocked = await ToolTestKit.Run(
+				new BashTool(Jobs) { Cfg = Cfg }
+				,ToolTestKit.J(("command", "shutdown /s"))
+				,Tmp.Path
+			);
+			T(ShutdownBlocked.IsError, "配置自訂規則後, shutdown 仍應被內建正則攔截");
+
+			// 3: 自訂規則本身也生效(對照組, 證明配置確實被讀到了)。
+			var CustomBlocked = await ToolTestKit.Run(
+				new BashTool(Jobs) { Cfg = Cfg }
+				,ToolTestKit.J(("command", "forbidden"))
+				,Tmp.Path
+			);
+			T(CustomBlocked.IsError, "自訂規則自身也應生效");
+			T(CustomBlocked.Content.Contains("自訂規則"), $"應帶自訂原因，實際：{CustomBlocked.Content}");
 		} finally {
 			Jobs.Dispose();
 		}

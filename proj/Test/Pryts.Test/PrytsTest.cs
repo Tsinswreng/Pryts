@@ -64,10 +64,25 @@ public class PrytsTester : Tester{
 		// 模型清單的解析(容錯為主)。
 		this.AddTester<TestModelsCfg>();
 		this.AddTester<TestHeadless>();
+		// Headless Runner 三入口(run/list/delete)的端到端用例：真存儲＋假引擎，
+		// 覆蓋退出碼語義與等標題把手。
+		this.AddTester<TestHeadlessRunner>();
 		// 循環與會話引擎的用例；每個用例自建臨時目錄與假模型，不共用狀態。
 		this.AddTester<TestAgentEngine>();
+		// 串流可重試失敗的整步重試與配置查詢(上限/並行數)。
+		this.AddTester<TestEngineRetry>();
+		// 事件廣播收斂的端到端用例：工具經門面寫事件，Follow 訂閱端輪內即收到。
+		this.AddTester<TestEvBroadcast>();
+		// 標題生成的首輪/二輪/空標題/模型報錯/會話級模型。
+		this.AddTester<TestTitleGen>();
+		// 排隊訊息：本步工具後插入與整輪結束後插入兩種時機。
+		this.AddTester<TestMsgQueue>();
+		// 多供應商配置：供應商鍵解析、三級引用回退、兼容層護欄。
+		this.AddTester<TestModelProviders>();
 		// 會話改寫(截斷/刪輪)的存儲層與引擎層用例。
 		this.AddTester<TestRewind>();
+		// 存儲分鎖/批量追加/殘行改寫/重複建會話的並行與邊界用例。
+		this.AddTester<TestSessionStoreParallel>();
 		// ACP 協議端：編解碼、行讀取、事件投影與整條連線的端到端用例。
 		this.AddTester<TestAcpCodec>();
 		this.AddTester<TestAcpLineReader>();
@@ -77,5 +92,7 @@ public class PrytsTester : Tester{
 		this.AddTester<TestAcpStopReason>();
 		this.AddTester<TestAcpPromptContent>();
 		this.AddTester<TestAcpServer>();
+		// 對話事件投影器：去重、滾動窗口、最後用戶訊息定位(供重生成分叉)。
+		this.AddTester<TestChatEvProjector>();
 	}
 }

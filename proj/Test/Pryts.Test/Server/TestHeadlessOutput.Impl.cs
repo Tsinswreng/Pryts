@@ -3,7 +3,7 @@ using Pryts.Core.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Session;
 using Pryts.Core.Tools;
-using Pryts.Server.Headless;
+using Pryts.Headless;
 using Tsinswreng.CsTreeTest;
 
 namespace Pryts.Test.Server;

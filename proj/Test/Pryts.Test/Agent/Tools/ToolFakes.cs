@@ -133,6 +133,20 @@ public sealed class FakeAgentSvc : IAgentSvc {
 		}, Ct);
 	}
 
+	public Task<SessMeta> CreateSessV2(SessMeta Seed, CT Ct) {
+		// 種子版直通存儲: SubagentTool 走引擎入口建子會話（審查工-6）, 樁要跟著提供。
+		return Store.Create(Seed, Ct);
+	}
+
+	public bool IsTurnRunning(str SessId) {
+		// 顯式登記表: 用例要模擬「在跑的輪」時把會話 id 放進來
+		//（審查效-5 後 running 以記憶體登記爲準, 不再從日誌反推）。
+		return RunningSessions.Contains(SessId);
+	}
+
+	[Doc("被登記爲「有一輪在跑」的會話 id 集合。")]
+	public HashSet<str> RunningSessions {get;} = new(StringComparer.Ordinal);
+
 	public async Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct) {
 		Prompts.Add(Req);
 		if (ThrowOnPrompt) {

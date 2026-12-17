@@ -194,8 +194,12 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("確定配額：寫回 `SubagentMaxPerSess` 並保存。")]
 	public partial void ConfirmQuota();
 
-	[Doc("當前頁籤：對話或軌跡。")]
-	public str ActiveTab {
+	[Doc($$"""
+	當前頁籤。
+	*顯示與邏輯分離（範-4）*: 邏輯判斷用 {{nameof(ETab)}} 枚舉，
+	顯示文本由 {{nameof(TabText)}} 翻譯；不再拿中文文案當比較值。
+	""")]
+	public ETab ActiveTab {
 		get;
 		set {
 			if (SetProperty(ref field, value)) {
@@ -203,7 +207,16 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 				OnPropertyChanged(nameof(IsTrailTab));
 			}
 		}
-	} = "對話";
+	} = ETab.Chat;
+
+	[Doc("頁籤的顯示文本；枚舉 → 本地化文案的唯一出處。")]
+	public str TabText(ETab Tab) {
+		return Tab switch {
+			ETab.Chat => Todo.I18n("對話"),
+			ETab.Trail => Todo.I18n("軌跡"),
+			_ => "",
+		};
+	}
 
 	[Doc("是否顯示對話頁。")]
 	public partial bool IsChatTab { get; }
@@ -212,7 +225,7 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	public partial bool IsTrailTab { get; }
 
 	[Doc("切換頁籤。")]
-	public partial void SelectTab(str Name);
+	public partial void SelectTab(ETab Tab);
 
 	[Doc("狀態列文字。")]
 	public str StatusText {
@@ -233,10 +246,10 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	public Action<str>? SessionActivated {get;set;}
 
 	[Doc("等待清單重讀後要選中的會話 id；沒有時為空串。")]
-	str _PendingSelectId = "";
+	str PendingSelectId = "";
 
 	[Doc("刪除當前會話後，清單重讀完是否要通知對話區切到下一個。")]
-	bool _ActivateAfterDelete;
+	bool ActivateAfterDelete;
 
 	[Doc("重新載入會話清單（供按鈕事件調用的同步入口）。")]
 	public partial void Reload();
@@ -295,12 +308,53 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("清單重讀後，若有等待中的會話 id 就選中它；回傳是否套用了。")]
 	private partial bool TryApplyPendingSelection();
 
-	[Doc("重新計算狀態列與配額；同時間只跑一份。")]
-	private partial Task<nil> RefreshStatsAsync(CT Ct);
+	[Doc($$"""
+	把一條已提交事件餵給狀態列的增量累加器（效-7）。
+	由 ViewMain 在對話區事件到達時轉發；累加後只刷新顯示文字，不再讀日誌。
+	#Prm[{{nameof(Ev)}}][對話區剛套用的會話事件。]
+	""")]
+	public partial void FeedStat(Pryts.Core.Session.SessEv Ev);
+
+	[Doc("把狀態列累加器歸零（切換會話時用）。")]
+	public partial void ResetStats();
 
 	[Doc("把 token 數格式化成 K／M／B。")]
 	private static partial str FmtTokens(i64 N);
 
-	[Doc("錯誤出口：寫進狀態列，不讓例外逃出 UI 回調。")]
+	[Doc("錯誤出口：寫進狀態列與日誌（調-2），不讓例外逃出 UI 回調。")]
 	protected override partial void HandleErr(Exception Ex);
+
+	[Doc($$"""
+	狀態列統計的增量累加器（效-7）。
+	*爲何不放局部變量*: 舊做法每 5 秒全量重讀並反序列化整份日誌；
+	改累加後事件到達時順手記數，定時器只刷顯示，長會話不再付全量 IO。
+	""")]
+	i64 StatTurns;
+	[Doc("步數（AssistantMsg 條數）累加器。")]
+	i64 StatSteps;
+	[Doc("輸入 token 累加器。")]
+	i64 StatInTokens;
+	[Doc("輸出 token 累加器。")]
+	i64 StatOutTokens;
+	[Doc("快取命中 token 累加器。")]
+	i64 StatCacheTokens;
+	[Doc("最近一次請求的輸入 token（上下文佔用的分子）。")]
+	i64 StatLastIn;
+	[Doc("會話第一個事件的時刻（速度的分母起點）。")]
+	i64 StatFirstTs;
+	[Doc("會話最後一個事件的時刻。")]
+	i64 StatLastTs;
+	[Doc("累加器是否已被本會話用過；換會話時歸零的標記。")]
+	bool StatStarted;
+}
+
+[Doc("""
+主區頁籤的種類。顯示文本與邏輯值分離：比較用枚舉，文案由 `VmMain.TabText` 翻譯，
+i18n 遷移改文案時不會把頁籤判斷改壞。
+""")]
+public enum ETab {
+	[Doc("對話頁：消息流與輸入區。")]
+	Chat,
+	[Doc("軌跡頁：事件級的運行軌跡。")]
+	Trail,
 }

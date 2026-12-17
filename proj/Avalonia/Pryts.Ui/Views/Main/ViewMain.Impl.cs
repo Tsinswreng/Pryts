@@ -20,13 +20,13 @@ using Tsinswreng.Avln.Grid;
 // 實現文件：只放 ViewMain 的函數實現，聲明見 ViewMain.cs。
 public partial class ViewMain {
 	[Doc("側邊欄是否收合；實例欄位讓同一視圖重畫時保持狀態。")]
-	bool _SidebarCollapsed;
+	bool SidebarCollapsed;
 
 	[Doc("側邊欄上次的寬度；折疊再展開時還原。")]
-	f64 _SidebarWidth = AppTheme.SidebarWidthPx;
+	f64 SidebarWidth = AppTheme.SidebarWidthPx;
 
 	[Doc("全域快捷鍵是否已掛上；避免 Build 重入時重複註冊。")]
-	bool _ShortcutsWired;
+	bool ShortcutsWired;
 
 	public partial ViewMain() {
 		// Vm 由業務層的 Di 門面解析；容器尚未建立或未註冊時退回 Mk()。
@@ -43,16 +43,20 @@ public partial class ViewMain {
 
 	protected override partial obj Build(VmMain Vm) {
 		Vm.SessionsChanged = SyncSessions;
-		Vm.SessionActivated = SessId => _ViewChat?.Vm.OpenSession(SessId);
+		// 效-7：切會話時統計歸零並立即刷一次（累加器屬於單一會話，殘留會算錯）。
+		Vm.SessionActivated = SessId => {
+			Vm.ResetStats();
+			_ViewChat?.Vm.OpenSession(SessId);
+			Vm.RefreshStats();
+		};
 		AppTheme.EnsureApplied();
-
 		Root.Background = AppTheme.WindowBg;
 		Root.ColumnDefinitions.Clear();
-		_SidebarCol = new ColumnDefinition(new GridLength(_SidebarCollapsed ? 0 : _SidebarWidth));
-		_SidebarCol.MinWidth = _SidebarCollapsed ? 0 : AppTheme.SidebarMinWidth;
-		_SidebarCol.MaxWidth = _SidebarCollapsed ? 0 : AppTheme.SidebarMaxWidth;
+		_SidebarCol = new ColumnDefinition(new GridLength(SidebarCollapsed ? 0 : SidebarWidth));
+		_SidebarCol.MinWidth = SidebarCollapsed ? 0 : AppTheme.SidebarMinWidth;
+		_SidebarCol.MaxWidth = SidebarCollapsed ? 0 : AppTheme.SidebarMaxWidth;
 		_SplitterCol = new ColumnDefinition(new GridLength(
-			_SidebarCollapsed ? 0 : AppTheme.SidebarSplitterWidth
+			SidebarCollapsed ? 0 : AppTheme.SidebarSplitterWidth
 		));
 		Root.ColumnDefinitions.Add(_SidebarCol);
 		Root.ColumnDefinitions.Add(_SplitterCol);
@@ -65,7 +69,7 @@ public partial class ViewMain {
 			Width = AppTheme.SidebarSplitterWidth,
 			HorizontalAlignment = HAlign.Stretch,
 			VerticalAlignment = VAlign.Stretch,
-			IsVisible = !_SidebarCollapsed,
+			IsVisible = !SidebarCollapsed,
 		};
 		// 兩列: 自繪標題欄、內容。標題欄橫跨三欄, 內容才分側欄／分割條／主區。
 		Root.RowDefinitions.Clear();
@@ -74,12 +78,9 @@ public partial class ViewMain {
 
 		Root.Children.Clear();
 		var TitleBar = MkTitleBar(Vm);
-		Grid.SetRow(TitleBar, 0);
-		Grid.SetColumnSpan(TitleBar, 3);
-		Root.Children.Add(TitleBar);
-		Root.Children.Add(MkSidebar(Vm));
-		Root.Children.Add(_SidebarSplitter);
-		Root.Children.Add(MkMainColumn(Vm));
+		Grid.SetRow(_TitleBar, 0);
+		Grid.SetColumnSpan(_TitleBar, 3);
+		Root.Children(_TitleBar, MkSidebar(Vm), _SidebarSplitter, MkMainColumn(Vm));
 		Grid.SetRow(Root.Children[1], 1);
 		Grid.SetRow(Root.Children[2], 1);
 		Grid.SetRow(Root.Children[3], 1);
@@ -90,8 +91,8 @@ public partial class ViewMain {
 	}
 
 	protected override partial void OnAfterInitialized() {
-		if (!_ShortcutsWired) {
-			_ShortcutsWired = true;
+		if (!ShortcutsWired) {
+			ShortcutsWired = true;
 			if (TopLevel.GetTopLevel(this) is { } Top) {
 				Top.KeyDown += OnGlobalKeyDown;
 			} else {
@@ -103,12 +104,12 @@ public partial class ViewMain {
 		Vm.RefreshStats();
 
 		// 對話區新增事件時不會回呼主窗體；用低頻輪詢讓狀態列跟上。
-		_StatsTimer = new DispatcherTimer(
+		StatsTimer = new DispatcherTimer(
 			TimeSpan.FromSeconds(5)
 			,DispatcherPriority.Background
 			,(_, _) => Vm.RefreshStats()
 		);
-		_StatsTimer.Start();
+		StatsTimer.Start();
 	}
 
 	public partial Control MkTopBar(VmMain Vm) {
@@ -151,10 +152,10 @@ public partial class ViewMain {
 			Background = AppTheme.InputBg,
 			Foreground = AppTheme.TextPrimary,
 		};
-		_CmbModel = CmbModel;
-		CmbModel.ItemsSource(Vm, x => x.Models);
-		CmbModel.SelectedItem(Vm, x => x.SelectedModelEntry, BindingMode.TwoWay);
-		CmbModel.ItemTemplate(new FuncDataTemplate<ModelEntry>((Entry, _) => {
+		_CmbModel = _CmbModel;
+		_CmbModel.ItemsSource(Vm, x => x.Models);
+		_CmbModel.SelectedItem(Vm, x => x.SelectedModelEntry, BindingMode.TwoWay);
+		_CmbModel.ItemTemplate(new FuncDataTemplate<ModelEntry>((Entry, _) => {
 			if (Entry is null) {
 				return null;
 			}
@@ -165,9 +166,7 @@ public partial class ViewMain {
 				VerticalAlignment = VAlign.Center,
 			};
 		}));
-		Left.Children.Add(BtnNew);
-		Left.Children.Add(ModelLabel);
-		Left.Children.Add(CmbModel);
+		Left.Children(BtnNew, ModelLabel, _CmbModel);
 
 		// 2: 右側：權限切換、設定。兩顆按鈕相鄰，中間不留空隙。
 		var Right = new StackPanel {
@@ -182,7 +181,7 @@ public partial class ViewMain {
 				B.Height = AppTheme.BarHeight;
 				B.MinHeight = AppTheme.BarHeight;
 			});
-		BtnPerm.Content(Vm, x => x.PermText);
+		_BtnPerm.Content(Vm, x => x.PermText);
 		var BtnSettings = new Button()
 			.With(B => {
 				_BtnSettings = B;
@@ -192,13 +191,11 @@ public partial class ViewMain {
 				B.MinHeight = AppTheme.BarHeight;
 			})
 			.Content(Todo.I18n("設定"));
-		Right.Children.Add(BtnPerm);
-		Right.Children.Add(BtnSettings);
+		Right.Children(_BtnPerm, _BtnSettings);
 
 		Grid.SetColumn(Left, 0);
 		Grid.SetColumn(Right, 2);
-		Bar.Children.Add(Left);
-		Bar.Children.Add(Right);
+		Bar.Children(Left, Right);
 		return Bar;
 	}
 
@@ -226,6 +223,8 @@ public partial class ViewMain {
 
 		// 對話區（重新生成／fork）切到新會話時，同步左側清單的選中項。
 		_ViewChat.Vm.SessionSwitched = Vm.OnSessionSwitched;
+		// 效-7 接線：對話區每套用一條事件，轉發給主窗 Vm 的增量統計器。
+		_ViewChat.Vm.EvApplied = Ev => Vm.FeedStat(Ev);
 
 		Grid.SetColumn(_ViewSessions, 0);
 		var ChatHost = new Border {
@@ -234,8 +233,7 @@ public partial class ViewMain {
 			Child = _ViewChat,
 		};
 		Grid.SetColumn(ChatHost, 1);
-		Content.Children.Add(_ViewSessions);
-		Content.Children.Add(ChatHost);
+		Content.Children(_ViewSessions, ChatHost);
 		return Content;
 	}
 
@@ -277,9 +275,7 @@ public partial class ViewMain {
 		Grid.SetColumn(Status, 0);
 		Grid.SetColumn(Divider, 1);
 		Grid.SetColumn(Perm, 2);
-		Bar.Children.Add(Status);
-		Bar.Children.Add(Divider);
-		Bar.Children.Add(Perm);
+		Bar.Children(Status, Divider, Perm);
 		return Bar;
 	}
 
@@ -331,7 +327,7 @@ public partial class ViewMain {
 
 public partial class ViewMain {
 	[Doc("狀態列的低頻刷新計時器。")]
-	DispatcherTimer? _StatsTimer;
+	DispatcherTimer? StatsTimer;
 
 
 	public partial Control MkSidebar(VmMain Vm) {
@@ -387,8 +383,7 @@ public partial class ViewMain {
 			Btn.OnClick(_ => Act());
 			return Btn;
 		}
-		MoreMenu.Children.Add(NavRow("⚙", Todo.I18n("設定"), OpenSettings));
-		MoreMenu.Children.Add(NavRow("ⓘ", Todo.I18n("關於"), () => Vm.StatusText = Todo.I18n("Pryts · 本地 AI 轡")));
+		MoreMenu.Children(NavRow("⚙", Todo.I18n("設定"), OpenSettings), NavRow("ⓘ", Todo.I18n("關於"), () => Vm.StatusText = Todo.I18n("Pryts · 本地 AI 轡")));
 		MoreMenu.IsVisible(Vm, x => x.IsMoreOpen);
 
 		var MoreLabel = new TextBlock {
@@ -413,15 +408,12 @@ public partial class ViewMain {
 			VerticalAlignment = VAlign.Bottom,
 			Background = AppTheme.SidebarBg,
 		};
-		MoreArea.Children.Add(MoreMenu);
-		MoreArea.Children.Add(MoreBtn);
+		MoreArea.Children(MoreMenu, MoreBtn);
 
 		Grid.SetRow(BtnNew, 0);
 		Grid.SetRow(_ViewSessions, 1);
 		Grid.SetRow(MoreArea, 2);
-		Side.Children.Add(BtnNew);
-		Side.Children.Add(_ViewSessions);
-		Side.Children.Add(MoreArea);
+		Side.Children(BtnNew, _ViewSessions, MoreArea);
 		return Side;
 	}
 
@@ -472,17 +464,17 @@ public partial class ViewMain {
 
 	private partial void SetSidebarCollapsed(bool Collapsed) {
 		if (Collapsed && _SidebarCol is not null && _SidebarCol.Width.Value > 0) {
-			_SidebarWidth = Math.Clamp(
+			SidebarWidth = Math.Clamp(
 				_SidebarCol.Width.Value
 				,AppTheme.SidebarMinWidth
 				,AppTheme.SidebarMaxWidth
 			);
 		}
-		_SidebarCollapsed = Collapsed;
+		SidebarCollapsed = Collapsed;
 		if (_SidebarCol is not null) {
 			_SidebarCol.MinWidth = Collapsed ? 0 : AppTheme.SidebarMinWidth;
 			_SidebarCol.MaxWidth = Collapsed ? 0 : AppTheme.SidebarMaxWidth;
-			_SidebarCol.Width = new GridLength(Collapsed ? 0 : _SidebarWidth);
+			_SidebarCol.Width = new GridLength(Collapsed ? 0 : SidebarWidth);
 		}
 		if (_SplitterCol is not null) {
 			_SplitterCol.Width = new GridLength(
@@ -510,8 +502,7 @@ public partial class ViewMain {
 		HeaderGrid.RowDefinitions = new RowDefinitions("30,38");
 		Grid.SetRow(Header, 0);
 		Grid.SetRow(Tabs, 1);
-		HeaderGrid.Children.Add(Header);
-		HeaderGrid.Children.Add(Tabs);
+		HeaderGrid.Children(Header, Tabs);
 		var HeaderShell = new Border {
 			MinHeight = AppTheme.HeaderMinHeight,
 			Padding = AppTheme.HeaderPadding,
@@ -522,7 +513,7 @@ public partial class ViewMain {
 		};
 
 		var Body = new Grid();
-		Body.Children.Add(_ViewChat);
+		Body.Children(_ViewChat);
 		// 軌跡頁: 左邊列出本會話的事件行, 右邊看選中項的詳情。
 		// 資料直接取對話區已投影好的 Items, 不另外再讀一次日誌。
 		var TrailGrid = new Grid();
@@ -564,9 +555,7 @@ public partial class ViewMain {
 			Grid.SetColumn(Time, 0);
 			Grid.SetColumn(Kind, 1);
 			Grid.SetColumn(Snippet, 2);
-			Row.Children.Add(Time);
-			Row.Children.Add(Kind);
-			Row.Children.Add(Snippet);
+			Row.Children(Time, Kind, Snippet);
 			return new Border { Padding = new Thickness(8, 4), Child = Row };
 		}));
 		var Detail = new SelectableTextBlock {
@@ -582,19 +571,16 @@ public partial class ViewMain {
 
 		Grid.SetColumn(TrailList, 0);
 		Grid.SetColumn(Detail, 1);
-		TrailGrid.Children.Add(TrailList);
-		TrailGrid.Children.Add(Detail);
+		TrailGrid.Children(TrailList, Detail);
 		TrailGrid.IsVisible(Vm, x => x.IsTrailTab);
-		Body.Children.Add(TrailGrid);
+		Body.Children(TrailGrid);
 		_ViewChat.IsVisible(Vm, x => x.IsChatTab);
 
 		var Status = MkBottomStatus(Vm);
 		Grid.SetRow(HeaderShell, 0);
 		Grid.SetRow(Body, 1);
 		Grid.SetRow(Status, 2);
-		Main.Children.Add(HeaderShell);
-		Main.Children.Add(Body);
-		Main.Children.Add(Status);
+		Main.Children(HeaderShell, Body, Status);
 		return Main;
 	}
 
@@ -623,7 +609,7 @@ public partial class ViewMain {
 			CornerRadius = new CornerRadius(0),
 			Padding = AppTheme.ExpandButtonPadding,
 			VerticalAlignment = VAlign.Center,
-			IsVisible = _SidebarCollapsed,
+			IsVisible = SidebarCollapsed,
 		};
 		_BtnExpandSidebar.OnClick(_ => SetSidebarCollapsed(false));
 		ToolTip.SetTip(_BtnExpandSidebar, Todo.I18n("展開側欄"));
@@ -634,8 +620,7 @@ public partial class ViewMain {
 			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
 		Title.Text(Vm, x => x.TitleText);
-		Left.Children.Add(_BtnExpandSidebar);
-		Left.Children.Add(Title);
+		Left.Children(_BtnExpandSidebar, Title);
 
 		var Caps = new StackPanel {
 			Orientation = Orientation.Horizontal,
@@ -681,9 +666,7 @@ public partial class ViewMain {
 		};
 		QuotaCap.OnClick(_ => OpenQuotaDialog());
 		ToolTip.SetTip(QuotaCap, Todo.I18n("子智能體配額"));
-		Caps.Children.Add(MkCap(Perm));
-		Caps.Children.Add(JobCap);
-		Caps.Children.Add(QuotaCap);
+		Caps.Children(MkCap(Perm), JobCap, QuotaCap);
 		var CapsFrame = new Border {
 			BorderBrush = AppTheme.BorderColor,
 			BorderThickness = new Thickness(1),
@@ -693,13 +676,13 @@ public partial class ViewMain {
 		};
 		Grid.SetColumn(Left, 0);
 		Grid.SetColumn(CapsFrame, 1);
-		Bar.Children.Add(Left);
-		Bar.Children.Add(CapsFrame);
+		Bar.Children(Left, CapsFrame);
 		return Bar;
 	}
 
 	public partial Control MkTabs(VmMain Vm) {
-		var Bar = new Grid {
+		// 列佈局用 StackGrid：兩個頁籤自動落號，右側留白欄手動指定（Star 佔位）。
+		var Bar = new StackGrid(IsRow: false) {
 			Height = AppTheme.TabHeight,
 			Margin = AppTheme.TabsMargin,
 		};
@@ -707,9 +690,10 @@ public partial class ViewMain {
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 
-		Control MkTab(str Name, bool Chat) {
+		Control MkTab(ETab Tab, bool Chat) {
 			var Label = new TextBlock {
-				Text = Todo.I18n(Name),
+				// 顯示文本經 Vm.TabText 翻譯；邏輯值是枚舉，文案改動不影響判斷。
+				Text = Vm.TabText(Tab),
 				FontSize = AppTheme.FontNormal,
 				Foreground = AppTheme.TextSecondary,
 				VerticalAlignment = VAlign.Center,
@@ -743,8 +727,7 @@ public partial class ViewMain {
 			Stack.RowDefinitions = new RowDefinitions("*,Auto");
 			Grid.SetRow(Label, 0);
 			Grid.SetRow(Ind, 1);
-			Stack.Children.Add(Label);
-			Stack.Children.Add(Ind);
+			Stack.Children(Label, Ind);
 
 			var Btn = new Button {
 				Content = Stack,
@@ -754,18 +737,15 @@ public partial class ViewMain {
 				Padding = new Thickness(16, 0),
 				Height = AppTheme.TabHeight,
 			};
-			Btn.OnClick(_ => Vm.SelectTab(Name));
+			Btn.OnClick(_ => Vm.SelectTab(Tab));
 			Btn.PointerEntered += (_, _) => Label.Foreground = AppTheme.TextPrimary;
 			Btn.PointerExited += (_, _) => ApplyTabColor();
 			return Btn;
 		}
 
-		var ChatTab = MkTab("對話", Chat: true);
-		var TrailTab = MkTab("軌跡", Chat: false);
-		Grid.SetColumn(ChatTab, 0);
-		Grid.SetColumn(TrailTab, 1);
-		Bar.Children.Add(ChatTab);
-		Bar.Children.Add(TrailTab);
+		var ChatTab = MkTab(ETab.Chat, Chat: true);
+		var TrailTab = MkTab(ETab.Trail, Chat: false);
+		Bar.Children(ChatTab, TrailTab);
 		return Bar;
 	}
 
@@ -824,31 +804,30 @@ public partial class ViewMain {
 			Background = AppTheme.BorderColor,
 		};
 		Progress.Value(Vm, x => x.ContextPercent);
-		Context.Children.Add(Pct);
-		Context.Children.Add(Progress);
+		Context.Children(Pct, Progress);
 
 		Grid.SetColumn(Left, 0);
 		Grid.SetColumn(Center, 1);
 		Grid.SetColumn(Context, 2);
-		Bar.Children.Add(Left);
-		Bar.Children.Add(Center);
-		Bar.Children.Add(Context);
+		Bar.Children(Left, Center, Context);
 		return Bar;
 	}
 
 	public partial void OpenQuotaDialog() {
 		Vm.BeginQuotaEdit();
 		var Panel = new StackPanel { Spacing = AppTheme.QuotaDialogSpacing, Margin = AppTheme.QuotaDialogPadding };
-		Panel.Children.Add(new TextBlock {
-			Text = Todo.I18n("子智能體額度"),
-			FontSize = AppTheme.FontSubTitle,
-			Foreground = AppTheme.TextPrimary,
-		});
-		Panel.Children.Add(new TextBlock {
-			Text = Todo.I18n($"已建立 {Vm.QuotaUsed} · 上限 {Vm.QuotaLimit}"),
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-		});
+		Panel.Children(
+			new TextBlock {
+				Text = Todo.I18n("子智能體額度"),
+				FontSize = AppTheme.FontSubTitle,
+				Foreground = AppTheme.TextPrimary,
+			},
+			new TextBlock {
+				Text = Todo.I18n($"已建立 {Vm.QuotaUsed} · 上限 {Vm.QuotaLimit}"),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+			}
+		);
 
 		var Draft = new TextBlock {
 			Text = Vm.QuotaLimitDraft.ToString(),
@@ -869,19 +848,21 @@ public partial class ViewMain {
 			Draft.Text = Vm.QuotaLimitDraft.ToString();
 		});
 		var Stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-		Stepper.Children.Add(new TextBlock {
-			Text = Todo.I18n("本會話上限"),
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-			Width = 90,
-		});
-		Stepper.Children.Add(Minus);
-		Stepper.Children.Add(Draft);
-		Stepper.Children.Add(Plus);
-		Panel.Children.Add(Stepper);
+		Stepper.Children(
+			new TextBlock {
+				Text = Todo.I18n("本會話上限"),
+				FontSize = AppTheme.FontSmall,
+				Foreground = AppTheme.TextMuted,
+				VerticalAlignment = VAlign.Center,
+				Width = 90,
+			},
+			Minus,
+			Draft,
+			Plus
+		);
+		Panel.Children(Stepper);
 
-		Panel.Children.Add(new TextBlock {
+		Panel.Children(new TextBlock {
 			Text = Todo.I18n("0 表示不限；只有你能改，模型沒有修改工具。"),
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
@@ -895,9 +876,8 @@ public partial class ViewMain {
 		var Ok = new Button { Content = Todo.I18n("確定"), Height = 32, Background = AppTheme.Accent };
 		Grid.SetColumn(Cancel, 0);
 		Grid.SetColumn(Ok, 1);
-		Buttons.Children.Add(Cancel);
-		Buttons.Children.Add(Ok);
-		Panel.Children.Add(Buttons);
+		Buttons.Children(Cancel, Ok);
+		Panel.Children(Buttons);
 
 		var Window = new Window {
 			Title = Todo.I18n("子智能體額度"),
@@ -932,7 +912,7 @@ public partial class ViewMain {
 	}
 
 	[Doc("最大化按鈕；切換狀態時要換圖標。")]
-	Button? _BtnMax;
+	Button? BtnMax;
 
 	[Doc("""
 	自繪標題欄。
@@ -971,39 +951,43 @@ public partial class ViewMain {
 			Padding = new Thickness(6, 2),
 			VerticalAlignment = VAlign.Center,
 		};
-		SideToggle.OnClick(_ => SetSidebarCollapsed(!_SidebarCollapsed));
+		SideToggle.OnClick(_ => SetSidebarCollapsed(!SidebarCollapsed));
 		ToolTip.SetTip(SideToggle, Todo.I18n("收合或展開側欄"));
-		Left.Children.Add(SideToggle);
-		Left.Children.Add(new TextBlock {
-			Text = "◈ Pryts",
-			FontSize = AppTheme.FontNormal,
-			Foreground = AppTheme.TextPrimary,
-			VerticalAlignment = VAlign.Center,
-		});
+		Left.Children(
+			SideToggle,
+			new TextBlock {
+				Text = "◈ Pryts",
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+				VerticalAlignment = VAlign.Center,
+			}
+		);
 		Grid.SetColumn(Left, 0);
-		Bar.Children.Add(Left);
+		Bar.Children(Left);
 
 		// 中間空白是拖曳區: 只在按到 Bar 本身（不是按鈕）時才拖。
 		var Drag = new Border { Background = Brushes.Transparent };
 		Grid.SetColumn(Drag, 1);
-		Bar.Children.Add(Drag);
+		Bar.Children(Drag);
 
 		var Right = new StackPanel {
 			Orientation = Orientation.Horizontal,
 			Spacing = 0,
 			HorizontalAlignment = HAlign.Right,
 		};
-		Right.Children.Add(MkWindowButton("—", () => {
-			if (MkTopLevelWindow() is { } W) {
-				W.WindowState = WindowState.Minimized;
-			}
-		}, false));
 		var Max = MkWindowButton("□", ToggleMaximize, false);
-		_BtnMax = Max;
-		Right.Children.Add(Max);
-		Right.Children.Add(MkWindowButton("✕", () => MkTopLevelWindow()?.Close(), true));
+		BtnMax = Max;
+		Right.Children(
+			MkWindowButton("—", () => {
+				if (MkTopLevelWindow() is { } W) {
+					W.WindowState = WindowState.Minimized;
+				}
+			}, false),
+			Max,
+			MkWindowButton("✕", () => MkTopLevelWindow()?.Close(), true)
+		);
 		Grid.SetColumn(Right, 2);
-		Bar.Children.Add(Right);
+		Bar.Children(Right);
 
 		Drag.PointerPressed += (_, E) => {
 			if (E.GetCurrentPoint(Drag).Properties.IsLeftButtonPressed) {
@@ -1062,7 +1046,7 @@ public partial class ViewMain {
 
 	[Doc("依當前視窗狀態更新最大化按鈕的圖標。")]
 	public partial void UpdateMaximizeGlyph() {
-		if (_BtnMax?.Content is TextBlock T) {
+		if (BtnMax?.Content is TextBlock T) {
 			T.Text = MkTopLevelWindow()?.WindowState == WindowState.Maximized ? "❐" : "□";
 		}
 	}

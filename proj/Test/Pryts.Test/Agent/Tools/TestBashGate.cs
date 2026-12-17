@@ -18,8 +18,11 @@ public partial class TestTools {
 	[Doc("`allow_dangerous: true` 要放行並在結果標明已繞過。")]
 	public partial Task<nil> Bash_Gate_AllowDangerous_Bypasses(obj? O);
 
-	[Doc("自訂規則 JSON 要覆蓋內建規則。")]
+	[Doc("自訂規則 JSON 自身要生效（命中攔截、未命中放行）。")]
 	public partial Task<nil> Bash_Gate_CustomRules(obj? O);
+
+	[Doc("自訂規則 JSON 要疊加在內建規則之上，不得替換掉內建攔截。")]
+	public partial Task<nil> Bash_Gate_CustomRules_StillAppliesBuiltins(obj? O);
 
 	[Doc("git tag／git branch 的建立操作要攔，純列出要放行。")]
 	public partial Task<nil> Bash_Gate_TagAndBranchCreation(obj? O);

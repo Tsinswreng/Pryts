@@ -18,6 +18,8 @@ public partial class VmChat {
 		// 斜線命令要用到存儲與壓縮器；取不到時各自回「未就緒」，不影響一般發送。
 		Store = TryGetSvc<ISessionStore>();
 		Compactor = TryGetSvc<ICompactor>();
+		WireProjector();
+		WireSlash();
 		StatusText = Agent is null
 			? Todo.I18n("未就緒：會話服務尚未註冊")
 			: Todo.I18n("尚未選擇會話");
@@ -37,18 +39,41 @@ public partial class VmChat {
 
 	public static partial VmChat Mk(
 		IAgentSvc? Agent,
-		ISessionStore? Store,
-		ICompactor? Compactor
+		ISessionStore? Store = null,
+		ICompactor? Compactor = null
 	) {
 		var Vm = new VmChat();
 		Vm.Agent = Agent;
 		Vm.Store = Store;
 		Vm.Compactor = Compactor;
+		Vm.Slash.Agent = Agent;
+		Vm.Slash.Store = Store;
+		Vm.Slash.Compactor = Compactor;
 		Vm.StatusText = Agent is null
 			? Todo.I18n("未就緒：會話服務尚未註冊")
 			: Todo.I18n("尚未選擇會話");
 		Vm.Init();
 		return Vm;
+	}
+
+	[Doc("把投影器的兩個顯示集合與回呼接到本 Vm（兩者共用同一實例）。")]
+	void WireProjector() {
+		Projector.Items = Items;
+		Projector.Trail = Trail;
+		Projector.TodoArrived = ApplyTodos;
+		Projector.UsageArrived = Ev => {
+			UsageText = Todo.I18n(
+				$"用量：輸入 {Ev.InTokens?.ToString() ?? "?"}／輸出 {Ev.OutTokens?.ToString() ?? "?"}"
+				+ (Ev.CacheHitTokens is null ? "" : $"／快取 {Ev.CacheHitTokens}")
+			);
+		};
+	}
+
+	[Doc("把斜線執行器的依賴同步成自己的（依賴只有一份聲明處）。")]
+	void WireSlash() {
+		Slash.Agent = Agent;
+		Slash.Store = Store;
+		Slash.Compactor = Compactor;
 	}
 
 	public partial bool IsReady {
@@ -150,10 +175,11 @@ public partial class VmChat {
 		return NIL;
 	}
 
-	[Doc("依配置與當前會話載入模型清單與選中項。")]
+	[Doc("依配置與當前會話載入模型清單與選中項（多供應商攤平後的清單）。")]
 	public partial async Task<nil> LoadModelsAsync(CT Ct) {
 		Models.Clear();
-		foreach (var One in ModelCatalog.Parse(AppCfg.Inst.Get(KeysAppCfg.Models))) {
+		var Ctx = ModelCatalog.Load(AppCfg.Inst);
+		foreach (var One in ModelCatalog.Flatten(Ctx)) {
 			Models.Add(One);
 		}
 		OnPropertyChanged(nameof(HasModels));
@@ -162,9 +188,25 @@ public partial class VmChat {
 			var Meta = await Store.Get(SessionId, Ct);
 			Cur = Meta?.Model ?? "";
 		}
-		SelectedModel = Models.FirstOrDefault(x => x.Id == Cur)
+		// 比對口徑（lead 裁決）：「供應商/模型id」格式優先——Flatten 後的條目
+		// 可組出該格式的完整引用；裸 id 回退比對，兼容存量會話 Meta.Model 只存裸 id。
+		// 都落空再退顯示名，最後退第一個（未配置模型時保持空選）。
+		SelectedModel = Models.FirstOrDefault(x => MkRef(x) == Cur)
+			?? Models.FirstOrDefault(x => x.Id == Cur)
+			?? Models.FirstOrDefault(x => x.Name == Cur)
 			?? Models.FirstOrDefault();
 		return NIL;
+	}
+
+	[Doc("""
+	組出一個模型條目的「供應商/模型id」引用。
+	兼容層合成的 default 條目 Provider 爲空時直接回裸 id——
+	組出的引用要能被 ModelCatalog.Resolve 按同樣語義解析回來。
+	""")]
+	static str MkRef(ModelEntry Entry) {
+		return str.IsNullOrWhiteSpace(Entry.Provider)
+			? Entry.Id
+			: $"{Entry.Provider}/{Entry.Id}";
 	}
 
 	public partial void OpenSession(str SessId) {
@@ -175,20 +217,9 @@ public partial class VmChat {
 		// 1: 切斷舊會話的跟隨串流。不先取消的話，上一條 Follow 會一直活著並把舊事件送進來。
 		StopFollow();
 
-		// 2: 清空本會話的顯示狀態。事件 id 也要清，否則重進同一會話時會被當成重複而整批丟掉。
+		// 2: 清空本會話的顯示狀態。投影器的中間狀態跟着重置（效-8 的另一半）。
 		SessionId = SessId;
-		_Seen.Clear();
-		_AppliedIds.Clear();
-		_LastUserIdx = -1;
-		_ToolCards.Clear();
-		_Streaming = null;
-		Items.Clear();
-		// 軌跡是事件投影, 切會話時必須跟著清, 否則上一個會話的事件會留在新會話的軌跡裡。
-		Trail.Clear();
-		Todos.Clear();
-		NotifyTodo();
-		LastUserText = "";
-		UsageText = "";
+		Projector.Reset();
 		IsRunning = false;
 		ItemsChanged?.Invoke();
 
@@ -197,12 +228,38 @@ public partial class VmChat {
 			return;
 		}
 
+		// 2.5: 需-3 工作目錄配置層——按會話 Cwd 掛覆蓋層（Cwd 空傳空參＝摘除）。
+		//     讀 meta 是異步的，而掛層要儘早（後續 LoadModels 讀配置就該吃到覆蓋）；
+		//     先用引擎建會話時寫進 meta 的路徑，這裡同步取一次。
+		Fire(ApplyWorkspaceCfgAsync(SessId, default));
+
 		// 3: 開始跟隨：先回放既有事件，再收本輪實時事件。
 		StatusText = Todo.I18n("載入歷史…");
 		var Cts = new CancellationTokenSource();
-		_FollowCts = Cts;
+		FollowCts = Cts;
+		Slash.SessId = SessId;
 		Fire(FollowAsync(SessId, Cts.Token));
 		Fire(LoadModelsAsync(default));
+	}
+
+	[Doc($$"""
+	以會話的工作目錄掛／換工作目錄配置層（需-3）。
+	讀 meta 取 Cwd 後調 {{nameof(AppCfg)}}.{{nameof(AppCfg.SetWorkspaceDir)}}：
+	Cwd 爲空傳空參（摘除覆蓋層，回到全局兩層）。
+	""")]
+	async Task<nil> ApplyWorkspaceCfgAsync(str SessId, CT Ct) {
+		try {
+			str Cwd = "";
+			if (Store is not null) {
+				var Meta = await Store.Get(SessId, Ct);
+				Cwd = Meta?.Cwd ?? "";
+			}
+			AppCfg.Inst.SetWorkspaceDir(Cwd);
+		} catch (Exception Ex) {
+			// 掛層失敗不擋開會話：全局配置仍在，只是少了工作目錄覆蓋；記日誌留痕。
+			AppLog.Warn($"[VmChat] 掛工作目錄配置層失敗（會話 {SessId}）：{Ex.Message}");
+		}
+		return NIL;
 	}
 
 	public partial void Send() {
@@ -211,7 +268,7 @@ public partial class VmChat {
 
 	public partial void Stop() {
 		// 只停當前顯示會話的輪次：切走之後按停止，不該去停別的會話正在跑的工作。
-		if (!str.IsNullOrEmpty(_TurnSessId) && _TurnSessId != SessionId) {
+		if (!str.IsNullOrEmpty(TurnSessId) && TurnSessId != SessionId) {
 			StatusText = Todo.I18n("此會話沒有進行中的回覆");
 			return;
 		}
@@ -219,7 +276,7 @@ public partial class VmChat {
 		// 兩條路一起斷：本輪自己的令牌讓 Prompt 立刻結束，會話服務的 Cancel 則負責
 		// 中止它那邊正在跑的工具與串流。任何一條都不該單獨依賴。
 		try {
-			_TurnCts?.Cancel();
+			TurnCts?.Cancel();
 		}
 		catch (ObjectDisposedException) {
 			// 這一輪剛好收尾：沒有可取消的輪次。
@@ -296,14 +353,6 @@ public partial class VmChat {
 		return NIL;
 	}
 
-	private static str MkTrailSummary(SessEv Ev) {
-		var T = Ev.Text ?? Ev.Result ?? Ev.ErrMsg ?? "";
-		if (T.Length > 60) {
-			T = T[..60] + "…";
-		}
-		return T.Replace("\n", " ");
-	}
-
 	public partial void NotifyEditLoaded() {
 		StatusText = Todo.I18n("訊息已放回輸入框；修改後送出即為新的一輪（自動截斷待引擎支援）");
 	}
@@ -314,13 +363,13 @@ public partial class VmChat {
 
 	public partial void AddImage(ImgIn Image) {
 		PendingImages.Add(Image);
-		NotifyImages();
+		OnPropertyChanged(nameof(HasImages));
 		StatusText = ImageSummary;
 	}
 
 	public partial void ClearImages() {
 		PendingImages.Clear();
-		NotifyImages();
+		OnPropertyChanged(nameof(HasImages));
 	}
 
 	public partial void ToggleTodo() {
@@ -333,10 +382,14 @@ public partial class VmChat {
 		foreach (var One in Parsed) {
 			Todos.Add(new VmChatTodoItem { Text = One.Text, Done = One.Done });
 		}
-		NotifyTodo();
+		OnPropertyChanged(nameof(HasTodos));
+		OnPropertyChanged(nameof(TodoTitle));
 	}
 
 	public partial void ReportErr(str Message) {
+		// 調-2: 界面錯誤不只上畫面，也要進日誌——使用者事後回報「剛才出錯了」時，
+		// 日誌檔裡必須查得到痕跡，而不是只能靠復現。
+		AppLog.Warn($"[VmChat] {Message}");
 		AddItem(new VmChatErrItem { Text = Message });
 		StatusText = Message;
 	}
@@ -346,130 +399,29 @@ public partial class VmChat {
 	}
 
 	public partial async Task<nil> RunSlashAsync(SlashCmd Cmd, CT Ct) {
-		switch (Cmd.Kind) {
-			case ESlashCmdKind.Clear:
-				await RunClearAsync(Ct);
-				break;
-			case ESlashCmdKind.Compact:
-				await RunCompactAsync(Ct);
-				break;
-			case ESlashCmdKind.Model:
-				await RunModelAsync(Cmd.Arg, Ct);
-				break;
-			case ESlashCmdKind.Perm:
-				await RunPermAsync(Cmd.Arg, Ct);
-				break;
-			default:
-				// 未知命令不猜、不送模型；把可用命令整段回給使用者。
-				AddInfo(Todo.I18n($"未知命令：{Cmd.Raw.Trim()}"));
-				AddInfo(SlashCmd.Usage());
-				StatusText = Todo.I18n("未知命令");
-				break;
-		}
-		return NIL;
-	}
-
-	public partial async Task<nil> RunClearAsync(CT Ct) {
-		if (Agent is null || Store is null) {
-			AddInfo(Todo.I18n("未就緒：會話服務尚未註冊，無法清空。"));
+		// 派發前同步會話 id：測試與外部呼叫可能直接改 SessionId 而不經 OpenSession，
+		// 執行器讀自己的 SessId，這裡保證兩者一致（單一同步點）。
+		Slash.SessId = SessionId;
+		Slash.Agent = Agent;
+		Slash.Store = Store;
+		Slash.Compactor = Compactor;
+		// 權限讀寫的可替換入口同樣轉發（測試注入；默認走全局配置）。
+		Slash.ReadPermCfg = ReadPermCfg ?? (() => CfgPermRead());
+		Slash.WritePermCfg = WritePermCfg;
+		// 派發給執行器；結果统一轉成氣泡與狀態列，命令本身不進日誌不送模型。
+		var Rtn = await Slash.Run(Cmd, Ct);
+		if (Rtn.IsError) {
+			ReportErr(Rtn.Text);
 			return NIL;
 		}
-
-		// 1: 讀當前會話，沿用它的工作目錄與模型。清空＝開新會話，不是刪日誌：
-		//    事件只追加，舊會話仍完整留在清單裡。
-		var Meta = await Store.Get(SessionId, Ct);
-		if (Meta is null) {
-			AddInfo(Todo.I18n("找不到當前會話，無法清空。"));
-			return NIL;
+		AddInfo(Rtn.Text);
+		StatusText = Rtn.Text;
+		// /clear 成功後執行器只回新會話 id；切換由這裡（Vm）做，執行器不碰顯示。
+		if (!str.IsNullOrWhiteSpace(Rtn.NewSessId)) {
+			ClearImages();
+			OpenSession(Rtn.NewSessId);
+			SessionSwitched?.Invoke(Rtn.NewSessId);
 		}
-		var NewMeta = await Agent.CreateSess(Meta.Cwd, Meta.Model, Ct);
-
-		// 2: 切過去。附帶的圖片屬於舊會話的草稿，一併清掉以免誤送。
-		ClearImages();
-		OpenSession(NewMeta.Id);
-		SessionSwitched?.Invoke(NewMeta.Id);
-		AddInfo(Todo.I18n($"已清空：開了一個新會話（{NewMeta.Id}），舊會話仍保留在清單裡。"));
-		return NIL;
-	}
-
-	public partial async Task<nil> RunCompactAsync(CT Ct) {
-		if (Compactor is null) {
-			AddInfo(Todo.I18n("未就緒：壓縮器尚未註冊。"));
-			return NIL;
-		}
-		if (str.IsNullOrWhiteSpace(SessionId)) {
-			AddInfo(Todo.I18n("尚未選擇會話。"));
-			return NIL;
-		}
-
-		try {
-			// 無視閾值立即壓；回 false 代表歷史太短，沒有可壓的東西。
-			var Done = await Compactor.ForceCompact(SessionId, Ct);
-			AddInfo(Done
-				? Todo.I18n("已壓縮上下文。")
-				: Todo.I18n("歷史太短，無需壓縮。"));
-		}
-		catch (Exception Ex) {
-			ReportErr(Todo.I18n("壓縮失敗：") + Ex.Message);
-		}
-		return NIL;
-	}
-
-	public partial async Task<nil> RunModelAsync(str Arg, CT Ct) {
-		if (Store is null) {
-			AddInfo(Todo.I18n("未就緒：會話存儲尚未註冊。"));
-			return NIL;
-		}
-		var Meta = await Store.Get(SessionId, Ct);
-		if (Meta is null) {
-			AddInfo(Todo.I18n("找不到當前會話。"));
-			return NIL;
-		}
-
-		// 沒有參數＝查詢。
-		if (str.IsNullOrWhiteSpace(Arg)) {
-			var Cur = str.IsNullOrWhiteSpace(Meta.Model)
-				? Todo.I18n("（用全局預設）")
-				: Meta.Model;
-			AddInfo(Todo.I18n($"目前模型：{Cur}"));
-			return NIL;
-		}
-
-		// 有參數＝切換，写回會話中繼資料；下一輪生效。
-		Meta.Model = Arg.Trim();
-		await Store.UpdateMeta(Meta, Ct);
-		AddInfo(Todo.I18n($"已切換模型：{Meta.Model}（下一輪生效）"));
-		return NIL;
-	}
-
-	public partial async Task<nil> RunPermAsync(str Arg, CT Ct) {
-		// 沒有參數＝查詢。
-		if (str.IsNullOrWhiteSpace(Arg)) {
-			AddInfo(Todo.I18n($"目前權限：{PermText(CfgPermRead())}"));
-			return NIL;
-		}
-
-		var Norm = Arg.Trim().ToLowerInvariant();
-		if (Norm is not ("full" or "readonly")) {
-			AddInfo(Todo.I18n("用法：/perm full 或 /perm readonly"));
-			return NIL;
-		}
-
-		// 測試替身優先；正式路徑寫 AppCfg 並保存。引擎每次取配置，故下一輪即生效。
-		if (WritePermCfg is not null) {
-			WritePermCfg(Norm);
-			OnPropertyChanged(nameof(PermDisplay));
-			AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}"));
-			return NIL;
-		}
-		if (AppCfg.Inst.Writable is null) {
-			AddInfo(Todo.I18n("配置沒有可寫源：未能切換權限。"));
-			return NIL;
-		}
-		AppCfg.Inst.SetNoSave(KeysAppCfg.PermMode, Norm);
-		OnPropertyChanged(nameof(PermDisplay));
-		Fire(SavePermAsync(default));
-		AddInfo(Todo.I18n($"權限已切換：{PermText(Norm)}（已保存）"));
 		return NIL;
 	}
 
@@ -481,6 +433,11 @@ public partial class VmChat {
 			// 配置尚未 Setup 時就當默認值；查詢權限不該讓命令崩掉。
 			return "full";
 		}
+	}
+
+	public partial void RunPerm(str Mode) {
+		// 視圖選單的入口：組一條 /perm 命令走執行器，結果照命令的統一顯示路徑。
+		Fire(RunSlashAsync(SlashCmd.Parse($"/perm {Mode}"), default));
 	}
 
 	public partial async Task<nil> SavePermAsync(CT Ct) {
@@ -537,13 +494,13 @@ public partial class VmChat {
 		UsageText = "";
 		StatusText = Todo.I18n("生成中…");
 
-		// 3: 本輪的取消源。外部令牌與 Stop 都能中止它。
+		// 本輪的取消源。外部令牌與 Stop 都能中止它。
 		// 記住本輪屬於哪個會話：跑完之前使用者可能已切走，收尾時不能去改別的會話的畫面。
-		var TurnSessId = SessionId;
+		var TurnSess = SessionId;
 		using var Cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-		_TurnCts = Cts;
-		_TurnSessId = TurnSessId;
-		var Sink = new ChatEvSink(this, TurnSessId);
+		TurnCts = Cts;
+		TurnSessId = TurnSess;
+		var Sink = new ChatEvSink(this, TurnSess);
 		try {
 			var Stop = await Agent.Prompt(
 				new PromptReq {
@@ -567,17 +524,17 @@ public partial class VmChat {
 		finally {
 			// 收尾前把緩衝的增量刷乾淨，否則最後幾個字會停在緩衝區裡。
 			Sink.FlushNow();
-			// 期間可能已經開了新的一輪（切會話後重新發送）：那時的 _TurnCts 是別人的，
+			// 期間可能已經開了新的一輪（切會話後重新發送）：那時的 TurnCts 是別人的，
 			// 只有它還指向本輪時才清掉，否則 Stop 會突然失去目標。
 			RunOnUi(() => {
-				if (ReferenceEquals(_TurnCts, Cts)) {
-					_TurnCts = null;
-					_TurnSessId = "";
+				if (ReferenceEquals(TurnCts, Cts)) {
+					TurnCts = null;
+					TurnSessId = "";
 				}
 				// 已經切到別的會話時，這些狀態屬於舊會話，不能拿來覆蓋新會話的畫面。
-				if (SessionId == TurnSessId) {
+				if (SessionId == TurnSess) {
 					IsRunning = false;
-					_Streaming = null;
+					Projector.Streaming = null;
 				}
 			});
 		}
@@ -601,17 +558,20 @@ public partial class VmChat {
 		var SrcId = SessionId;
 		var Body = LastUserText;
 		try {
-			// 1: 分叉出「最後一條用戶訊息之前」的歷史。
+			// 1: 分叉出「最後一條用戶訊息之前」的歷史（分叉點由投影器定位，不掃界面集合）。
 			//    這樣新會話的日誌不會多出一條重複的輸入，模型看到的歷史也與當時一致。
 			SessMeta NewMeta;
-			if (_LastUserIdx > 0) {
-				var FromEvId = _AppliedIds[_LastUserIdx - 1];
+			var FromEvId = Projector.PrefixOfLastUser();
+			if (FromEvId is not null) {
 				NewMeta = await Agent.Fork(SrcId, FromEvId, Ct);
 			}
 			else {
-				// 最後一條用戶訊息就是日誌的第一條：沒有「之前」可截。
-				// 此時開一個空會話再重發；不能用 Fork(null)，那會複製全部歷史，等於沒有重生成。
-				NewMeta = await Agent.CreateSess(null, null, Ct);
+				// 功-4: 沒有「之前」可截時開空會話，但工作目錄與模型沿用原會話——
+				// 重新生成不該把使用者悄悄換到另一個目錄或全局默認模型上。
+				var Src = await Store.Get(SrcId, Ct) ?? throw new InvalidOperationException(
+					Todo.I18n($"找不到來源會話：{SrcId}")
+				);
+				NewMeta = await Agent.CreateSess(Src.Cwd, Src.Model, Ct);
 			}
 
 			// 2: 切到新會話並在它上面重發。切換會清空畫面並由 Follow 回放前綴。
@@ -657,6 +617,8 @@ public partial class VmChat {
 					}
 				});
 			}
+			// 效-8: 回放完成，去重集合整份丟棄（跟隨長會話不再常駐一份全量 HashSet）。
+			Projector.CompactSeen();
 		}
 		catch (OperationCanceledException) {
 			// 切換會話或關閉視圖：正常結束，不改狀態列。
@@ -667,171 +629,16 @@ public partial class VmChat {
 		return NIL;
 	}
 
-	[Doc("當前這一輪的 TurnStart 事件 id；刪除整輪時用。")]
-	str _CurTurnStartId = "";
-
 	public partial void ApplyEv(SessEv Ev) {
-		// 1: 去重。跟隨（回放＋實時）與本輪接收端都可能送同一條事件。
-		if (!_Seen.Add(Ev.Id)) {
-			return;
+		// 委派給投影器；氣泡增刪在鎖內做（測試與無界面宿主可能就地並行）。
+		lock (UiLock) {
+			Projector.Apply(Ev);
 		}
-
-		// 1.5: 軌跡頁需要「每一條事件」，包括不對話的 TurnStart／Usage／CfgChange。
-		Trail.Add(new VmTrailItem {
-			TimeText = MkTime(Ev.Ts),
-			KindText = Ev.Type.ToString(),
-			Summary = MkTrailSummary(Ev),
-			Detail = Ev.Text ?? Ev.Result ?? Ev.ErrMsg ?? "",
-		});
-
-		// 2: 記下順序。重新生成要靠「最後一條用戶訊息之前」的 id 決定從哪裡分叉。
-		_AppliedIds.Add(Ev.Id);
-		if (Ev.Type == ESessEvType.UserMsg) {
-			_LastUserIdx = _AppliedIds.Count - 1;
-		}
-
-		switch (Ev.Type) {
-			case ESessEvType.TurnStart:
-				_CurTurnStartId = Ev.Id;
-				StatusText = Todo.I18n("生成中…");
-				break;
-
-			case ESessEvType.UserMsg:
-				LastUserText = Ev.Text ?? "";
-				AddItem(new VmChatUserItem {
-					Text = Ev.Text ?? "",
-					ImageCount = Ev.Attachments?.Count ?? 0,
-					EvId = Ev.Id,
-					TurnStartId = _CurTurnStartId,
-					TimeText = MkTime(Ev.Ts),
-				});
-				break;
-
-			case ESessEvType.AssistantMsg: {
-				// 串流已經建好氣泡時就用它；沒有（例如歷史回放）就新建一個。
-				var Bubble = _Streaming ?? new VmChatAssistantItem();
-				// 不論是不是沿用串流氣泡，都要補上事件 id、輪次與時間；
-				// 少了這些，底部操作列會沒有目標、時間也永遠是空的。
-				Bubble.EvId = Ev.Id;
-				Bubble.TurnStartId = _CurTurnStartId;
-				Bubble.TimeText = MkTime(Ev.Ts);
-				if (_Streaming is null) {
-					AddItem(Bubble);
-				}
-				// 完整回覆優先：串流碎片可能少最後一段。
-				if (!str.IsNullOrEmpty(Ev.Text)) {
-					Bubble.Text = Ev.Text;
-				}
-				if (!str.IsNullOrEmpty(Ev.Thinking)) {
-					Bubble.Thinking = Ev.Thinking;
-				}
-				Bubble.MarkStreamEnded();
-				_Streaming = null;
-				// 這一步完全沒有正文也沒有思考：不要留空氣泡，改成一行灰色提示。
-				if (str.IsNullOrWhiteSpace(Bubble.Text) && str.IsNullOrWhiteSpace(Bubble.Thinking)) {
-					Items.Remove(Bubble);
-					AddInfo(Todo.I18n("（本步沒有文字回覆）"));
-				}
-				break;
-			}
-
-			case ESessEvType.ToolCall: {
-				var Id = Ev.ToolCallId ?? "";
-				var Card = new VmChatToolItem {
-					ToolCallId = Id,
-					Name = Ev.ToolName ?? "",
-					ArgsJson = Ev.ArgsJson ?? "{}",
-					StartedTs = Ev.Ts,
-					// 過程行要按輪折疊, 工具行必須記住自己屬於哪一輪。
-					TurnStartId = _CurTurnStartId,
-				};
-				_ToolCards[Id] = Card;
-				AddItem(Card);
-				break;
-			}
-
-			case ESessEvType.ToolResult: {
-				var Id = Ev.ToolCallId ?? "";
-				if (_ToolCards.TryGetValue(Id, out var Card)) {
-					Card.SetResult(Ev.Result, Ev.IsError ?? false);
-					// 耗時用事件時間算：卡片的生命週期就是這兩個事件的間隔。
-					if (Card.StartedTs > 0 && Ev.Ts >= Card.StartedTs) {
-						Card.ElapsedMs = Ev.Ts - Card.StartedTs;
-					}
-				}
-				else {
-					// 找不到對應的調用（日誌被截斷或來自舊格式）：仍然顯示結果，
-					// 不要讓一條工具結果憑空消失。
-					var Orphan = new VmChatToolItem {
-						ToolCallId = Id,
-						Name = Ev.ToolName ?? "",
-						TurnStartId = _CurTurnStartId,
-					};
-					Orphan.SetResult(Ev.Result, Ev.IsError ?? false);
-					AddItem(Orphan);
-				}
-				break;
-			}
-
-			case ESessEvType.Usage:
-				// 用量歸到當前輪最後一條助手訊息：底部顯示「用量 … · 時間」。
-				var LastAsst = Items.OfType<VmChatAssistantItem>().LastOrDefault();
-				if (LastAsst is not null && Ev.InTokens is not null) {
-					var K = (Ev.InTokens.Value + (Ev.OutTokens ?? 0)) / 1000.0;
-					LastAsst.UsageText = K >= 1
-						? Todo.I18n($"用量 {K:0.#}K tok")
-						: Todo.I18n($"用量 {Ev.InTokens + (Ev.OutTokens ?? 0)} tok");
-				}
-				UsageText = Todo.I18n(
-					$"用量：輸入 {Ev.InTokens?.ToString() ?? "?"}／輸出 {Ev.OutTokens?.ToString() ?? "?"}"
-					+ (Ev.CacheHitTokens is null ? "" : $"／快取 {Ev.CacheHitTokens}")
-				);
-				break;
-
-			case ESessEvType.TurnEnd:
-				StatusText = StopText(Ev.StopReason);
-				FoldTurnProcess();
-				break;
-
-			case ESessEvType.Err: {
-				// 取消或中斷時，助手氣泡停在半途；先收尾，再顯示錯誤。
-				if (_Streaming is not null) {
-					_Streaming.MarkStreamEnded();
-					_Streaming = null;
-				}
-				var Msg = Ev.ErrMsg ?? Ev.Text ?? "";
-				if (!str.IsNullOrWhiteSpace(Msg)) {
-					AddItem(new VmChatErrItem { Text = Msg });
-					StatusText = Msg;
-				}
-				break;
-			}
-
-			case ESessEvType.Todo:
-				// 待辦清單是覆蓋式：每次都換成最新一份，不做增量合併。
-				ApplyTodos(Ev.TodoJson);
-				break;
-
-			case ESessEvType.Compact:
-				// 明確告訴使用者「歷史被摘要取代了」，否則他會以為訊息不見了。
-				AddItem(new VmChatInfoItem {
-					Text = Todo.I18n($"上下文已壓縮（摘要 {Ev.Text?.Length ?? 0} 字）"),
-				});
-				break;
-
-			case ESessEvType.Subagent: {
-				// 子智能體只做「看得到」：名稱／狀態／提示詞摘要一行，不提供中斷。
-				var Name = Ev.SubagentId ?? "子智能體";
-				var State = Ev.SubagentState ?? "";
-				var Summary = Ev.Text ?? "";
-				AddItem(new VmChatInfoItem {
-					Text = $"◈ {Name} · {State} {Summary}".Trim(),
-				});
-				break;
-			}
-
-			default:
-				break;
+		// 套用後通知統計消費端（主窗體的增量累計）；接收端出錯不該影響投影。
+		try {
+			EvApplied?.Invoke(Ev);
+		} catch (Exception Ex) {
+			AppLog.Warn($"[VmChat] EvApplied 接收端拋出：{Ex.Message}");
 		}
 	}
 
@@ -839,7 +646,7 @@ public partial class VmChat {
 		// 所有改動都經過同一把鎖：UI 線程本來就是串行的，但在測試或無界面宿主裡
 		// 可能有多條來源就地執行；不加鎖會讓 ObservableCollection 被同時改。
 		void Locked() {
-			lock (_UiLock) {
+			lock (UiLock) {
 				Act();
 			}
 		}
@@ -858,13 +665,13 @@ public partial class VmChat {
 
 	public partial void OnAssistantStart() {
 		// 同一輪裡連續兩個 AssistantStart 只可能是前一顆氣泡沒收尾；先收掉再開新的。
-		_Streaming?.MarkStreamEnded();
+		Projector.Streaming?.MarkStreamEnded();
 		var Bubble = new VmChatAssistantItem {
 			IsStreaming = true,
 			// 串流氣泡也要記得自己屬於哪一輪，收尾時才有 TurnStart 可刪。
-			TurnStartId = _CurTurnStartId,
+			TurnStartId = Projector.CurTurnStartIdAccessor,
 		};
-		_Streaming = Bubble;
+		Projector.Streaming = Bubble;
 		AddItem(Bubble);
 	}
 
@@ -877,10 +684,10 @@ public partial class VmChat {
 	}
 
 	public partial void OnAssistantEnd() {
-		// 不把 _Streaming 清掉：串流結束後緊接著會來一條已提交的 AssistantMsg，
+		// 不把 Streaming 清掉：串流結束後緊接著會來一條已提交的 AssistantMsg，
 		// 那條要用同一個氣泡收尾。若這一輪根本沒有提交（取消／錯誤），
 		// 由 Err 事件或下一輪的 AssistantStart 負責收掉，不會留下懸空引用。
-		_Streaming?.MarkStreamEnded();
+		Projector.Streaming?.MarkStreamEnded();
 	}
 
 	public static partial str StopText(str? StopReason) {
@@ -903,71 +710,19 @@ public partial class VmChat {
 
 	[Doc("取得當前助手氣泡；沒有的話先建一個（少數供應商不發開始片段）。")]
 	VmChatAssistantItem EnsureStreaming() {
-		if (_Streaming is not null) {
-			return _Streaming;
+		if (Projector.Streaming is not null) {
+			return Projector.Streaming;
 		}
 		var Bubble = new VmChatAssistantItem {
 			IsStreaming = true,
-			// 串流氣泡也要記得自己屬於哪一輪，收尾時才有 TurnStart 可刪。
-			TurnStartId = _CurTurnStartId,
+			TurnStartId = Projector.CurTurnStartIdAccessor,
 		};
-		_Streaming = Bubble;
+		Projector.Streaming = Bubble;
 		AddItem(Bubble);
 		return Bubble;
 	}
 
 	[Doc("新增一項並通知視圖滾動。")]
-	[Doc("""
-	一輪結束後把過程行收起來。
-
-	*為何在 TurnEnd 才做*: 執行中要讓使用者看到每一步在跑; 結束後才需要
-	「已工作 · N 步」這樣的摘要把人從過程裡拉回最終回答。
-	""")]
-	void FoldTurnProcess() {
-		var Tid = _CurTurnStartId;
-		if (str.IsNullOrEmpty(Tid)) {
-			return;
-		}
-		if (Items.OfType<VmChatProcessItem>().Any(One => One.TurnStartId == Tid)) {
-			return;
-		}
-		var Tools = Items.OfType<VmChatToolItem>()
-			.Where(One => One.TurnStartId == Tid)
-			.ToList();
-		AppLog.Info($"FoldTurnProcess tid={Tid} tools={Tools.Count}");
-		if (Tools.Count == 0) {
-			return;
-		}
-		var Idx = Items.IndexOf(Tools[0]);
-		if (Idx < 0) {
-			return;
-		}
-		foreach (var One in Tools) {
-			One.Collapsed = true;
-		}
-		Items.Insert(Idx, new VmChatProcessItem {
-			TurnStartId = Tid,
-			Label = Todo.I18n($"已工作 · {Tools.Count} 步"),
-		});
-		ItemsChanged?.Invoke();
-	}
-
-	public partial void ToggleProcess(VmChatProcessItem Item) {
-		if (Item is null) {
-			return;
-		}
-		Item.IsOpen = !Item.IsOpen;
-		var Tools = Items.OfType<VmChatToolItem>()
-			.Where(One => One.TurnStartId == Item.TurnStartId)
-			.ToList();
-		foreach (var One in Tools) {
-			One.Collapsed = !Item.IsOpen;
-		}
-		Item.Label = Item.IsOpen
-			? Todo.I18n($"已工作 · {Tools.Count} 步（收起）")
-			: Todo.I18n($"已工作 · {Tools.Count} 步");
-	}
-
 	void AddItem(VmChatItem Item) {
 		Items.Add(Item);
 		ItemsChanged?.Invoke();
@@ -989,17 +744,17 @@ public partial class VmChat {
 	[Doc("取消並釋放當前跟隨串流。")]
 	void StopFollow() {
 		try {
-			_FollowCts?.Cancel();
+			FollowCts?.Cancel();
 		}
 		catch (ObjectDisposedException) {
 			// 已經收尾：沒有可取消的跟隨。
 		}
-		_FollowCts?.Dispose();
-		_FollowCts = null;
+		FollowCts?.Dispose();
+		FollowCts = null;
 	}
 
-	[Doc("從容器解析服務；容器未建立或未註冊時回 null。")]
-	static T? TryGetSvc<T>() where T : class {
+	[Doc("從容器解析服務；容器未建立或未註冊時回 null。取捨見類文檔（耦-2）。")]
+	private static partial T? TryGetSvc<T>() where T : class {
 		try {
 			return Di.SvcProvider.GetService<T>();
 		}
@@ -1008,7 +763,6 @@ public partial class VmChat {
 		}
 	}
 
-	[Doc("把事件時間戳轉成 HH:mm；時區跟隨本機。")]
 	private static partial str MkTime(i64 UnixMs) {
 		try {
 			return DateTimeOffset.FromUnixTimeMilliseconds(UnixMs).ToLocalTime().ToString("HH:mm");
@@ -1018,9 +772,24 @@ public partial class VmChat {
 	}
 }
 
-
 public partial class VmChat {
 	public partial void DeleteTurnOf(str TurnStartId) {
 		Fire(DeleteTurnAsync(TurnStartId, default));
+	}
+
+	public partial void ToggleProcess(VmChatProcessItem Item) {
+		if (Item is null) {
+			return;
+		}
+		Item.IsOpen = !Item.IsOpen;
+		var Tools = Items.OfType<VmChatToolItem>()
+			.Where(One => One.TurnStartId == Item.TurnStartId)
+			.ToList();
+		foreach (var One in Tools) {
+			One.Collapsed = !Item.IsOpen;
+		}
+		Item.Label = Item.IsOpen
+			? Todo.I18n($"已工作 · {Tools.Count} 步（收起）")
+			: Todo.I18n($"已工作 · {Tools.Count} 步");
 	}
 }

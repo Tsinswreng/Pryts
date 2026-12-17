@@ -110,11 +110,14 @@ public partial class TestTools {
 		Store.Metas.Add(new SessMeta {
 			Id = "c1", Cwd = Tmp.Path, Title = "跑著的子", ParentId = "p1",
 		});
-		await Store.Append("c1", SessEvMk.TurnStart(), CancellationToken.None);
 
 		var Cfg = new FakeAgentCfgSrc();
 		Cfg.Cur.SubagentMaxPerSess = 1;
-		var Tool = new SubagentTool(Store, new FakeAgentSvc(Store)) { Cfg = Cfg };
+		// 審查效-5 後 running 以引擎的記憶體登記爲準（不再掃日誌反推）,
+		// 故這裏把 c1 登記成在跑, 而不是靠日誌殘缺（TurnStart 無 TurnEnd）推導。
+		var Agent = new FakeAgentSvc(Store) { Reply = "" };
+		Agent.RunningSessions.Add("c1");
+		var Tool = new SubagentTool(Store, Agent) { Cfg = Cfg };
 
 		var Out = await ToolTestKit.Run(
 			Tool

@@ -27,4 +27,11 @@ Windows 上會出現難以定位的 COM 初始化失敗。
 #Rtn[建好的服務提供源。]
 ")]
 	private static partial IServiceProvider MkServices();
+
+	[Doc(@"觀察 MCP 啟動任務的例外: Start 內部已把可預期失敗降級成警告,
+這裡只兜「警告路徑自己也拋了」的殘餘, 免得它變成未觀察的任務例外
+（使用者秒關視窗時啟動任務可能還沒跑完）。
+#Prm[啟動任務。]
+")]
+	private static partial void ObserveBoot(Task Boot);
 }

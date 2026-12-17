@@ -1,5 +1,6 @@
 namespace Pryts.Test.Agent.Tools;
 
+using System.IO;
 using System.Text;
 using Pryts.Biz.Agent.Tools;
 using Pryts.Core.Agent;
@@ -20,6 +21,8 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Edit_MultipleMatches_RejectedAndUnchanged), Edit_MultipleMatches_RejectedAndUnchanged!);
 		this.AddTestCase(nameof(Edit_ReplaceAll_ReplacesEveryMatch), Edit_ReplaceAll_ReplacesEveryMatch!);
 		this.AddTestCase(nameof(Edit_CrlfFile_PreservesCrlf), Edit_CrlfFile_PreservesCrlf!);
+		this.AddTestCase(nameof(Edit_MixedNewlines_PreservesUntouchedRegions), Edit_MixedNewlines_PreservesUntouchedRegions!);
+		this.AddTestCase(nameof(Read_OversizeFile_RejectedWithHint), Read_OversizeFile_RejectedWithHint!);
 		this.AddTestCase(nameof(Read_OutsideCwd_Rejected), Read_OutsideCwd_Rejected!);
 	}
 
@@ -238,6 +241,60 @@ public partial class TestTools {
 		T(!Out.IsError, $"CRLF 改檔不該失敗：{Out.Content}");
 		var Text = await System.IO.File.ReadAllTextAsync(File, CancellationToken.None);
 		T(Text == "x\r\ny\r\nc\r\n", $"應保留 CRLF，實際：{Text.Replace("\r", "\\r").Replace("\n", "\\n")}");
+		return NIL;
+	}
+
+	// 功-8: 混合換行檔只對齊被替換片段, 未觸碰區域位元組原樣保留。
+	public partial async Task<nil> Edit_MixedNewlines_PreservesUntouchedRegions(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var File = Tmp.P("mixed.txt");
+		// 前段 LF、中段 CRLF、後段 LF——替換中段的片段, 前後段的換行必須原樣。
+		var Before = "one\ntwo\n";
+		var Middle = "alpha\r\nbeta\r\n";
+		var After = "three\nfour\n";
+		await System.IO.File.WriteAllTextAsync(File, Before + Middle + After, new UTF8Encoding(false), CancellationToken.None);
+
+		var Out = await ToolTestKit.Run(
+			new EditFileTool()
+			,ToolTestKit.J(("path", File), ("old", "alpha\nbeta"), ("new", "ALPHA\nBETA"))
+			,Tmp.Path
+		);
+
+		T(!Out.IsError, $"混合換行改檔不該失敗：{Out.Content}");
+		var Text = await System.IO.File.ReadAllTextAsync(File, CancellationToken.None);
+		// 被替換片段: 匹配處鄰近是 CRLF, 寫回也應是 CRLF。
+		// 未觸碰區域: 前段仍純 LF、後段仍純 LF——整檔歸一(全變 CRLF)是錯的。
+		var Expected = Before + "ALPHA\r\nBETA\r\n" + After;
+		T(Text == Expected,
+			$"未觸碰區域應原樣保留。預期：{Expected.Replace("\r", "\\r").Replace("\n", "\\n")}，"
+			+ $"實際：{Text.Replace("\r", "\\r").Replace("\n", "\\n")}");
+		return NIL;
+	}
+
+	// 效-1: 超過單檔上限(10 MiB)的檔案直接拒讀, 並指路 grep。
+	public partial async Task<nil> Read_OversizeFile_RejectedWithHint(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var File = Tmp.P("huge.txt");
+		// 造一個剛超上限的檔案: 上限 10 MiB, 寫 10 MiB + 1 行。
+		// 內容用重複字符避免壓縮成本; 逐段寫, 不在記憶體裏拼整個檔案。
+		await using (var Fs = new FileStream(File, FileMode.Create, FileAccess.Write)) {
+			var Chunk = new byte[64 * 1024];
+			Array.Fill(Chunk, (byte)'x');
+			var Written = 0L;
+			while (Written < ReadFileTool.MaxFileBytes) {
+				await Fs.WriteAsync(Chunk, CancellationToken.None);
+				Written += Chunk.Length;
+			}
+			await Fs.WriteAsync("extra\n"u8.ToArray(), CancellationToken.None);
+		}
+
+		var Out = await ToolTestKit.Run(new ReadFileTool(), ToolTestKit.J(("path", File)), Tmp.Path);
+
+		T(Out.IsError, "超上限檔案應被拒讀");
+		T(Out.Content.Contains("grep", StringComparison.OrdinalIgnoreCase), $"應建議改用 grep，實際：{Out.Content}");
+		T(Out.Content.Contains($"{ReadFileTool.MaxFileBytes}"), $"應說明上限值，實際：{Out.Content}");
 		return NIL;
 	}
 }

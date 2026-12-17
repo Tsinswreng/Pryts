@@ -45,6 +45,12 @@ public partial class TestTools {
 	[Doc("CRLF 檔案要維持 CRLF，即使模型給的 old/new 用 LF。")]
 	public partial Task<nil> Edit_CrlfFile_PreservesCrlf(obj? O);
 
+	[Doc("混合換行檔案只對齊被替換片段, 其餘區域位元組原樣保留(不做整檔歸一)。")]
+	public partial Task<nil> Edit_MixedNewlines_PreservesUntouchedRegions(obj? O);
+
+	[Doc("超過 10 MiB 的檔案要拒讀, 並建議改用 grep。")]
+	public partial Task<nil> Read_OversizeFile_RejectedWithHint(obj? O);
+
 	[Doc("工作目錄外的路徑要拒絕，並說明限制。")]
 	public partial Task<nil> Read_OutsideCwd_Rejected(obj? O);
 }

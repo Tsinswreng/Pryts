@@ -60,10 +60,7 @@ public partial class ViewChat {
 
 	public partial Control MkTodoPanel(Vm Vm) {
 		// 1: 標頭：左邊是「待辦 1/3」，右邊是可折疊的切換鈕。
-		var Header = new Grid();
-		Header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		Header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-
+		var Header = new Grid().Cols("*,Auto");
 		var Title = new TextBlock {
 			FontSize = AppTheme.FontSubTitle,
 			Foreground = AppTheme.TextPrimary,
@@ -76,11 +73,7 @@ public partial class ViewChat {
 				B.OnClick(_ => Vm.ToggleTodo());
 			})
 			.Content(Todo.I18n("展開／收起"));
-
-		Grid.SetColumn(Title, 0);
-		Grid.SetColumn(Toggle, 1);
-		Header.Children.Add(Title);
-		Header.Children.Add(Toggle);
+		Header.Children(Title, Toggle);
 
 		// 2: 清單本體。唯讀文字，沒有勾選框；項目多時由內層 ScrollViewer 滾動。
 		var List = new ItemsControl();
@@ -120,8 +113,7 @@ public partial class ViewChat {
 		Scroll.IsVisible(Vm, x => x.TodoExpanded);
 
 		var Stack = new StackPanel { Spacing = 4 };
-		Stack.Children.Add(Header);
-		Stack.Children.Add(Scroll);
+		Stack.Children(Header, Scroll);
 
 		var Panel = new Border {
 			Background = ChatStyles.ToolCardBg,
@@ -201,7 +193,6 @@ public partial class ViewChat {
 			HorizontalAlignment = HAlign.Stretch,
 			MinHeight = 96,
 		};
-		Card.RowDefinitions = new RowDefinitions("*,Auto");
 
 		var Box = new TextBox {
 			AcceptsReturn = true,
@@ -221,13 +212,11 @@ public partial class ViewChat {
 
 		// 六欄: ＋ ｜ 權限 ｜ *（用量靠右, 可壓縮）｜ 模型 ｜ 送出 ｜ 停止。
 		// 用量放 Star 欄並允許省略, 視窗變窄時先讓它縮, 而不是把後面的模型與送出擠出畫面。
-		var Bottom = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Bottom.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		// 模型下拉與「未配置模型」提示互斥, 包在同一個格子裡 (StackGrid 自動落號一格一控件)。
+		var Bottom = new StackGrid(IsRow: false) {
+			Margin = new Thickness(0, 6, 0, 0),
+			ColumnSpacing = 0,
+		}.Cols("Auto,Auto,*,Auto,Auto,Auto");
 
 		var Attach = new Button {
 			Content = Todo.I18n("＋"),
@@ -249,14 +238,16 @@ public partial class ViewChat {
 			CornerRadius = ChatStyles.ZeroRadius,
 			BorderThickness = new Thickness(0),
 			Height = 28,
-			Padding = new Thickness(8, 0),
+			Padding = new Thickness(10, 0),
 		};
 		Perm.Content(new TextBlock().Text(Vm, x => x.PermDisplay));
 		var PermMenu = new MenuFlyout();
+		// MenuFlyout 不是 Panel，其 Items 是附加集合；Avalonia 的鏈式 Items() 只支援 ItemsControl，
+		// 故此處用集合 API（不在「禁止 Children.Add」的範圍——那條針對佈局容器的子項挂載）。
 		var FullItem = new MenuItem { Header = Todo.I18n("完全權限") };
-		FullItem.OnClick(_ => Vm.RunPermAsync("full", default));
+		FullItem.OnClick(_ => Vm.RunPerm("full"));
 		var RoItem = new MenuItem { Header = Todo.I18n("只讀模式") };
-		RoItem.OnClick(_ => Vm.RunPermAsync("readonly", default));
+		RoItem.OnClick(_ => Vm.RunPerm("readonly"));
 		PermMenu.Items.Add(FullItem);
 		PermMenu.Items.Add(RoItem);
 		Perm.Flyout = PermMenu;
@@ -271,6 +262,46 @@ public partial class ViewChat {
 			MaxWidth = 320,
 		};
 		Metrics.Text(Vm, x => x.UsageText);
+
+		// 模型槽: 下拉與「未配置」提示互斥。臨近控件之間不留點擊判定上的縫隙
+		// (ui-design: 視覺間隔用控件自身 Padding 表達, 不用外距撐開)。
+		var ModelSlot = new Panel();
+
+		var ModelCombo = new ComboBox {
+			MinWidth = 170,
+			MaxWidth = 260,
+			Height = 28,
+			Background = AppTheme.InputBg,
+			Foreground = AppTheme.TextPrimary,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Padding = new Thickness(8, 0),
+			PlaceholderText = Todo.I18n("未配置模型"),
+		};
+		ModelCombo.ItemsSource(Vm, x => x.Models);
+		ModelCombo.SelectedItem(Vm, x => x.SelectedModel, BindingMode.TwoWay);
+		ModelCombo.ItemTemplate(new Avalonia.Controls.Templates.FuncDataTemplate<ModelEntry>((Item, _) => {
+			if (Item is null) {
+				return null;
+			}
+			return new TextBlock {
+				Text = str.IsNullOrWhiteSpace(Item.Name) ? Item.Id : Item.Name,
+				FontSize = AppTheme.FontNormal,
+				Foreground = AppTheme.TextPrimary,
+			};
+		}));
+		ToolTip.SetTip(ModelCombo, Todo.I18n("在設定頁配置供應商與模型清單"));
+		ModelCombo.IsVisible(Vm, x => x.HasModels);
+
+		var NoModel = new TextBlock {
+			Text = Todo.I18n("未配置模型"),
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+		};
+		NoModel.IsVisible(Vm, x => !x.HasModels);
+		ToolTip.SetTip(NoModel, Todo.I18n("在設定頁配置供應商與模型清單"));
+		ModelSlot.Children(ModelCombo, NoModel);
 
 		// 送出是主動作: 方塊主色按鈕, 只放箭頭, 高度與左側按鈕對齊。
 		var Send = new Button {
@@ -296,59 +327,12 @@ public partial class ViewChat {
 			BorderThickness = new Thickness(0),
 			Height = 28,
 			Padding = new Thickness(10, 0),
-			Margin = new Thickness(8, 0, 0, 0),
 		};
 		_BtnStop = Stop;
 		Stop.OnClick(_ => Vm.Stop());
 		Stop.IsVisible(Vm, x => x.CanStop);
 
-		var ModelCombo = new ComboBox {
-			MinWidth = 170,
-			MaxWidth = 260,
-			Height = 28,
-			Background = AppTheme.InputBg,
-			Foreground = AppTheme.TextPrimary,
-			BorderThickness = new Thickness(0),
-			CornerRadius = ChatStyles.ZeroRadius,
-			Margin = new Thickness(8, 0),
-			PlaceholderText = Todo.I18n("未配置模型"),
-		};
-		ModelCombo.ItemsSource(Vm, x => x.Models);
-		ModelCombo.SelectedItem(Vm, x => x.SelectedModel, BindingMode.TwoWay);
-		ModelCombo.ItemTemplate(new Avalonia.Controls.Templates.FuncDataTemplate<ModelEntry>((Item, _) => {
-			if (Item is null) {
-				return null;
-			}
-			return new TextBlock {
-				Text = str.IsNullOrWhiteSpace(Item.Name) ? Item.Id : Item.Name,
-				FontSize = AppTheme.FontNormal,
-				Foreground = AppTheme.TextPrimary,
-			};
-		}));
-		ToolTip.SetTip(ModelCombo, Todo.I18n("在設定頁的 Models 填入模型清單（JSON 陣列，每項含 Id／Name）"));
-		ModelCombo.IsVisible(Vm, x => x.HasModels);
-		var NoModel = new TextBlock {
-			Text = Todo.I18n("未配置模型"),
-			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
-			VerticalAlignment = VAlign.Center,
-			Margin = new Thickness(8, 0),
-		};
-		NoModel.IsVisible(Vm, x => !x.HasModels);
-		Grid.SetColumn(NoModel, 3);
-		ToolTip.SetTip(NoModel, Todo.I18n("在設定頁的 Models 填入模型清單（JSON 陣列，每項含 Id／Name）"));
-
-		Grid.SetColumn(Attach, 0);
-		Grid.SetColumn(Perm, 1);
-		Grid.SetColumn(ModelCombo, 3);
-		Grid.SetColumn(Send, 4);
-		Grid.SetColumn(Stop, 5);
-		Bottom.Children.Add(Attach);
-		Bottom.Children.Add(Perm);
-		Bottom.Children.Add(ModelCombo);
-		Bottom.Children.Add(NoModel);
-		Bottom.Children.Add(Send);
-		Bottom.Children.Add(Stop);
+		Bottom.Children(Attach, Perm, Metrics, ModelSlot, Send, Stop);
 
 		var Hint = new TextBlock {
 			FontSize = AppTheme.FontSmall,
@@ -358,18 +342,9 @@ public partial class ViewChat {
 		};
 		Hint.Text(Vm, x => x.InputHint);
 		Hint.IsVisible(Vm, x => x.HasInputHint);
-		var Cont = new Grid();
-		Cont.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
-		Grid.SetRow(Hint, 0);
-		Grid.SetRow(Box, 1);
-		Grid.SetRow(Bottom, 2);
-		Cont.Children.Add(Hint);
-		Cont.Children.Add(Box);
-		Cont.Children.Add(Bottom);
-		Grid.SetRow(Cont, 0);
-		Card.RowDefinitions = new RowDefinitions("*");
-		Card.Children.Clear();
-		Card.Children.Add(Cont);
+		var Cont = new StackGrid(IsRow: true).Rows("Auto,Auto,Auto");
+		Cont.Children(Hint, Box, Bottom);
+		Card.Children(Cont);
 		return new Border {
 			Background = Brushes.Transparent,
 			Child = Card,
@@ -412,7 +387,7 @@ public partial class ViewChat {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
-		Row.Children.Add(Inner);
+		Row.Children(Inner);
 
 		// 一條訊息內的思考、正文、工具、操作列要讀成一塊: 它們之間只留 2px,
 		// 真正的段距放在用戶訊息與助手正文之前。全部用同一個 ItemMargin 時,
@@ -438,12 +413,6 @@ public partial class ViewChat {
 		return Box;
 	}
 
-	[Doc("""
-	一輪的過程摘要行：一條 33 高的按鈕，底部 0.5px 線，點一下展開或收起該輪過程。
-
-	*為何不是普通文字*: 它是這一輪唯一的折疊開關，整行可點比只點箭頭好按；
-	這與 dsh 的 TurnProcessNodeView 一致。
-	""")]
 	public partial Control MkProcessRow(VmChatProcessItem Item) {
 		var Label = new TextBlock {
 			FontSize = AppTheme.FontNormal,
@@ -460,12 +429,8 @@ public partial class ViewChat {
 		Arrow.Text(Item, x => x.Glyph);
 		var Row = new Grid {
 			MinHeight = 33,
-			ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-		};
-		Grid.SetColumn(Label, 0);
-		Grid.SetColumn(Arrow, 1);
-		Row.Children.Add(Label);
-		Row.Children.Add(Arrow);
+		}.Cols("*,Auto");
+		Row.Children(Label, Arrow);
 		var Btn = new Button {
 			Content = Row,
 			Background = Brushes.Transparent,
@@ -501,9 +466,7 @@ public partial class ViewChat {
 
 		var Display = new StackPanel { Spacing = 4 };
 		Display.IsVisible(Item, x => x.ShowDisplay);
-		Display.Children.Add(Text);
-		Display.Children.Add(Note);
-		Display.Children.Add(MkMsgFooter(Item.Text, false, Item));
+		Display.Children(Text, Note, MkMsgFooter(Item.Text, false, Item));
 
 		// 就地編輯：原文字帶入，游標在末端；儲存才截斷重送，取消恢復原樣。
 		var Editor = new TextBox {
@@ -542,13 +505,10 @@ public partial class ViewChat {
 		};
 		Cancel.OnClick(_ => _Vm?.CancelEdit(Item));
 		var EditBar = new StackPanel { Orientation = Orientation.Horizontal };
-		EditBar.Children.Add(Save);
-		EditBar.Children.Add(Cancel);
+		EditBar.Children(Save, Cancel);
 		EditBar.IsVisible(Item, x => x.IsEditing);
 
-		Stack.Children.Add(Display);
-		Stack.Children.Add(Editor);
-		Stack.Children.Add(EditBar);
+		Stack.Children(Display, Editor, EditBar);
 		return new Border {
 			Background = ChatStyles.BubbleUserBg,
 			CornerRadius = ChatStyles.ZeroRadius,
@@ -562,7 +522,7 @@ public partial class ViewChat {
 	public partial Control MkAssistantBubble(VmChatAssistantItem Item) {
 		// 组内行距要小: 思考、正文、操作列是同一條回覆的一部分, 不是三段訊息。
 		var Stack = new StackPanel { Spacing = 2 };
-		Stack.Children.Add(MkThinking(Item));
+		Stack.Children(MkThinking(Item));
 
 		var Text = new SelectableTextBlock {
 			TextWrapping = TextWrapping.Wrap,
@@ -581,9 +541,7 @@ public partial class ViewChat {
 		};
 		Mark.IsVisible(Item, x => x.IsStreaming);
 
-		Stack.Children.Add(Text);
-		Stack.Children.Add(Mark);
-		Stack.Children.Add(MkMsgFooter(Item.Text, true, Item));
+		Stack.Children(Text, Mark, MkMsgFooter(Item.Text, true, Item));
 		// 助手正文不再套框: DSH 的行形態是「文字直接排在行裡」, 只有用戶訊息才有底色。
 		return new Border {
 			Background = Brushes.Transparent,
@@ -632,26 +590,59 @@ public partial class ViewChat {
 		Body.IsVisible(Item, x => x.ShowThinkingBody);
 
 		var Stack = new StackPanel { Spacing = 2 };
-		Stack.Children.Add(Header);
-		Stack.Children.Add(Body);
+		Stack.Children(Header, Body);
 		return Stack;
 	}
 
 	public partial Control MkToolCard(VmChatToolItem Item) {
 		var Stack = new StackPanel { Spacing = 4 };
 
-		// 1: 標頭：狀態色塊＋工具名置左，狀態文字／耗時／「參數」切換鈕置右。
+		// 1: 標頭內容：狀態色塊＋工具名＋狀態文字＋耗時＋箭頭指示器，排成一行。
 		// 照 dsh 的過程行: 33 高、無卡片底、只有一條 0.5px 下邊線。
-		var Head = new Grid {
+		var HeadContent = new Grid {
 			ColumnSpacing = 8,
 			MinHeight = 33,
-		};
-		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-		Head.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+		}.Cols("Auto,*,Auto,Auto,Auto");
+		HeadContent.Children(
+			MkToolDot(Item),
+			MkToolName(Item),
+			MkToolState(Item),
+			MkToolElapsed(Item),
+			MkToolChevron(Item)
+		);
 
+		// 2: 標頭本身就是折疊開關：整行可點（dsh DisclosureRow 的 expandOnRowClick），
+		//    箭頭只是指示器、不是唯一點擊區；運行中不可收起（沒有內容可收）。
+		var Head = new Button {
+			Content = HeadContent,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0, 0, 0, 0.5),
+			BorderBrush = ChatStyles.ToolCardBorder,
+			CornerRadius = ChatStyles.ZeroRadius,
+			Padding = new Thickness(0),
+			HorizontalAlignment = HAlign.Stretch,
+			HorizontalContentAlignment = HAlign.Stretch,
+			Cursor = new Cursor(StandardCursorType.Hand),
+		};
+		Head.OnClick(_ => Item.ToggleCard());
+		// 運行中尚無結果可看，整行仍可點但先不給「已展開」的視覺；到達結果後第一次點擊展開。
+		Head.IsEnabled(Item, x => x.HasResult);
+
+		// 3: 展開體：參數與結果。只有展開時才掛在樹上（dsh 的 `{open && children}`）。
+		var Body = new StackPanel { Spacing = 4 };
+		Body.IsVisible(Item, x => x.ShowBody);
+		Body.Children(MkToolArgsBox(Item), MkToolResultBox(Item));
+		Stack.Children(Head, Body);
+
+		return new Border {
+			Background = Brushes.Transparent,
+			Padding = new Thickness(0, 0, 0, 2),
+			HorizontalAlignment = HAlign.Stretch,
+			Child = Stack,
+		};
+	}
+
+	private partial Control MkToolDot(VmChatToolItem Item) {
 		var Dot = new Border {
 			Width = 8,
 			Height = 8,
@@ -659,7 +650,10 @@ public partial class ViewChat {
 			VerticalAlignment = VAlign.Center,
 		};
 		Dot.Background(Item, x => x.StateBrush);
+		return Dot;
+	}
 
+	private partial Control MkToolName(VmChatToolItem Item) {
 		var Name = new TextBlock {
 			Text = Item.Name,
 			FontSize = AppTheme.FontNormal,
@@ -667,14 +661,20 @@ public partial class ViewChat {
 			VerticalAlignment = VAlign.Center,
 			TextTrimming = TextTrimming.CharacterEllipsis,
 		};
+		return Name;
+	}
 
+	private partial Control MkToolState(VmChatToolItem Item) {
 		var State = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			VerticalAlignment = VAlign.Center,
 		};
 		State.Text(Item, x => x.StateText);
 		State.Foreground(Item, x => x.StateBrush);
+		return State;
+	}
 
+	private partial Control MkToolElapsed(VmChatToolItem Item) {
 		var Elapsed = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
@@ -682,34 +682,27 @@ public partial class ViewChat {
 		};
 		Elapsed.Text(Item, x => x.ElapsedText);
 		Elapsed.IsVisible(Item, x => x.HasElapsed);
+		return Elapsed;
+	}
 
-		// 單一折疊鈕: DSH 的行形態只有一個 chevron, 不是兩顆切換鈕。
-		var Toggle = new Button()
-			.With(B => {
-				B.OnClick(_ => {
-					Item.CardExpanded = !Item.CardExpanded;
-					Item.ResultExpanded = Item.CardExpanded;
-				});
-				B.FontSize = AppTheme.FontSmall;
-				B.Padding = new Thickness(8, 2, 8, 2);
-				B.MinWidth = 32;
-				B.Background = Brushes.Transparent;
-				B.BorderThickness = new Thickness(0);
-			});
-		Toggle.Content(Item, x => x.HeaderGlyph);
+	[Doc("""
+	右側的折疊指示箭頭。
+	*純指示器*: 點擊區是整行（dsh DisclosureRow 的 expandOnRowClick），
+	箭頭只告訴使用者「點了會展開還是收起」，不是唯一可點的地方。
+	運行中還沒有結果可看，箭頭藏起來以免誤導。
+	""")]
+	private partial Control MkToolChevron(VmChatToolItem Item) {
+		var Chevron = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+		};
+		Chevron.Text(Item, x => x.HeaderGlyph);
+		Chevron.IsVisible(Item, x => x.HasResult);
+		return Chevron;
+	}
 
-		Grid.SetColumn(Dot, 0);
-		Grid.SetColumn(Name, 1);
-		Grid.SetColumn(State, 2);
-		Grid.SetColumn(Elapsed, 3);
-		Grid.SetColumn(Toggle, 4);
-		Head.Children.Add(Dot);
-		Head.Children.Add(Name);
-		Head.Children.Add(State);
-		Head.Children.Add(Elapsed);
-		Head.Children.Add(Toggle);
-
-		// 2: 參數區塊。等寬字、可折疊、超高時由內層 ScrollViewer 滾動。
+	private partial Control MkToolArgsBox(VmChatToolItem Item) {
 		var ArgsText = new TextBlock {
 			Text = Item.ArgsDisplay,
 			FontFamily = ChatStyles.MonoFont,
@@ -725,23 +718,16 @@ public partial class ViewChat {
 			Padding = new Thickness(6),
 			Content = ArgsText,
 		};
-		ArgsScroll.IsVisible(Item, x => x.CardExpanded);
+		return ArgsScroll;
+	}
 
-		// 3: 結果區塊。標題隨成敗改變，正文超長時截斷（全文仍在 Vm 裡，可複製）。
-		var ResultHead = new Grid();
-		ResultHead.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-		ResultHead.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-
+	private partial Control MkToolResultBox(VmChatToolItem Item) {
 		var ResultTitle = new TextBlock {
 			FontSize = AppTheme.FontSmall,
 			Foreground = AppTheme.TextMuted,
 			VerticalAlignment = VAlign.Center,
 		};
 		ResultTitle.Text(Item, x => x.ResultHeader);
-
-		Grid.SetColumn(ResultTitle, 0);
-		ResultHead.Children.Add(ResultTitle);
-		ResultHead.IsVisible(Item, x => x.ShowBody);
 
 		var ResultText = new SelectableTextBlock {
 			FontFamily = ChatStyles.MonoFont,
@@ -759,22 +745,9 @@ public partial class ViewChat {
 			Padding = new Thickness(6),
 			Content = ResultText,
 		};
-		ResultScroll.IsVisible(Item, x => x.ShowBody);
-
-		Stack.Children.Add(Head);
-		Stack.Children.Add(ArgsScroll);
-		Stack.Children.Add(ResultHead);
-		Stack.Children.Add(ResultScroll);
-
-		return new Border {
-			Background = Brushes.Transparent,
-			BorderBrush = ChatStyles.ToolCardBorder,
-			BorderThickness = new Thickness(0, 0, 0, 0.5),
-			CornerRadius = ChatStyles.ZeroRadius,
-			Padding = new Thickness(0, 0, 0, 2),
-			HorizontalAlignment = HAlign.Stretch,
-			Child = Stack,
-		};
+		var Box = new StackPanel { Spacing = 4 };
+		Box.Children(ResultTitle, ResultScroll);
+		return Box;
 	}
 
 	public partial Control MkErrBox(VmChatErrItem Item) {
@@ -968,14 +941,14 @@ public partial class ViewChat {
 		};
 		// 編輯模式中整條操作列收起，避免誤按。
 		Bar.IsVisible(Item, x => x.ShowDisplay);
-		Bar.Children.Add(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
+		Bar.Children(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
 		// 助手沒有「編輯」：它走截斷重發，語義不同；只有用戶訊息能編輯。
 		if (!IsAssistant) {
-			Bar.Children.Add(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.BeginEdit((VmChatUserItem)Item)));
+			Bar.Children(MkFootBtn(Todo.I18n("編輯"), () => _Vm?.BeginEdit((VmChatUserItem)Item)));
 		}
-		Bar.Children.Add(MkFootBtn(Todo.I18n("刪除"), () => _Vm?.DeleteTurnOf(Item.TurnStartId)));
+		Bar.Children(MkFootBtn(Todo.I18n("刪除"), () => _Vm?.DeleteTurnOf(Item.TurnStartId)));
 		if (IsAssistant) {
-			Bar.Children.Add(MkFootBtn(Todo.I18n("重新生成"), () => _Vm?.Regenerate()));
+			Bar.Children(MkFootBtn(Todo.I18n("重新生成"), () => _Vm?.Regenerate()));
 		}
 		// 右側時間: 與 DSH 一樣, 每條訊息都能看出是哪一刻。
 		var Time = new TextBlock {
@@ -985,7 +958,7 @@ public partial class ViewChat {
 			Margin = new Thickness(8, 0, 0, 0),
 		};
 		Time.Text(Item, x => x.MetaText);
-		Bar.Children.Add(Time);
+		Bar.Children(Time);
 		// 預設低調，滑入該行才明顯：不搶正文的視線。
 		Bar.Opacity = 0.35;
 		Bar.PointerEntered += (_, _) => Bar.Opacity = 1;

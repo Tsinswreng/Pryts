@@ -13,7 +13,6 @@ using Pryts.Core.Infra.Cfg;
 using Pryts.Core.Domains.User.Svc;
 using Pryts.Client.Net;
 using Pryts.Ui.Views.Main;
-using Pryts.Ui.Views.Account;
 
 [Doc($$"""
 UI 層的依賴注入裝配（程序集 `Pryts.Core.Ui` → {nameof(DiUi)}）。
@@ -54,15 +53,10 @@ public static class DiUi {
 		z.AddSingleton<IHttpCaller, HttpCaller>();
 		z.AddSingleton<ISvcUser, ClientUser>();
 
-		// 5: ViewModel：每次建立視圖一份，避免上一頁的輸入殘留到下一頁。
-		//    VmMain 刻意不註冊：它沒有任何依賴，且構造器是 protected（禁止外部 new）。
-		//    容器對「已註冊但無法建構」的服務會直接拋，不會回 null，
-		//    故 Di.DiOrMk<VmMain>() 的「退回 Mk()」分支永遠走不到，反而讓視圖一建立就崩。
-		//    交給 DiOrMk 走 Mk() 即可。
-		z.AddTransient<VmAccount>();
-
-		// 轡的視圖模型: 有依賴, 必須由容器建, 不能走 Mk() 退回。
-		// 主窗體要會話存儲與引擎; 對話區要引擎。
+		// 5: 轡的視圖模型: 有依賴, 必須由容器建, 不能走 Mk() 退回。
+		//    主窗體要會話存儲與引擎; 對話區要引擎。
+		//    VmMain/VmChat 註冊爲瞬時: 每次建立視圖一份, 避免上一頁的輸入殘留到下一頁。
+		//    （模板示範的 VmAccount 已隨 Account 視圖一同移除, 見 _Doc 模板遺骸記錄。）
 		z.AddTransient<Pryts.Ui.Views.Main.VmMain>();
 		z.AddTransient<Pryts.Ui.Views.Chat.VmChat>();
 

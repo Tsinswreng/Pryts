@@ -79,7 +79,7 @@ public partial class VmMain {
 			if (Target is not null) {
 				ActivateSession(Target);
 			} else {
-				_PendingSelectId = New.Id;
+				PendingSelectId = New.Id;
 				Reload();
 			}
 		} catch (Exception Ex) {
@@ -95,12 +95,12 @@ public partial class VmMain {
 
 	[Doc("清單重讀後，若有等待中的會話 id 就選中它；找不到就丟棄。回傳是否套用了。")]
 	private partial bool TryApplyPendingSelection() {
-		if (str.IsNullOrWhiteSpace(_PendingSelectId)) {
+		if (str.IsNullOrWhiteSpace(PendingSelectId)) {
 			return false;
 		}
 
-		var Meta = Sessions.FirstOrDefault(One => One.Id == _PendingSelectId);
-		_PendingSelectId = "";
+		var Meta = Sessions.FirstOrDefault(One => One.Id == PendingSelectId);
+		PendingSelectId = "";
 		if (Meta is null) {
 			return false;
 		}
@@ -158,8 +158,8 @@ public partial class VmMain {
 			// 有待選中的新會話時先套用它，避免先自動選第一個、再被覆蓋。
 			if (TryApplyPendingSelection()) {
 				// 刪除當前會話後，清單已重讀；這時才把對話區切到下一個。
-				if (_ActivateAfterDelete) {
-					_ActivateAfterDelete = false;
+				if (ActivateAfterDelete) {
+					ActivateAfterDelete = false;
 					if (SelectedSession is not null) {
 						SessionActivated?.Invoke(SelectedSession.Id);
 					}
@@ -196,7 +196,7 @@ public partial class VmMain {
 		}
 
 		// 2: 新會話還沒進清單（fork／重新生成剛建立）：記下 id，重讀後再選。
-		_PendingSelectId = SessId;
+		PendingSelectId = SessId;
 		Reload();
 	}
 
@@ -222,8 +222,8 @@ public partial class VmMain {
 			: null;
 
 		// 2: 清掉選中項，重讀後由 pending 選中；再通知對話區開啟。
-		_PendingSelectId = Next?.Id ?? "";
-		_ActivateAfterDelete = Next is not null;
+		PendingSelectId = Next?.Id ?? "";
+		ActivateAfterDelete = Next is not null;
 		SelectedSession = null;
 		await Load(Ct);
 		return NIL;
@@ -357,7 +357,7 @@ public partial class VmMain {
 		}
 	}
 
-	public partial str SubagentText => Todo.I18n("子智能體 0");
+	public partial str SubagentText => Todo.I18n($"子智能體 {SubagentCount}");
 
 	public partial str JobText => Todo.I18n("▣ 0");
 
@@ -368,165 +368,13 @@ public partial class VmMain {
 		}
 	}
 
-	public partial bool IsChatTab => ActiveTab == "對話";
+	public partial bool IsChatTab => ActiveTab == ETab.Chat;
 
-	public partial bool IsTrailTab => ActiveTab == "軌跡";
+	public partial bool IsTrailTab => ActiveTab == ETab.Trail;
 
-	public partial void SelectTab(str Name) {
-		ActiveTab = Name;
+	public partial void SelectTab(ETab Tab) {
+		ActiveTab = Tab;
 	}
 }
 
 
-public partial class VmMain {
-	[Doc("狀態列刷新是否正在跑；避免定時器與選中變更重疊。")]
-	bool _StatsBusy;
-
-	str _TurnStepsText = Todo.I18n("0 輪 0 步 · 0 tok/s");
-	public partial str TurnStepsText => _TurnStepsText;
-
-	str _UsageText = Todo.I18n("0 tok · 緩存命中 0%");
-	public partial str UsageText => _UsageText;
-
-	str _ContextText = "0%";
-	public partial str ContextText => _ContextText;
-
-	f64 _ContextPercent;
-	public partial f64 ContextPercent => _ContextPercent;
-
-	i32 _QuotaUsed;
-	public partial i32 QuotaUsed => _QuotaUsed;
-
-	i32 _QuotaLimit;
-	public partial i32 QuotaLimit => _QuotaLimit;
-
-	public partial void ToggleMore() {
-		IsMoreOpen = !IsMoreOpen;
-	}
-
-	public partial void BeginQuotaEdit() {
-		QuotaLimitDraft = QuotaLimit;
-	}
-
-	public partial void IncreaseQuotaDraft() {
-		QuotaLimitDraft = Math.Min(999, QuotaLimitDraft + 1);
-	}
-
-	public partial void DecreaseQuotaDraft() {
-		QuotaLimitDraft = Math.Max(0, QuotaLimitDraft - 1);
-	}
-
-	public partial void ConfirmQuota() {
-		var Value = Math.Clamp(QuotaLimitDraft, 0, 999);
-		try {
-			if (AppCfg.Inst.Writable is null) {
-				StatusText = Todo.I18n("未就緒：配置沒有可寫源，配額未保存");
-				return;
-			}
-			AppCfg.Inst.SetNoSave(KeysAppCfg.SubagentMaxPerSess, Value);
-			AppCfg.Inst.Save();
-			_QuotaLimit = Value;
-			QuotaLimitDraft = Value;
-			OnPropertyChanged(nameof(QuotaText));
-			StatusText = Todo.I18n($"配額已更新：{Value}");
-			RefreshStats();
-		} catch (Exception Ex) {
-			StatusText = Todo.I18n($"配額保存失敗：{Ex.Message}");
-		}
-	}
-
-	public partial void RefreshStats() {
-		if (_StatsBusy) {
-			return;
-		}
-		if (Store is null || SelectedSession is null) {
-			_TurnStepsText = Todo.I18n("0 輪 0 步 · 0 tok/s");
-			_UsageText = Todo.I18n("0 tok · 緩存命中 0%");
-			_ContextText = "0%";
-			_ContextPercent = 0;
-			NotifyMetrics();
-			return;
-		}
-		_StatsBusy = true;
-		Fire(RefreshStatsAsync(default));
-	}
-
-	private partial async Task<nil> RefreshStatsAsync(CT Ct) {
-		try {
-			var Sess = SelectedSession;
-			if (Store is null || Sess is null) {
-				return NIL;
-			}
-			var TurnCount = 0;
-			var StepCount = 0;
-			var InTokens = 0L;
-			var OutTokens = 0L;
-			var CacheTokens = 0L;
-			var LastIn = 0L;
-			var FirstTs = 0L;
-			var LastTs = 0L;
-
-			await foreach (var Ev in Store.Read(Sess.Id, Ct)) {
-				if (FirstTs == 0) {
-					FirstTs = Ev.Ts;
-				}
-				LastTs = Ev.Ts;
-				switch (Ev.Type) {
-					case ESessEvType.TurnStart:
-						TurnCount++;
-						break;
-					case ESessEvType.AssistantMsg:
-						StepCount++;
-						break;
-					case ESessEvType.Usage:
-						InTokens += Ev.InTokens ?? 0;
-						OutTokens += Ev.OutTokens ?? 0;
-						CacheTokens += Ev.CacheHitTokens ?? 0;
-						LastIn = Ev.InTokens ?? LastIn;
-						break;
-				}
-			}
-
-			var Seconds = Math.Max(1.0, (LastTs - FirstTs) / 1000.0);
-			var Tps = OutTokens / Seconds;
-			_TurnStepsText = Todo.I18n($"{TurnCount} 輪 {StepCount} 步 · {Tps:0} tok/s");
-			var CacheRate = InTokens > 0 ? CacheTokens * 100.0 / InTokens : 0;
-			_UsageText = Todo.I18n($"{FmtTokens(InTokens + OutTokens)} tok · 緩存命中 {CacheRate:0}%");
-			var Pct = Math.Clamp(LastIn * 100.0 / AppTheme.ContextWindowTokens, 0, 100);
-			_ContextPercent = Pct;
-			_ContextText = $"{Pct:0}%";
-			NotifyMetrics();
-
-			_QuotaLimit = Math.Max(0, AppCfg.Inst.Get(KeysAppCfg.SubagentMaxPerSess));
-			// 子智能體數量直接從已載入的清單數, 不再每五秒掃一次會話目錄。
-			_QuotaUsed = Sessions.Count(M => string.Equals(M.ParentId, Sess.Id, StringComparison.Ordinal));
-			OnPropertyChanged(nameof(QuotaText));
-		} catch (OperationCanceledException) {
-		} catch (Exception Ex) {
-			AppLog.Warn($"Session stats refresh failed: {Ex.Message}");
-		} finally {
-			_StatsBusy = false;
-		}
-		return NIL;
-	}
-
-	void NotifyMetrics() {
-		OnPropertyChanged(nameof(TurnStepsText));
-		OnPropertyChanged(nameof(UsageText));
-		OnPropertyChanged(nameof(ContextText));
-		OnPropertyChanged(nameof(ContextPercent));
-	}
-
-	private static partial str FmtTokens(i64 N) {
-		if (N >= 1_000_000_000) {
-			return $"{N / 1_000_000_000.0:0.#}B";
-		}
-		if (N >= 1_000_000) {
-			return $"{N / 1_000_000.0:0.#}M";
-		}
-		if (N >= 1_000) {
-			return $"{N / 1_000.0:0.#}K";
-		}
-		return N.ToString();
-	}
-}

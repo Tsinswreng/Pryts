@@ -241,6 +241,12 @@ public partial class VmChatToolItem {
 	public partial void ToggleResult() {
 		ResultExpanded = !ResultExpanded;
 	}
+
+	public partial void ToggleCard() {
+		// 卡與結果同一開關：整行點擊就是「看／不看這個工具做了甚麼」，兩者沒有理由分頭行動。
+		CardExpanded = !CardExpanded;
+		ResultExpanded = CardExpanded;
+	}
 }
 
 public partial class VmChatErrItem {

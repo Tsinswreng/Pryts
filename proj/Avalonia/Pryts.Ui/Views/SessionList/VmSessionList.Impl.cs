@@ -172,4 +172,26 @@ public partial class VmSessionList {
 		StatusText = Todo.I18n($"已歸檔會話（本地隱藏）：{TitleOf(Meta)}");
 		FilterChanged?.Invoke();
 	}
+
+	public partial void CopyId(SessMeta Meta) {
+		// 範-11: 異步工作由 Vm 的 Fire 啟動，事件處理器（選單項）不再 async void。
+		Fire(CopyIdAsync(Meta, default));
+	}
+
+	private partial async Task<nil> CopyIdAsync(SessMeta Meta, CT Ct) {
+		if (Meta is null || str.IsNullOrWhiteSpace(Meta.Id)) {
+			return NIL;
+		}
+		try {
+			if (ClipboardSetText is null) {
+				StatusText = Todo.I18n("複製失敗：剪貼簿不可用");
+				return NIL;
+			}
+			await ClipboardSetText(Meta.Id);
+			StatusText = Todo.I18n($"已複製 Session ID：{Meta.Id}");
+		} catch (Exception Ex) {
+			StatusText = Todo.I18n($"複製失敗：{Ex.Message}");
+		}
+		return NIL;
+	}
 }
