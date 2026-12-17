@@ -2,6 +2,7 @@ namespace Pryts.Biz.Agent.Tools;
 
 using System.Text;
 using System.Text.RegularExpressions;
+using Pryts.Biz.Agent;
 using Pryts.Core.Llm;
 using Pryts.Core.Tools;
 
@@ -163,31 +164,16 @@ public partial class GrepTool {
 		}
 
 		try {
-			await using var Fs = new FileStream(
-				Full
-				,FileMode.Open
-				,FileAccess.Read
-				,FileShare.ReadWrite | FileShare.Delete
-				,bufferSize: 8192
-				,FileOptions.Asynchronous | FileOptions.SequentialScan
-			);
+			// 2: 共用開檔入口(共享讀＋UTF-8＋BOM 偵測)——與 ReadFileTool、會話存儲同一個出處。
+			await using var Fs = TextFileOpen.OpenSharedRead(Full);
 
-			// 2: 二進位偵測。只看開頭 8 KiB，足以涵蓋大多數二進位格式的魔數區。
-			var Head = new byte[8192];
-			var HeadLen = await Fs.ReadAsync(Head.AsMemory(), Ct);
-			if (Array.IndexOf(Head, (byte)0, 0, HeadLen) >= 0) {
+			// 3: 二進位偵測。只看開頭 8 KiB，足以涵蓋大多數二進位格式的魔數區。
+			if (await TextFileOpen.HeadHasNulAsync(Fs, Ct)) {
 				return null;
 			}
-			Fs.Position = 0;
 
-			// 3: 逐行匹配。
-			using var Reader = new StreamReader(
-				Fs
-				,new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
-				,detectEncodingFromByteOrderMarks: true
-				,bufferSize: 8192
-				,leaveOpen: false
-			);
+			// 4: 逐行匹配。
+			using var Reader = TextFileOpen.MkReader(Fs);
 			i64 LineNo = 0;
 			while (true) {
 				var Line = await Reader.ReadLineAsync(Ct);

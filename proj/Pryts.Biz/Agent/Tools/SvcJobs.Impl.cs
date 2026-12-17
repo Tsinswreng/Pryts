@@ -8,7 +8,7 @@ using Pryts.Core;
 // 實現文件：只放 SvcJobs 的函數實現，聲明見 SvcJobs.cs。
 public partial class SvcJobs {
 	public partial str Start(str SessId, str Command, str Cwd, str BashPath, i64 TimeoutMs) {
-		var Seq = Interlocked.Increment(ref _NextSeq);
+		var Seq = Interlocked.Increment(ref NextSeq);
 		var Job = new JobState {
 			Id = $"job-{Seq}",
 			SessId = SessId,
@@ -18,20 +18,9 @@ public partial class SvcJobs {
 			StartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
 		};
 
-		// 1: 組裝進程。用 ArgumentList 傳 `-c` 與命令，避免自己拼引號時被命令內的引號逃逸。
-		var Psi = new ProcessStartInfo {
-			FileName = BashPath,
-			WorkingDirectory = Cwd,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			// 與前台 BashTool 一致: 子進程輸出一律按 UTF-8 解; 主控台碼頁會讓中文變亂碼。
-			StandardOutputEncoding = new UTF8Encoding(false),
-			StandardErrorEncoding = new UTF8Encoding(false),
-		};
-		Psi.ArgumentList.Add("-c");
-		Psi.ArgumentList.Add(Command);
+		// 1: 進程組裝走共用工廠(與前臺 BashTool 同一份編碼與引號策略);
+		//    背景任務要多一個 Exit 事件, 在工廠結果上自己補。
+		var Psi = BashProcessFactory.MkStartInfo(BashPath, Cwd, Command);
 
 		var Proc = new Process {
 			StartInfo = Psi,
@@ -40,6 +29,11 @@ public partial class SvcJobs {
 		Job.Proc = Proc;
 
 		// 2: 起不來就讓例外傳回工具層，那裡會轉成清楚的錯誤；不要留一個假的任務。
+		//    *同步阻塞的理由*: 這裡是 fire path 的例外收尾——spill 檔剛開(或還沒開),
+		//    要在把例外丟回去之前保證檔案控制代碼已釋放, 否則 Windows 上這個 spill 檔
+		//    會被本進程一直佔着, 測試的臨時目錄清理與使用者的刪除都會失敗。
+		//    控制代碼釋放是純記憶體操作+一次關檔, 阻塞長度可忽略, 不值得為它開背景任務
+		//    再把例外傳遞弄複雜。
 		try {
 			Proc.Start();
 		} catch {
@@ -80,8 +74,8 @@ public partial class SvcJobs {
 			_ = OnExitedAsync(Job);
 		}
 
-		lock (_Gate) {
-			_Jobs[Job.Id] = Job;
+		lock (Gate) {
+			Jobs[Job.Id] = Job;
 		}
 
 		// 4: 超時由獨立任務盯；`<= 0` 表示不設超時。
@@ -94,8 +88,8 @@ public partial class SvcJobs {
 
 	public partial IList<JobInfo> List(str SessId) {
 		List<JobState> Snapshot;
-		lock (_Gate) {
-			Snapshot = _Jobs.Values
+		lock (Gate) {
+			Snapshot = Jobs.Values
 				.Where(J => J.SessId == SessId)
 				.OrderBy(J => J.Seq)
 				.ToList();
@@ -202,8 +196,8 @@ public partial class SvcJobs {
 
 	public partial i32 KillSess(str SessId) {
 		List<JobState> Snapshot;
-		lock (_Gate) {
-			Snapshot = _Jobs.Values.Where(J => J.SessId == SessId).ToList();
+		lock (Gate) {
+			Snapshot = Jobs.Values.Where(J => J.SessId == SessId).ToList();
 		}
 
 		i32 Count = 0;
@@ -221,9 +215,9 @@ public partial class SvcJobs {
 
 	public partial void Dispose() {
 		List<JobState> Snapshot;
-		lock (_Gate) {
-			Snapshot = _Jobs.Values.ToList();
-			_Jobs.Clear();
+		lock (Gate) {
+			Snapshot = Jobs.Values.ToList();
+			Jobs.Clear();
 		}
 
 		foreach (var Job in Snapshot) {
@@ -234,8 +228,8 @@ public partial class SvcJobs {
 
 	[Doc("按會話與 id 找任務；不屬於該會話時回 null，做到會話隔離。")]
 	JobState? Find(str SessId, str JobId) {
-		lock (_Gate) {
-			if (!_Jobs.TryGetValue(JobId, out var Job)) {
+		lock (Gate) {
+			if (!Jobs.TryGetValue(JobId, out var Job)) {
 				return null;
 			}
 			return Job.SessId == SessId ? Job : null;
@@ -312,15 +306,15 @@ public partial class SvcJobs {
 	[Doc("按數量上限丟棄最舊的已結束任務，並釋放進程句柄。")]
 	void TrimFinished(str SessId) {
 		List<JobState> ToDispose = [];
-		lock (_Gate) {
-			var Finished = _Jobs.Values
+		lock (Gate) {
+			var Finished = Jobs.Values
 				.Where(J => J.SessId == SessId && !J.Running)
 				.OrderBy(J => J.Seq)
 				.ToList();
 			while (Finished.Count > MaxFinishedJobsPerSess) {
 				var Old = Finished[0];
 				Finished.RemoveAt(0);
-				if (_Jobs.Remove(Old.Id)) {
+				if (Jobs.Remove(Old.Id)) {
 					ToDispose.Add(Old);
 				}
 			}
@@ -341,9 +335,9 @@ public partial class SvcJobs {
 		}
 
 		JobState? Removed = null;
-		lock (_Gate) {
-			if (_Jobs.TryGetValue(Job.Id, out var Cur) && ReferenceEquals(Cur, Job)) {
-				_Jobs.Remove(Job.Id);
+		lock (Gate) {
+			if (Jobs.TryGetValue(Job.Id, out var Cur) && ReferenceEquals(Cur, Job)) {
+				Jobs.Remove(Job.Id);
 				Removed = Job;
 			}
 		}
@@ -410,21 +404,10 @@ public partial class SvcJobs {
 		Job.SpillQueue?.Writer.TryWrite(Line);
 	}
 
-	[Doc("殺整個進程樹；進程已結束或和平臺不支援時回 false。")]
+	[Doc("殺整個進程樹；進程已結束或和平臺不支援時回 false。共用 helper 見 BashProcessFactory。")]
 	static bool KillProcess(JobState Job) {
-		try {
-			var Proc = Job.Proc;
-			if (Proc is null || Proc.HasExited) {
-				return false;
-			}
-			Proc.Kill(entireProcessTree: true);
-			return true;
-		} catch (Exception ex) when (
-			ex is InvalidOperationException
-			or NotSupportedException
-			or Win32Exception
-		) {
-			return false;
-		}
+		// 組裝與終結的共用出處都在 BashProcessFactory; 這裡只補「任務沒有進程」的判斷。
+		var Proc = Job.Proc;
+		return Proc is not null && BashProcessFactory.TryKillTree(Proc);
 	}
 }

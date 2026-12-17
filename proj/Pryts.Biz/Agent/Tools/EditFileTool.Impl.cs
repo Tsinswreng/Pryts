@@ -56,38 +56,41 @@ public partial class EditFileTool {
 			var BomLen = HasBom ? 3 : 0;
 			var Text = new UTF8Encoding(false).GetString(Raw, BomLen, Raw.Length - BomLen);
 
-			// 5: 對齊換行風格。先判斷檔案用哪一種，再把 old/new 正規化過去。
-			var Newline = Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-			var OldAligned = NormalizeNewlines(Old, Newline);
-			var NewAligned = NormalizeNewlines(New, Newline);
+			// 5: 定位匹配(含換行對齊的兩種形態), 每個匹配處帶它鄰近的換行風格。
+			var Matches = LocateMatches(Text, Old);
 
-			// 6: 先試原樣，再試對齊後的字串；兩者相同時不重複計。
-			var Needle = Old;
-			var Count = CountOccurrences(Text, Needle);
-			if (Count == 0 && OldAligned != Old) {
-				Needle = OldAligned;
-				Count = CountOccurrences(Text, Needle);
-			}
-
-			// 7: 匹配數不是 1（且未允許全替換）就回錯，且不寫檔。
-			if (Count == 0) {
+			// 6: 匹配數不是 1（且未允許全替換）就回錯，且不寫檔。
+			if (Matches.Count == 0) {
 				return ToolOuts.Err(
 					$"`old` was not found in {Full} (0 occurrences). "
 					+ "Check the exact text, including indentation and line endings. The file was not modified."
 				);
 			}
-			if (!ReplaceAll && Count > 1) {
+			if (!ReplaceAll && Matches.Count > 1) {
 				return ToolOuts.Err(
-					$"`old` matches {Count} times in {Full}; provide more surrounding context "
+					$"`old` matches {Matches.Count} times in {Full}; provide more surrounding context "
 					+ "or set `replaceAll` to true. The file was not modified."
 				);
 			}
 
-			// 8: 替換。replaceAll 時一次換掉全部；否則只有一處，Replace 與定點替換等價。
-			var Replaced = Text.Replace(Needle, NewAligned, StringComparison.Ordinal);
+			// 7: 逐段重建。未觸碰的區間原樣複製(不做整檔歸一——混合換行檔的其他區域保持原樣);
+			//    每個被替換片段的 `new` 按該處鄰近風格對齊換行。
+			var Sb = new StringBuilder(Text.Length);
+			i64 Cursor = 0;
+			foreach (var (Start, Len, Newline) in Matches) {
+				// 先補上「上一個匹配結束到本匹配開始」之間的原文, 一個字符不改。
+				if (Start > Cursor) {
+					Sb.Append(Text[(int)Cursor..(int)Start]);
+				}
+				Sb.Append(NormalizeNewlines(New, Newline));
+				Cursor = Start + Len;
+			}
+			if (Cursor < Text.Length) {
+				Sb.Append(Text[(int)Cursor..]);
+			}
 
-			// 9: 寫回，保留原本的 BOM 有無。
-			var Body = new UTF8Encoding(false).GetBytes(Replaced);
+			// 8: 寫回，保留原本的 BOM 有無。
+			var Body = new UTF8Encoding(false).GetBytes(Sb.ToString());
 			if (HasBom) {
 				var Out = new byte[3 + Body.Length];
 				Out[0] = 0xEF;
@@ -99,7 +102,7 @@ public partial class EditFileTool {
 				await File.WriteAllBytesAsync(Full, Body, Ct);
 			}
 
-			return ToolOuts.Ok($"Replaced {Count} occurrence(s) in {Full}");
+			return ToolOuts.Ok($"Replaced {Matches.Count} occurrence(s) in {Full}");
 		} catch (Exception ex) when (
 			ex is IOException
 			or UnauthorizedAccessException
@@ -109,8 +112,7 @@ public partial class EditFileTool {
 		}
 	}
 
-	[Doc("把任意換行風格統一成指定的換行；先用 LF 中轉，避免 CRLF 被拆成兩個換行。")]
-	static str NormalizeNewlines(str S, str Newline) {
+	private static partial str NormalizeNewlines(str S, str Newline) {
 		if (Newline == "\n") {
 			return S.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 		}
@@ -119,7 +121,6 @@ public partial class EditFileTool {
 			.Replace("\n", Newline, StringComparison.Ordinal);
 	}
 
-	[Doc("數不重疊的出現次數；`needle` 由調用方保證非空。")]
 	static i64 CountOccurrences(str Haystack, str Needle) {
 		i64 Count = 0;
 		var Idx = 0;
@@ -132,5 +133,42 @@ public partial class EditFileTool {
 			Idx = Hit + Needle.Length;
 		}
 		return Count;
+	}
+
+	private static partial IList<(i64 Start, i64 Len, str Newline)> LocateMatches(str Text, str Old) {
+		// 1: 先按原樣找; 模型多數時候貼的就是檔案原文(含正確換行)。
+		var Matches = new List<(i64, i64, str)>();
+		CollectExact(Text, Old, Old, Matches);
+
+		// 2: 原樣零命中才試對齊後的形態。檔案整體可能是 CRLF 或 LF,
+		//    兩種對齊各試一次; 與原樣相同的那種不必重複。
+		if (Matches.Count == 0) {
+			var OldLf = NormalizeNewlines(Old, "\n");
+			var OldCrlf = NormalizeNewlines(Old, "\r\n");
+			// 檔案裡實際出現哪種換行, 就用哪種對齊形態去找; 都有的混合檔兩種都試,
+			// 各自的命中處帶各自風格——未觸碰區域的混合風格不受影響。
+			if (OldCrlf != Old && Text.Contains("\r\n", StringComparison.Ordinal)) {
+				CollectExact(Text, OldCrlf, "\r\n", Matches);
+			}
+			if (Matches.Count == 0 && OldLf != Old && Text.Contains('\n')) {
+				CollectExact(Text, OldLf, "\n", Matches);
+			}
+		}
+		// 3: 按位置排序, 讓調用方能線性掃描重建。
+		Matches.Sort((X, Y) => X.Item1.CompareTo(Y.Item1));
+		return Matches;
+	}
+
+	[Doc("把 Needle 在 Haystack 的全部不重疊命中收進清單; Newline 是該批命中統一的換行風格。")]
+	private static partial void CollectExact(str Text, str Needle, str Newline, List<(i64, i64, str)> Into) {
+		var Idx = 0;
+		while (true) {
+			var Hit = Text.IndexOf(Needle, Idx, StringComparison.Ordinal);
+			if (Hit < 0) {
+				return;
+			}
+			Into.Add((Hit, Needle.Length, Newline));
+			Idx = Hit + Needle.Length;
+		}
 	}
 }

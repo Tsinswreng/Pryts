@@ -27,7 +27,7 @@ public partial class SvcMcpClient{
 		try{
 			// 1: 起子進程並先開讀取迴圈: initialize 的回應也要有人分派。
 			await Transport.StartAsync(Ct).ConfigureAwait(false);
-			_ReadLoop = Task.Run(ReadLoopAsync, CancellationToken.None);
+			ReadLoop = Task.Run(ReadLoopAsync, CancellationToken.None);
 
 			// 2: 握手。版本不符只記錄警告: 多數伺服器向下相容, 沒必要因此拒絕連線。
 			var InitParams = McpJsonRpc.MkInitializeParams(Opt.ClientName, Opt.ClientVersion);
@@ -143,13 +143,13 @@ public partial class SvcMcpClient{
 		FailAllPending($"MCP server `{Cfg.Name}` was disposed.");
 
 		// 2: 等讀取迴圈收尾; 它的例外已經在內部吞掉, 這裡只等完工。
-		if(_ReadLoop is not null){
+		if(ReadLoop is not null){
 			try{
-				await _ReadLoop.ConfigureAwait(false);
+				await ReadLoop.ConfigureAwait(false);
 			} catch(Exception Ex) when (Ex is OperationCanceledException or ObjectDisposedException){
 				// 關閉過程中斷讀取是預期行為。
 			}
-			_ReadLoop = null;
+			ReadLoop = null;
 		}
 	}
 
@@ -223,7 +223,7 @@ public partial class SvcMcpClient{
 			return;
 		}
 		var Id = IdEl.GetInt64();
-		if(_Pending.TryRemove(Id, out var Tcs)){
+		if(Pending.TryRemove(Id, out var Tcs)){
 			// TrySetResult 失敗代表呼叫方已經取消/逾時, 文件由本層負責釋放。
 			if(!Tcs.TrySetResult(Doc)){
 				Doc.Dispose();
@@ -234,9 +234,9 @@ public partial class SvcMcpClient{
 	}
 
 	private partial async Task<JsonDocument> RequestAsync(str Method, str? ParamsJson, CT Ct){
-		var Id = Interlocked.Increment(ref _NextId);
+		var Id = Interlocked.Increment(ref NextId);
 		var Tcs = new TaskCompletionSource<JsonDocument>(TaskCreationOptions.RunContinuationsAsynchronously);
-		_Pending[Id] = Tcs;
+		Pending[Id] = Tcs;
 		try{
 			await Transport
 				.WriteLineAsync(McpJsonRpc.MkRequest(Id, Method, ParamsJson), Ct)
@@ -247,7 +247,7 @@ public partial class SvcMcpClient{
 				$"MCP request `{Method}` to `{Cfg.Name}` timed out after {Opt.RequestTimeout}.", Ex
 			);
 		} finally{
-			_Pending.TryRemove(Id, out _);
+			Pending.TryRemove(Id, out _);
 		}
 	}
 
@@ -267,8 +267,8 @@ public partial class SvcMcpClient{
 	}
 
 	private partial void FailAllPending(str Message){
-		foreach(var Kv in _Pending){
-			if(_Pending.TryRemove(Kv.Key, out var Tcs)){
+		foreach(var Kv in Pending){
+			if(Pending.TryRemove(Kv.Key, out var Tcs)){
 				Tcs.TrySetException(new McpErr(Message));
 			}
 		}

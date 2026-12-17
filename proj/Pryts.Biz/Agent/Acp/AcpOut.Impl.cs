@@ -22,7 +22,7 @@ public partial class AcpOut {
 		// 2: 先編碼成位元組再搶鎖, 縮短持鎖時間。
 		var Body = System.Text.Encoding.UTF8.GetBytes(Line);
 
-		await _Lock.WaitAsync(Ct).ConfigureAwait(false);
+		await Lock.WaitAsync(Ct).ConfigureAwait(false);
 		try {
 			// 3: 一條訊息 = 內容 + LF; 兩次寫入都在鎖內, 不會與別條交錯。
 			await Out.WriteAsync(Body, Ct).ConfigureAwait(false);
@@ -37,7 +37,7 @@ public partial class AcpOut {
 			//    吞掉才不會把取消當成引擎的失敗往上拋。
 			IsBroken = true;
 		} finally {
-			_Lock.Release();
+			Lock.Release();
 		}
 	}
 

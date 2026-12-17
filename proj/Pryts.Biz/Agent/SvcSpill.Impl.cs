@@ -10,36 +10,17 @@ public partial class SvcSpill {
 	}
 
 	public partial async Task<SpillResult> SpillAsync(str SessId, str Content, CT Ct) {
-		// 1: 會話 id 是路徑片段，先擋掉分隔符；否則 `../` 會把檔案寫到 sessions 之外。
-		if (str.IsNullOrWhiteSpace(SessId)
-			|| SessId is "." or ".."
-			|| SessId.IndexOfAny(['/', '\\', ':']) >= 0) {
+		// 1: 路徑拼裝與 SessId 校驗走 SvcSpillExtn——與 ToolSpillStream 同一個出處,
+		//    一次寫進去的路徑策略與另一次規劃的永遠一致。
+		if(!SvcSpillExtn.TryMkSpillPath(this, SessId, out var FilePath, out var PathErr)) {
 			return new SpillResult {
 				Ok = false,
-				Error = "Session id is not valid for a spill path.",
+				Error = PathErr,
 			};
 		}
 
 		Content ??= "";
-		var Root = SessionsRoot;
-		if (str.IsNullOrWhiteSpace(Root)) {
-			return new SpillResult {
-				Ok = false,
-				Error = "Application base directory is not available; cannot write the spill file.",
-			};
-		}
-
 		try {
-			var Dir = System.IO.Path.Combine(Root, SessId, "spill");
-			Directory.CreateDirectory(Dir);
-
-			// 2: ULID 單調可排序，檔名不會互撞；後綴固定 .txt，read 工具能直接讀。
-			var FilePath = System.IO.Path.GetFullPath(
-				System.IO.Path.Combine(
-					Dir
-					,$"{Pryts.Core.Session.SessEvMk.NewId()}.txt"
-				)
-			);
 			await File.WriteAllTextAsync(
 				FilePath
 				,Content

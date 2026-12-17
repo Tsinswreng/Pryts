@@ -145,26 +145,26 @@ public partial class AcpMethodHandlers {
 		return AcpMethodRtn.Ok(Result);
 	}
 
-	private partial Task<AcpMethodRtn> HandleSessionClose(AcpCall Call, CT Ct) {
+	private partial async Task<AcpMethodRtn> HandleSessionClose(AcpCall Call, CT Ct) {
 		var P = new AcpParams(Call.Params);
 		if (!P.TryStr(AcpWire.SessionId, out var SessId) || SessId.Length == 0) {
-			return Task.FromResult(AcpMethodRtn.BadParams("\"sessionId\" must be a non-empty string."));
+			return AcpMethodRtn.BadParams("\"sessionId\" must be a non-empty string.");
 		}
 
 		// 1: 從本連線移除; 移除不到就是 -32002, 不假裝關過。
 		var Sess = Sessions.Remove(SessId);
 		if (Sess is null) {
-			return Task.FromResult(AcpMethodRtn.Err(
+			return AcpMethodRtn.Err(
 				AcpErrCode.ResourceNotFound
 				, $"Session \"{SessId}\" is not held by this connection."
-			));
+			);
 		}
 
 		// 2: 先取消在跑的一輪, 再通知引擎停; 持久化的日誌不動,
 		//    所以之後仍能 list／resume 這個會話。
 		Sess.TurnCts?.Cancel();
 		Svc.Cancel(SessId);
-		return Task.FromResult(AcpMethodRtn.Ok());
+		return AcpMethodRtn.Ok();
 	}
 
 	private partial async Task<AcpMethodRtn> HandleSessionDelete(AcpCall Call, CT Ct) {
@@ -217,37 +217,37 @@ public partial class AcpMethodHandlers {
 		return AcpMethodRtn.Ok();
 	}
 
-	private partial Task<AcpMethodRtn> HandleSessionSetConfigOption(AcpCall Call, CT Ct) {
+	private partial async Task<AcpMethodRtn> HandleSessionSetConfigOption(AcpCall Call, CT Ct) {
 		var P = new AcpParams(Call.Params);
 		if (!P.TryStr(AcpWire.SessionId, out var SessId) || SessId.Length == 0) {
-			return Task.FromResult(AcpMethodRtn.BadParams("\"sessionId\" must be a non-empty string."));
+			return AcpMethodRtn.BadParams("\"sessionId\" must be a non-empty string.");
 		}
 		if (!P.TryStr(AcpWire.ConfigId, out var ConfigId) || ConfigId.Length == 0) {
-			return Task.FromResult(AcpMethodRtn.BadParams("\"configId\" must be a non-empty string."));
+			return AcpMethodRtn.BadParams("\"configId\" must be a non-empty string.");
 		}
 
 		var Sess = Sessions.Find(SessId);
 		if (Sess is null) {
-			return Task.FromResult(AcpMethodRtn.Err(
+			return AcpMethodRtn.Err(
 				AcpErrCode.ResourceNotFound
 				, $"Session \"{SessId}\" is not held by this connection."
-			));
+			);
 		}
 
 		// 1: 本端只公布 model; 其他 id 一律明確拒絕, 不靜默接受。
 		if (ConfigId != AcpWire.ConfigModelId) {
-			return Task.FromResult(AcpMethodRtn.BadParams(
+			return AcpMethodRtn.BadParams(
 				$"Unknown config option \"{ConfigId}\"; this agent publishes only \"{AcpWire.ConfigModelId}\"."
-			));
+			);
 		}
 		// 2: model 是 select, 客戶端若用 boolean 形式送來就是搞錯了。
 		if (P.TryStr(AcpWire.ContentType, out var ValueType) && ValueType == "boolean") {
-			return Task.FromResult(AcpMethodRtn.BadParams(
+			return AcpMethodRtn.BadParams(
 				$"Config option \"{AcpWire.ConfigModelId}\" is a select, not a boolean."
-			));
+			);
 		}
 		if (!P.TryStr(AcpWire.Value, out var Value) || Value.Length == 0) {
-			return Task.FromResult(AcpMethodRtn.BadParams("\"value\" must be a non-empty model name."));
+			return AcpMethodRtn.BadParams("\"value\" must be a non-empty model name.");
 		}
 
 		// 3: 記在連線期狀態上; 下一輪 prompt 會把它帶進 PromptReq.Model,
@@ -260,7 +260,7 @@ public partial class AcpMethodHandlers {
 			AcpJson.WriteRaw(W, MkConfigOptionsJson(Sess));
 			W.WriteEndObject();
 		});
-		return Task.FromResult(AcpMethodRtn.Ok(Result));
+		return AcpMethodRtn.Ok(Result);
 	}
 
 	private partial async Task<AcpMethodRtn> HandleSessionPrompt(AcpCall Call, CT Ct) {

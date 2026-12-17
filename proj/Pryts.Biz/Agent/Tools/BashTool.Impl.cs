@@ -85,7 +85,7 @@ public partial class BashTool {
 		return await RunForeground(Command, Ctx.Cwd, BashPath, TimeoutMs, Ctx.SessId, BypassNotice, Ct);
 	}
 
-	[Doc("前台執行：合併輸出、等退出、超時殺整棵進程樹。")]
+	[Doc("前台執行：合併輸出、串流落檔、等退出、超時殺整棵進程樹。")]
 	async Task<ToolOut> RunForeground(
 		str Command
 		,str Cwd
@@ -95,21 +95,8 @@ public partial class BashTool {
 		,str? BypassNotice
 		,CT Ct
 	) {
-		var Psi = new ProcessStartInfo {
-			FileName = BashPath,
-			WorkingDirectory = Cwd,
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			// 子進程輸出一律按 UTF-8 解。
-			// 不設的話 .NET 用主控台碼頁（中文 Windows 上是 936），而 Git Bash 吐的是 UTF-8，
-			// 於是中文在工具結果裡變成亂碼。BOM 由 StreamReader 自己吞掉，故用 false。
-			StandardOutputEncoding = new System.Text.UTF8Encoding(false),
-			StandardErrorEncoding = new System.Text.UTF8Encoding(false),
-		};
-		Psi.ArgumentList.Add("-c");
-		Psi.ArgumentList.Add(Command);
+		// 1: 進程組裝走共用工廠——與背景任務同一份編碼與引號策略。
+		var Psi = BashProcessFactory.MkStartInfo(BashPath, Cwd, Command);
 
 		var Buf = new OutputBuf();
 		using var Proc = new Process { StartInfo = Psi };
@@ -124,20 +111,29 @@ public partial class BashTool {
 			return ToolOuts.Err($"Failed to start bash `{BashPath}`: {ex.Message}");
 		}
 
-		// 1: 直接讀原始位元組並共用解碼器；不用 OutputDataReceived，
+		// 2: 串流 spill 泵即刻開起。完整輸出邊收邊寫進檔案,
+		//    記憶體裏不再積整份輸出(先前 `Full` 無上限的做法在數百 MB 輸出時會吃光記憶體)。
+		//    開不起來不致命: 輸出照收, 只是截斷時無檔可指。
+		var SpillPump = SpillLinePump.TryOpen(Spill, SessId, "bash(foreground)");
+
+		// 3: 直接讀原始位元組並共用解碼器；不用 OutputDataReceived，
 		//    否則拿到的是已解碼字串，無法在非法 UTF-8 時退 GBK。
+		void OnLine(str Line) {
+			AppendCapped(Buf, Line);
+			SpillPump?.Write(Line);
+		}
 		var OutPump = BashOutput.PumpAsync(
 			Proc.StandardOutput.BaseStream
-			,Line => AppendCapped(Buf, Line)
+			,OnLine
 			,Ct
 		);
 		var ErrPump = BashOutput.PumpAsync(
 			Proc.StandardError.BaseStream
-			,Line => AppendCapped(Buf, Line)
+			,OnLine
 			,Ct
 		);
 
-		// 2: 等退出；有超時就與延時任務賽跑。
+		// 4: 等退出；有超時就與延時任務賽跑。
 		var ExitTask = Proc.WaitForExitAsync(Ct);
 		var TimedOut = false;
 
@@ -150,12 +146,13 @@ public partial class BashTool {
 					// 取消不在此處理；讓下面的 await 把 OCE 原樣拋出，引擎才知道是被取消。
 					if (!Ct.IsCancellationRequested && !Proc.HasExited) {
 						TimedOut = true;
-						KillTree(Proc);
+						// 殺整棵進程樹走共用 helper(背景任務同一份)。
+						BashProcessFactory.TryKillTree(Proc);
 					}
 				}
 			}
 
-			// 3: 等進程真的結束。用異步等待，不阻塞 UI 執行緒；
+			// 5: 等進程真的結束。用異步等待，不阻塞 UI 執行緒；
 			//    孫進程仍持有管道時最多等 5 秒，之後用目前收到的輸出收尾。
 			try {
 				await ExitTask.WaitAsync(TimeSpan.FromSeconds(5));
@@ -165,11 +162,15 @@ public partial class BashTool {
 		} catch (OperationCanceledException) {
 			// 取消一律殺整棵進程樹，再把取消原樣丟回引擎；
 			// 吞成一般 ToolOut 會讓引擎以為工具正常結束而多跑一步。
-			KillTree(Proc);
+			BashProcessFactory.TryKillTree(Proc);
 			try {
 				await ExitTask.WaitAsync(TimeSpan.FromSeconds(5));
 			} catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) {
 				// 進程已殺；等待只是為了收尾輸出，逾時或再次取消都不影響。
+			}
+			// 取消路徑也要把 spill 收乾淨: 別留下半份檔案讓模型誤以為是完整輸出。
+			if (SpillPump is not null) {
+				await SpillPump.FinishAsync(Keep: Buf.Truncated, CancellationToken.None);
 			}
 			throw;
 		}
@@ -190,16 +191,13 @@ public partial class BashTool {
 
 		var Content = BuildContent(Buf, ExitCode, TimedOut, TimeoutMs);
 
-		// 4: 截斷時把完整輸出落檔；沒有截斷就不寫檔。
-		if (Buf.Truncated && Spill is not null) {
-			str FullText;
-			lock (Buf.Gate) {
-				FullText = Buf.Full.ToString();
+		// 6: 截斷時 spill 檔就是完整輸出; 串流寫入早已完成, 這裡只收尾取路徑。
+		//    沒截斷就把 spill 檔刪掉——它只是保險, 模型不需要。
+		if (SpillPump is not null) {
+			var R = await SpillPump.FinishAsync(Buf.Truncated, Ct);
+			if (R.Ok) {
+				Content += SvcSpill.MkNotice(R) + "\n";
 			}
-			var R = await Spill.SpillAsync(SessId, FullText, Ct);
-			Content += R.Ok
-				? SvcSpill.MkNotice(R) + "\n"
-				: $"[spill failed: {R.Error}]\n";
 		}
 
 		if (!str.IsNullOrWhiteSpace(BypassNotice)) {
@@ -210,26 +208,38 @@ public partial class BashTool {
 		return IsError ? ToolOuts.Err(Content) : ToolOuts.Ok(Content);
 	}
 
-	[Doc("把一行追加到合併輸出；超過上限就截斷並標記。")]
+	[Doc("把一行追加到合併輸出；給模型的份超過上限就截斷並標記，完整份超過上限就停止累積。")]
 	static void AppendCapped(OutputBuf Buf, str Line) {
-		// 兩個 DataReceived 回調在執行緒池上並行進來；StringBuilder 與 Truncated 都必須在同一把鎖內。
+		// 兩個輸出泵在執行緒池上並行進來；StringBuilder 與旗標都必須在同一把鎖內。
 		lock (Buf.Gate) {
-			// 完整輸出永遠保留，供截斷時落檔。
-			Buf.Full.Append(Line).Append('\n');
-
-			if (Buf.Truncated) {
-				return;
-			}
-			var Cost = Line.Length + 1;
-			if (Buf.Sb.Length + Cost > MaxOutputChars) {
-				var Remain = MaxOutputChars - Buf.Sb.Length;
-				if (Remain > 0) {
-					Buf.Sb.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+			// 1: 給模型的份: 超上限就截到剛好並標記, 之後只進完整份。
+			if (!Buf.Truncated) {
+				var Cost = Line.Length + 1;
+				if (Buf.Sb.Length + Cost > MaxOutputChars) {
+					var Remain = MaxOutputChars - Buf.Sb.Length;
+					if (Remain > 0) {
+						Buf.Sb.Append(Line, 0, (i32)Math.Min(Remain, Line.Length));
+					}
+					Buf.Truncated = true;
+				} else {
+					Buf.Sb.Append(Line).Append('\n');
 				}
-				Buf.Truncated = true;
-				return;
 			}
-			Buf.Sb.Append(Line).Append('\n');
+
+			// 2: 完整份(記憶體暫存): 有 {{nameof(MaxFullChars)}} 上限, 與背景任務一致。
+			//    超過就不再留——完整內容由串流 spill 邊收邊寫, 這份只是兜底。
+			if (Buf.Full.Length < MaxFullChars) {
+				var Remain = MaxFullChars - Buf.Full.Length;
+				var Take = (i32)Math.Min(Remain, Line.Length);
+				if (Take > 0) {
+					Buf.Full.Append(Line, 0, Take);
+				}
+				if (Take < Line.Length) {
+					Buf.FullCapped = true;
+				}
+			} else {
+				Buf.FullCapped = true;
+			}
 		}
 	}
 
@@ -268,20 +278,22 @@ public partial class BashTool {
 			return true;
 		}
 
-		var Raw = Cfg.Cur.CmdGateRulesJson;
+		// 1: 疊加語義。內建詞法攔截(git 寫入／rm 遞歸強制／del 遞歸)永遠先跑——
+		//    它是底線, 配置的存在不該撤掉它。
 		CmdGateRule? Hit = null;
-		if (str.IsNullOrWhiteSpace(Raw)) {
-			// 內建規則先用詞法判斷 git／rm／del；其他危險命令仍由預編譯正則補足。
-			if (TryLexicalDanger(ShellTokens.Split(Command), out var LexNote)) {
-				Hit = new CmdGateRule { Pattern = "(lexical)", Note = LexNote };
-			}
+		if (TryLexicalDanger(ShellTokens.Split(Command), out var LexNote)) {
+			Hit = new CmdGateRule { Pattern = "(lexical)", Note = LexNote };
+		}
+
+		// 2: 內建預設正則＋配置自訂規則的合併清單。
+		//    GetMergedGateRules 保證預設 6 條恆在, 自訂規則疊加其後——
+		//    不再是「配置即替換」。
+		if (Hit is null && TryMatchCmdGate(GetMergedGateRules(Cfg.Cur.CmdGateRulesJson), Command, out var RuleHit)) {
+			Hit = RuleHit;
 		}
 
 		if (Hit is null) {
-			var Rules = GetCompiledGateRules(Raw);
-			if (!TryMatchCmdGate(Rules, Command, out Hit) || Hit is null) {
-				return true;
-			}
+			return true;
 		}
 
 		if (AllowDangerous) {
@@ -420,15 +432,25 @@ public partial class BashTool {
 		return false;
 	}
 
-	private partial IList<CmdGateRule> GetCompiledGateRules(str Raw) {
-		lock (_RuleGate) {
-			if (_CachedRules is not null && str.Equals(_CachedRuleRaw, Raw, StringComparison.Ordinal)) {
-				return _CachedRules;
+	[Doc($$"""
+	取得「內建預設＋自訂」的合併規則清單; 以配置字串為鍵快取, 字串沒變就不重建。
+
+	*疊加語義*: 清單恆以 {{nameof(DefaultCmdGateRules)}} 的 6 條開頭;
+	配置了自訂規則時接在其後。配置為空或壞掉時, 合併結果就是純內建預設——
+	也就是說, 無論配置怎麼寫, 內建攔截都在。
+	""")]
+	private partial IList<CmdGateRule> GetMergedGateRules(str Raw) {
+		lock (RuleGate) {
+			if (CachedRules is not null && str.Equals(CachedRuleRaw, Raw, StringComparison.Ordinal)) {
+				return CachedRules;
 			}
-			var Rules = str.IsNullOrWhiteSpace(Raw)
-				? DefaultCmdGateRules()
+			// 1: 自訂規則。空配置=沒有自訂; 壞 JSON 也只丟棄自訂(內建預設仍在合併結果裏)。
+			var Customs = str.IsNullOrWhiteSpace(Raw)
+				? []
 				: ParseCmdGateRules(Raw);
-			foreach (var Rule in Rules) {
+			// 2: 內建預設在前、自訂在後, 合成一個清單一次匹配。
+			var Merged = DefaultCmdGateRules().Concat(Customs).ToList();
+			foreach (var Rule in Merged) {
 				if (Rule.Rx is not null) {
 					continue;
 				}
@@ -442,9 +464,9 @@ public partial class BashTool {
 					AppLog.Warn($"Invalid command gate regex `{Rule.Pattern}`; skipped: {ex.Message}");
 				}
 			}
-			_CachedRules = Rules.Where(R => R.Rx is not null).ToList();
-			_CachedRuleRaw = Raw;
-			return _CachedRules;
+			CachedRules = Merged.Where(R => R.Rx is not null).ToList();
+			CachedRuleRaw = Raw;
+			return CachedRules;
 		}
 	}
 
@@ -481,8 +503,8 @@ public partial class BashTool {
 		try {
 			using var Doc = JsonDocument.Parse(Raw);
 			if (Doc.RootElement.ValueKind != JsonValueKind.Array) {
-				AppLog.Warn("Command gate rules must be a JSON array; using built-in defaults.");
-				return DefaultCmdGateRules();
+				AppLog.Warn("Command gate rules must be a JSON array; custom rules are ignored.");
+				return [];
 			}
 
 			var Rules = new List<CmdGateRule>();
@@ -518,8 +540,9 @@ public partial class BashTool {
 			}
 			return Rules;
 		} catch (JsonException ex) {
-			AppLog.Warn($"Invalid command gate rules JSON; using built-in defaults: {ex.Message}");
-			return DefaultCmdGateRules();
+			// 壞 JSON 只丟棄自訂部分; 內建預設恆在合併結果裏, 安全底線不受影響。
+			AppLog.Warn($"Invalid command gate rules JSON; custom rules are ignored: {ex.Message}");
+			return [];
 		}
 	}
 
@@ -540,20 +563,5 @@ public partial class BashTool {
 			}
 		}
 		return false;
-	}
-
-	[Doc("殺整棵進程樹；已結束或不支援時靜默略過。")]
-	static void KillTree(Process Proc) {
-		try {
-			if (!Proc.HasExited) {
-				Proc.Kill(entireProcessTree: true);
-			}
-		} catch (Exception ex) when (
-			ex is InvalidOperationException
-			or NotSupportedException
-			or Win32Exception
-		) {
-			// 進程剛好結束或平臺不支援整樹終止；沒有可做的補救。
-		}
 	}
 }

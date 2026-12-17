@@ -1,5 +1,6 @@
 namespace Pryts.Biz.Agent.Session;
 
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -32,22 +33,48 @@ meta.json 讓 {{nameof(SvcSessionStore.List)}} 只讀幾百字節。
 事件只記 {{nameof(AttachmentRef)}}, 投影時再按相對路徑讀回。
 
 *AOT*: 序列化一律走 {nameof(AppJsonCtx)} 的源生成型別資訊, 不經過反射。
+
+*關於檔案 IO 不走 IFileSystem 的決策*: 規範一般要求核心程序集用
+`System.IO.Abstractions` 套件的 IFileSystem 抽象檔案系統,
+本存儲刻意不引入, 理由:
+1. 產品形態是純桌面客戶端(本地檔案系統永遠在), 不存在「換掉檔案系統」的部署形態;
+2. 存儲的抽象邊界已經是 {{nameof(ISessionStore)}}——呼叫方(引擎、界面、ACP)
+   全部只認這個接口, 換實現(例如日後做服務端版)時改的是這一層的後面, 而不是再墊一層;
+3. 測試以臨時目錄覆蓋真實檔案語義(獨佔寫、原子換名、共享讀), 比 mock 檔案系統
+   更貼近生產行為。此決策已登記於 `_Doc/DEBT.typ`, 多用戶化或非桌面形態出現時翻案。
 """)]
 public class SvcSessionStore : ISessionStore {
 	[Doc("會話根目錄由宿主提供；Browser 這類沒有檔案系統的宿主會在取用時明確拋。")]
 	public I_GetBaseDir BaseDir { get; set; }
 
 	[Doc("""
-	寫入互斥鎖。
-	*為何需要*: 同一會話的追加與中繼資料更新是「讀-改-寫」兩步,
-	並發時會互相覆蓋 meta 的 UpdatedAt, 甚至讓兩行 JSON 交錯。
-	一整輪本來就只由一個循環寫, 這把鎖只是兜底(壓縮、界面改標題等旁路也會寫)。
-	""")]
-	public SemaphoreSlim WriteLock { get; set; } = new(1, 1);
+	寫入互斥鎖的登記簿; 按「寫入目標」分鎖, 不再是一把全局鎖。
 
-	[Doc("建構子；根目錄不可為 null。")]
+	*為何分鎖*: 事件日誌與 meta 的互斥只需要「同一個會話內」成立——
+	會話 A 追加事件與會話 B 寫 meta 互不相干。全局單鎖把所有會話的寫入
+	串行化, 多會話並行時(壓縮、標題、界面各寫各的)無謂地互相等待。
+
+	*鍵的粒度*: 日誌與 meta 是兩個檔案, 但一次追加是「寫日誌+讀 meta+寫 meta」
+	的組合動作, 故同一會話的兩種寫入共用一把鎖(鍵為 `{會話id}`),
+	meta 單獨寫入({{nameof(UpdateMeta)}})亦然; 細分到檔案級反而留出交錯窗口。
+
+	*回收*: 會話刪除時把對應的信號量移出登記簿; 正在等鎖的人手上的引用
+	仍有效(信號量不等登記簿), 之後的新寫入會拿到新的鎖——舊鎖隨最後一個
+	使用者釋放而被 GC, 不會泄漏。
+	""")]
+	public ConcurrentDictionary<str, SemaphoreSlim> WriteLocks { get; set; } = new(StringComparer.Ordinal);
+
+	[Doc("構造子；根目錄不可為 null。")]
 	public SvcSessionStore(I_GetBaseDir BaseDir) {
 		this.BaseDir = BaseDir;
+	}
+
+	[Doc("""
+	取得某一寫入目標的鎖; 沒有就建。GetOrAdd 的工廠可能被並行呼叫多次,
+	多餘的信號量會被丟棄(沒人等過它), 這是 ConcurrentDictionary 的慣用代價。
+	""")]
+	SemaphoreSlim LockFor(str SessId) {
+		return WriteLocks.GetOrAdd(SessId, _ => new SemaphoreSlim(1, 1));
 	}
 
 	[Doc("會話根目錄：`{baseDir}/sessions`。")]
@@ -62,7 +89,7 @@ public class SvcSessionStore : ISessionStore {
 		// 會話 id 由 ULID 產生，但仍當成不可信輸入：拼路徑前擋掉分隔符，
 		// 否則一個帶 `../` 的 id 就能讓寫入跑到會話根目錄之外。
 		if (str.IsNullOrWhiteSpace(SessId) || SessId.IndexOfAny(['/', '\\', ':']) >= 0) {
-			throw new ArgumentException(Todo.I18n("會話 id 不合法。"), nameof(SessId));
+			throw KeysErr.Agent.EmptySessId__.ToErr(SessId);
 		}
 		return Path.Combine(SessionsRoot, SessId);
 	}
@@ -94,22 +121,24 @@ public class SvcSessionStore : ISessionStore {
 		}
 		Meta.UpdatedAt = Now;
 
-		// 2: 建目錄。已存在且已有日誌時拒絕：這是呼叫方拿舊 id 又建了一次，
-		//    靜默覆蓋等於把別人的歷史清空。
 		var Dir = SessDir(Meta.Id);
-		if (File.Exists(EvPath(Meta.Id))) {
-			throw new InvalidOperationException(Todo.I18n("會話已存在，不能重複建立。"));
-		}
-		Directory.CreateDirectory(Dir);
-
-		await WriteLock.WaitAsync(Ct);
+		var Lock = LockFor(Meta.Id);
+		await Lock.WaitAsync(Ct);
 		try {
+			// 2: 存在性檢查在鎖內。鎖外先查再進鎖留有 TOCTOU 窗口:
+			//    兩個並發的 Create 同時通過檢查, 後寫的把先寫的歷史清掉。
+			//    「已存在且已有日誌」是呼叫方拿舊 id 又建了一次, 拒絕而非靜默覆蓋。
+			if (File.Exists(EvPath(Meta.Id))) {
+				throw KeysErr.Session.SessExists__.ToErr(Meta.Id);
+			}
+			Directory.CreateDirectory(Dir);
+
 			// 3: 首條事件就是 SessMeta 本身，故事件日誌從第一行起就能自解釋。
 			await AppendLineUnlocked(Meta.Id, SessEvMk.SessMetaEv(Meta), Ct);
 			await WriteMetaUnlocked(Meta, Ct);
 		}
 		finally {
-			WriteLock.Release();
+			Lock.Release();
 		}
 		return Meta;
 	}
@@ -149,14 +178,15 @@ public class SvcSessionStore : ISessionStore {
 	public async Task UpdateMeta(SessMeta Meta, CT Ct) {
 		// 1: 前置校驗。沒有 id 就無從定位，這是呼叫方的錯，直接拋。
 		if (str.IsNullOrWhiteSpace(Meta.Id)) {
-			throw new ArgumentException(Todo.I18n("會話 id 不能為空。"), nameof(Meta));
+			throw KeysErr.Agent.EmptySessId__.ToErr(nameof(Meta.Id));
 		}
 
-		await WriteLock.WaitAsync(Ct);
+		var Lock = LockFor(Meta.Id);
+		await Lock.WaitAsync(Ct);
 		try {
 			// 2: 讀舊值。會話不存在時明確失敗：默默建一份 meta 會讓列表出現沒有日誌的幽靈會話。
 			var Existing = await ReadMeta(Meta.Id, Ct)
-				?? throw new InvalidOperationException(Todo.I18n("會話不存在，無法更新中繼資料。"));
+				?? throw KeysErr.Agent.SessNotFound__.ToErr(Meta.Id);
 
 			// 3: 只覆蓋有語義的欄位。id 與建立時間屬於存儲層，呼叫方改不動。
 			Existing.Cwd = Meta.Cwd;
@@ -171,11 +201,11 @@ public class SvcSessionStore : ISessionStore {
 			await WriteMetaUnlocked(Existing, Ct);
 		}
 		finally {
-			WriteLock.Release();
+			Lock.Release();
 		}
 	}
 
-	[Doc($$"""
+	[Doc("""
 	追加一條事件，並按活動語義刷新會話的活動時刻。
 
 	*為何不是每條事件都重寫 meta*: 一次追加本來就是「寫日誌 + 讀 meta + 寫 meta」三次 IO;
@@ -183,26 +213,92 @@ public class SvcSessionStore : ISessionStore {
 	等於把「寫日誌」的成本放大三倍, 而列表排序完全看不出差別。
 
 	*更新策略*:
-	1. 生命週期事件({{nameof(ESessEvType.TurnStart)}}／{{nameof(ESessEvType.UserMsg)}}／{{nameof(ESessEvType.TurnEnd)}})
-	   立即刷新: 一輪的開始、用戶開口、一輪結束都是使用者能感知的「活動」。
-	2. 其餘事件最多每 {{nameof(MinUpdatedAtIntervalMs)}} 毫秒刷新一次:
+	1. 生命週期事件(TurnStart／UserMsg／TurnEnd)立即刷新: 一輪的開始、用戶開口、
+	   一輪結束都是使用者能感知的「活動」。
+	2. 其餘事件最多每 MinUpdatedAtIntervalMs 毫秒刷新一次:
 	   同一輪內的批量事件不再逐條寫 meta, 但長會話仍會週期性反映活動。
-
-	#Prm[SessId][會話 id]
-	#Prm[Ev][要追加的事件]
-	#Throw[ArgumentException][會話 id 不合法時; 那是呼叫方的錯]
 	""")]
+	public async Task Append(str SessId, SessEv Ev, CT Ct) {
+		var Lock = LockFor(SessId);
+		await Lock.WaitAsync(Ct);
+		try {
+			await AppendUnlocked(SessId, [Ev], Ct);
+		}
+		finally {
+			Lock.Release();
+		}
+	}
+
+	[Doc("""
+	批量追加事件；一次開檔把整批逐行寫完、flush 一次，最後按活動語義刷新 meta 一次。
+
+	*為何要批量入口*: Fork 這類「複製 N 條歷史」的呼叫方原先逐條 Append,
+	每條都要「開檔+寫+flush+讀 meta+寫 meta」——N 條事件的成本是 O(N×每事件開銷)。
+	批量一次開檔後, 成本攤薄為 O(N×序列化) + O(1) 檔案開關。
+
+	*原子性與 Append 一致*: 整批仍在同一把會話鎖內寫入;
+	寫入途中進程崩潰時, 落盤的行數可能少於整批(逐條 Append 也一樣),
+	日誌仍是一行一條的合法 JSONL, 不會出現半行。
+	""")]
+	public async Task AppendBatch(str SessId, IList<SessEv> Evs, CT Ct) {
+		var Lock = LockFor(SessId);
+		await Lock.WaitAsync(Ct);
+		try {
+			await AppendUnlocked(SessId, Evs, Ct);
+		}
+		finally {
+			Lock.Release();
+		}
+	}
+
+	[Doc("鎖內的追加實現；Append 與 AppendBatch 共用, 只開一次檔、只做一次 meta 判定。")]
+	async Task AppendUnlocked(str SessId, IList<SessEv> Evs, CT Ct) {
+		// 1: 先落地事件; 日誌是唯一真相, 即使後面的 meta 更新失敗也不能丟事件。
+		//    整批逐行寫進同一個開着的檔案, flush 一次。
+		Directory.CreateDirectory(SessDir(SessId));
+		await using (var Fs = new FileStream(
+			EvPath(SessId), FileMode.Append, FileAccess.Write, FileShare.Read,
+			bufferSize: 4096, useAsync: true
+		)) {
+			foreach (var Ev in Evs) {
+				var Json = AppJson.Inst.Serialize(Ev, AppJsonCtx.Default.SessEv);
+				var Bytes = Encoding.UTF8.GetBytes(Json + "\n");
+				await Fs.WriteAsync(Bytes, Ct);
+			}
+			await Fs.FlushAsync(Ct);
+		}
+
+		// 2: 只有該刷新時才做「讀 meta → 改時間 → 原子換名」這一組寫入。
+		//    批量時以整批的語義判定: 生命週期事件在批內或間隔已到, 都刷新一次。
+		var Meta = await ReadMeta(SessId, Ct);
+		if (Meta is null) {
+			return;
+		}
+		var Now = (i64)UnixMs.Now();
+		var ShouldRefresh = false;
+		foreach (var Ev in Evs) {
+			if (ShouldRefreshUpdatedAt(Ev, Meta.UpdatedAt, Now)) {
+				ShouldRefresh = true;
+				break;
+			}
+		}
+		if (!ShouldRefresh) {
+			return;
+		}
+		Meta.UpdatedAt = Now;
+		await WriteMetaUnlocked(Meta, Ct);
+	}
+
 	public async Task Delete(str SessId, CT Ct) {
 		// 1: id 必須是合法 ULID。目錄名是拼接出來的，不先驗證就等於開放任意路徑刪除；
 		//    分隔符與 `..` 一律在這裡擋掉（合法的 ULID 字元集本來就不含它們）。
 		if (!IsUlid(SessId)) {
-			throw new ArgumentException(
-				Todo.I18n("會話 id 不是合法的 ULID，拒絕刪除。"), nameof(SessId)
-			);
+			throw KeysErr.Agent.EmptySessId__.ToErr(SessId);
 		}
 
 		// 2: 與追加互斥，避免刪到一半還有事件寫入。
-		await WriteLock.WaitAsync(Ct);
+		var Lock = LockFor(SessId);
+		await Lock.WaitAsync(Ct);
 		try {
 			var Dir = SessDir(SessId);
 			// 3: 不存在視為「已經刪掉」：重複刪除不該讓呼叫方失敗（冪等）。
@@ -212,9 +308,12 @@ public class SvcSessionStore : ISessionStore {
 			}
 			// 4: 整棵目錄一起刪：session.jsonl、meta.json、attachments/、spill/ 都只在這裡面。
 			Directory.Delete(Dir, recursive: true);
+			// 5: 回收這個會話的鎖。等在它上的呼叫者不受影響(手上的信號量仍有效),
+			//    之後同 id 的新寫入會拿到新的鎖——通常意味着同一 id 被重建, 語義正確。
+			WriteLocks.TryRemove(SessId, out _);
 		}
 		finally {
-			WriteLock.Release();
+			Lock.Release();
 		}
 	}
 
@@ -238,33 +337,10 @@ public class SvcSessionStore : ISessionStore {
 		return true;
 	}
 
-	public async Task Append(str SessId, SessEv Ev, CT Ct) {
-		await WriteLock.WaitAsync(Ct);
-		try {
-			// 1: 先落地事件; 日誌是唯一真相, 即使後面的 meta 更新失敗也不能丟事件。
-			await AppendLineUnlocked(SessId, Ev, Ct);
-
-			// 2: 只有該刷新時才做「讀 meta → 改時間 → 原子換名」這一組寫入。
-			var Meta = await ReadMeta(SessId, Ct);
-			if (Meta is null) {
-				return;
-			}
-			var Now = (i64)UnixMs.Now();
-			if (!ShouldRefreshUpdatedAt(Ev, Meta.UpdatedAt, Now)) {
-				return;
-			}
-			Meta.UpdatedAt = Now;
-			await WriteMetaUnlocked(Meta, Ct);
-		}
-		finally {
-			WriteLock.Release();
-		}
-	}
-
 	public async Task<bool> TruncateBefore(str SessId, str EvId, CT Ct) {
 		// 1: id 是路徑片段, 先擋掉非法值(與 Append 共用同一套 ULID 檢查)。
 		if (!IsUlid(SessId)) {
-			throw new ArgumentException(Todo.I18n("會話 id 不是合法的 ULID，拒絕改寫。"), nameof(SessId));
+			throw KeysErr.Agent.EmptySessId__.ToErr(SessId);
 		}
 		var Found = false;
 		// 2: 保留分界事件之前的每一行; 看到分界事件之後全部丟棄。
@@ -282,7 +358,7 @@ public class SvcSessionStore : ISessionStore {
 
 	public async Task<bool> DeleteRange(str SessId, str FromEvId, str? ToEvId, CT Ct) {
 		if (!IsUlid(SessId)) {
-			throw new ArgumentException(Todo.I18n("會話 id 不是合法的 ULID，拒絕改寫。"), nameof(SessId));
+			throw KeysErr.Agent.EmptySessId__.ToErr(SessId);
 		}
 		var FoundFrom = false;
 		var Done = ToEvId is null;
@@ -316,13 +392,20 @@ public class SvcSessionStore : ISessionStore {
 	*為何不把事件全讀進記憶體*: 長會話的日誌可能有數萬行; 逐行流式處理
 	讓記憶體用量與會話長度無關, 也保留了「事件 JSON 原樣不改寫」這一點。
 
+	*殘行策略與 Read 一致*: 最後一行可能是崩潰時寫到一半的殘行——
+	Read 路徑遇殘行時記警告並截斷, 改寫路徑若對壞行拋例外,
+	就會出現「能回放、不能改寫」的死鎖: 崩潰恢復後的編輯重發全部失效。
+	故這裡對壞行同樣截斷(記警告、停止複製, 其後的行不進新日誌),
+	改寫結果與 Read 讀到的內容嚴格一致。
+
 	#Prm[SessId][會話 id]
 	#Prm[Drop][回傳真表示丟棄這一行]
 	#Prm[Commit][串流結束後、替換前呼叫; 回傳假表示不提交(找不到目標事件)]
 	#Rtn[確實替換了為真]
 	""")]
 	async Task<bool> RewriteJournal(str SessId, Func<str, bool> Drop, Func<bool> Commit, CT Ct) {
-		await WriteLock.WaitAsync(Ct);
+		var Lock = LockFor(SessId);
+		await Lock.WaitAsync(Ct);
 		try {
 			var PathJournal = EvPath(SessId);
 			if (!File.Exists(PathJournal)) {
@@ -346,7 +429,12 @@ public class SvcSessionStore : ISessionStore {
 						if (Line.Length == 0) {
 							continue;
 						}
-						if (Drop(ReadEvId(Line))) {
+						// 殘行: 拿不到 id 就與 Read 一致地截斷, 不讓單行壞數據鎖死改寫。
+						if (!TryReadEvId(Line, out var LineId)) {
+							AppLog.Warn($"會話 '{SessId}' 的日誌在改寫時遇殘行，於此截斷。");
+							break;
+						}
+						if (Drop(LineId)) {
 							continue;
 						}
 						await Writer.WriteLineAsync(Line.AsMemory(), Ct);
@@ -360,6 +448,8 @@ public class SvcSessionStore : ISessionStore {
 					return false;
 				}
 				// 2: 同目錄內換名是原子操作; 讀者要嘛看到舊檔, 要嘛看到新檔。
+				//    殘行截斷也走這裡: Commit 由各自的閉包判定, 殘行不影響「找到目標事件與否」
+				//    (殘行在目標事件之後才可能出現——它是最後一行)。
 				File.Move(PathTmp, PathJournal, overwrite: true);
 			}
 			catch {
@@ -384,27 +474,32 @@ public class SvcSessionStore : ISessionStore {
 			return true;
 		}
 		finally {
-			WriteLock.Release();
+			Lock.Release();
 		}
 	}
 
-	[Doc("讀出一行事件 JSON 的 id; 行壞掉時拋, 不靜默跳過(那會讓改寫悄悄漏事件)。")]
-	static str ReadEvId(str Line) {
+	[Doc($$"""
+	讀出一行事件 JSON 的 id; 行壞掉時回 false(與 Read 路徑的截斷策略共用)。
+	殘行的定義: 不是合法 JSON、不是物件、或沒有字串型別的 `Id` 成員。
+	""")]
+	static bool TryReadEvId(str Line, out str EvId) {
+		EvId = "";
 		try {
 			using var Doc = JsonDocument.Parse(Line);
 			if (Doc.RootElement.ValueKind == JsonValueKind.Object
 				&& Doc.RootElement.TryGetProperty("Id", out var IdEl)
 				&& IdEl.ValueKind == JsonValueKind.String) {
-				return IdEl.GetString() ?? "";
+				EvId = IdEl.GetString() ?? "";
+				return true;
 			}
-			throw new InvalidOperationException("Session event line has no string `Id`.");
+			return false;
 		}
-		catch (JsonException Ex) {
-			throw new InvalidOperationException($"Corrupt session event line: {Ex.Message}", Ex);
+		catch (JsonException) {
+			return false;
 		}
 	}
 
-		[Doc("活動時刻的刷新間隔下限(毫秒); 列表精確到秒已足夠, 再小就等於每條事件都重寫。")]
+	[Doc("活動時刻的刷新間隔下限(毫秒); 列表精確到秒已足夠, 再小就等於每條事件都重寫。")]
 	public const i64 MinUpdatedAtIntervalMs = 1_000;
 
 	[Doc($$"""
@@ -434,14 +529,10 @@ public class SvcSessionStore : ISessionStore {
 			yield break;
 		}
 
-		// 1: 讀取要與追加並存，故共享讀；FileShare.ReadWrite 讓正在寫的那一端不被擋住。
-		await using var Fs = new FileStream(
-			PathEv, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-			bufferSize: 4096, useAsync: true
-		);
-		using var Reader = new StreamReader(
-			Fs, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), detectEncodingFromByteOrderMarks: true
-		);
+		// 1: 讀取要與追加並存，故共享讀；開檔模式走共用入口(TextFileOpen)——
+		//    與 ReadFileTool、GrepTool 同一個出處, 緩衝與編碼策略不會漂移。
+		await using var Fs = TextFileOpen.OpenSharedRead(PathEv);
+		using var Reader = TextFileOpen.MkReader(Fs);
 
 		while (true) {
 			Ct.ThrowIfCancellationRequested();
@@ -497,7 +588,10 @@ public class SvcSessionStore : ISessionStore {
 				Bytes = Convert.FromBase64String(Img.Base64);
 			}
 			catch (FormatException Ex) {
-				throw new ArgumentException(Todo.I18n("圖片內容不是合法的 Base64。"), nameof(Images), Ex);
+				// 鍵化異常; 原始訊息放進 DebugInfo(供日誌排查), 不丟失線索。
+				var Err = KeysErr.Session.BadBase64__.ToErr(Img.MediaType);
+				Err.DebugInfo!.Add(Ex.Message);
+				throw Err;
 			}
 
 			await using (var Fs = new FileStream(
@@ -522,6 +616,8 @@ public class SvcSessionStore : ISessionStore {
 	public async Task<ImgIn> ReadAttachment(str SessId, AttachmentRef Ref, CT Ct) {
 		var Full = ResolveRelPath(SessId, Ref.RelPath);
 		if (!File.Exists(Full)) {
+			// 檔案缺失屬於系統層錯誤(附件被外部刪除), 保持 BCL 例外型別——
+			// 契約(ReadAttachment 的 Doc)已明文 FileNotFoundException, 消費端按型別 catch。
 			throw new FileNotFoundException(
 				Todo.I18n("會話附件不存在，無法重建圖片歷史。"), Full
 			);
@@ -538,6 +634,9 @@ public class SvcSessionStore : ISessionStore {
 
 	*為何要獨立成不帶鎖的私有方法*: {{nameof(Create)}} 已經持有寫鎖，
 	若它再呼叫帶鎖的 {{nameof(Append)}} 就會自鎖死。
+	*已被 {{nameof(AppendUnlocked)}} 吸收*: 批量入口需要「一次開檔寫多行」,
+	單行版只是批量版的一元素特例, 保留兩份會漂移; 本方法留給 {{nameof(Create)}}
+	是因為它只寫首條事件、不觸發 meta 判定, 語義與批量路徑不同。
 	""")]
 	async Task AppendLineUnlocked(str SessId, SessEv Ev, CT Ct) {
 		Directory.CreateDirectory(SessDir(SessId));
@@ -592,7 +691,7 @@ public class SvcSessionStore : ISessionStore {
 		// 事件是從磁碟讀回來的，其中的路徑不可信：擋掉 `..` 造成的越界讀取。
 		var Prefix = Path.GetFullPath(Dir) + Path.DirectorySeparatorChar;
 		if (!Full.StartsWith(Prefix, StringComparison.Ordinal)) {
-			throw new InvalidOperationException(Todo.I18n("附件路徑越界，拒絕讀取。"));
+			throw KeysErr.Session.AttachPathEscape__.ToErr(RelPath);
 		}
 		return Full;
 	}

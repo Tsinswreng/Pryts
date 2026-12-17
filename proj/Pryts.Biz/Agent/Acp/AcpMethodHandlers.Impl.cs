@@ -20,26 +20,26 @@ public partial class AcpMethodHandlers {
 		this.Cfg = Cfg ?? throw new ArgumentNullException(nameof(Cfg));
 
 		// 2: 先建空表, 再由 BuildTable 綁方法; 表本身建好後不再改, 故不需要鎖。
-		_Table = new Dictionary<str, FnAcpMethod>(StringComparer.Ordinal);
+		Table = new Dictionary<str, FnAcpMethod>(StringComparer.Ordinal);
 		BuildTable();
 	}
 
 	public partial FnAcpMethod? Find(str Method) {
 		// 1: 查不到就是「本端沒有這個方法」, 由呼叫方回 -32601。
-		return _Table.TryGetValue(Method, out var Fn) ? Fn : null;
+		return Table.TryGetValue(Method, out var Fn) ? Fn : null;
 	}
 
 	partial void BuildTable() {
 		// 1: 一行一個方法; 名字全部來自 AcpMethods, 不在這裡出現字串字面量。
-		_Table[AcpMethods.Initialize] = HandleInitialize;
-		_Table[AcpMethods.Authenticate] = HandleAuthenticate;
-		_Table[AcpMethods.SessionNew] = HandleSessionNew;
-		_Table[AcpMethods.SessionPrompt] = HandleSessionPrompt;
-		_Table[AcpMethods.SessionList] = HandleSessionList;
-		_Table[AcpMethods.SessionResume] = HandleSessionResume;
-		_Table[AcpMethods.SessionClose] = HandleSessionClose;
-		_Table[AcpMethods.SessionDelete] = HandleSessionDelete;
-		_Table[AcpMethods.SessionSetConfigOption] = HandleSessionSetConfigOption;
+		Table[AcpMethods.Initialize] = HandleInitialize;
+		Table[AcpMethods.Authenticate] = HandleAuthenticate;
+		Table[AcpMethods.SessionNew] = HandleSessionNew;
+		Table[AcpMethods.SessionPrompt] = HandleSessionPrompt;
+		Table[AcpMethods.SessionList] = HandleSessionList;
+		Table[AcpMethods.SessionResume] = HandleSessionResume;
+		Table[AcpMethods.SessionClose] = HandleSessionClose;
+		Table[AcpMethods.SessionDelete] = HandleSessionDelete;
+		Table[AcpMethods.SessionSetConfigOption] = HandleSessionSetConfigOption;
 	}
 
 	private partial str MkConfigOptionsJson(AcpSession Sess) {
@@ -97,10 +97,17 @@ public partial class AcpMethodHandlers {
 	}
 
 	private partial AcpMethodRtn? ChkUnsupportedExtras(AcpParams P) {
-		// 1: MCP 伺服器: 本輪明確不支援, 收到非空即拒(不靜默忽略)。
+		// 1: MCP 伺服器: 明確拒絕(不靜默忽略)。
+		//    *架構決策(記錄在案)*: Pryts 的 MCP 是「應用級配置」——清單住在 KeysAppCfg.McpServers,
+		//    工具統一經註冊表進模型, 並受權限模式與命令閘門管轄。
+		//    若接受客戶端逐會話透傳 mcpServers, 等於在權限與閘門之外另開一條掛載通道:
+		//    客戶端塞進來的工具既不走應用配置、也不受閘門審查, 模型的能力面就繞開了
+		//    使用者的控制。要支援得先回答「透傳工具算不算只讀模式下的副作用」,
+		//    在那之前一律回 BadParams, 錯誤訊息指向應用級配置。
 		if (P.TryArr(AcpWire.McpServers, out var Mcp) && Mcp.GetArrayLength() > 0) {
 			return AcpMethodRtn.BadParams(
-				"MCP servers are not supported by this agent yet; omit \"mcpServers\"."
+				"MCP servers are not accepted per session; "
+				+ "configure them in the application config (KeysAppCfg.McpServers) instead."
 			);
 		}
 		// 2: 附加工作目錄: 本端只有一個工作目錄。

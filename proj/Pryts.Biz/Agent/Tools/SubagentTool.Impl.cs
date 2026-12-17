@@ -101,13 +101,11 @@ public partial class SubagentTool {
 		}
 		var ChildModel = str.IsNullOrWhiteSpace(Model) ? Parent?.Model : Model;
 
-		// 6: 建子會話。ParentId 直接寫進中繼資料，列表與深度計算才看得到。
-		//    *代價*：這裡直連存儲，繞過了 IAgentSvc.CreateSess 的建立流程。
-		//    目前契約沒有帶 ParentId 的建立入口；將來引擎若在 CreateSess 補上註冊／掛 Hub，
-		//    必須改回走引擎，否則子會話會缺那些掛載。
+		// 6: 建子會話——走引擎的種子入口（審查工-6／擴-3）: ParentId、預生成 id
+		//    都進得來, 引擎建立流程的登記對子會話同樣生效, 不再直連存儲。
 		SessMeta Child;
 		try {
-			Child = await Store.Create(new SessMeta {
+			Child = await Agent.CreateSessV2(new SessMeta {
 				Id = ChildId,
 				Cwd = ChildCwd,
 				Model = ChildModel,
@@ -117,6 +115,10 @@ public partial class SubagentTool {
 		} catch (Exception ex) when (ex is not OperationCanceledException) {
 			return ToolOuts.Err($"Failed to create the subagent session: {ex.Message}");
 		}
+
+		// 6.1: 子智能體「建立」事件寫進父會話（審查需-2）: 經引擎門面, 追加即廣播,
+		//      界面的子智能體行由此出現。失敗只降級（不阻斷派子）——通知是錦上添花。
+		await TryWriteSubagentEv(Ctx, Child.Id, "running", MkTitle(Prompt), Ct);
 
 		// 7: 發一輪提示並等它結束。取消或失敗都要順手終止子會話，避免留下孤兒進程。
 		str StopReason;
@@ -128,13 +130,18 @@ public partial class SubagentTool {
 			}, null, Ct);
 		} catch (OperationCanceledException) {
 			Agent.Cancel(Child.Id);
+			await TryWriteSubagentEv(Ctx, Child.Id, "cancelled", "Subagent was cancelled.", Ct);
 			return ToolOuts.Err(
 				$"Subagent `{Child.Id}` was cancelled before it finished."
 			);
 		} catch (Exception ex) {
 			Agent.Cancel(Child.Id);
+			await TryWriteSubagentEv(Ctx, Child.Id, "error", $"Failed: {ex.Message}", Ct);
 			return ToolOuts.Err($"Subagent `{Child.Id}` failed: {ex.Message}");
 		}
+
+		// 7.1: 子智能體「完成」事件（帶停止原因摘要）。
+		await TryWriteSubagentEv(Ctx, Child.Id, StopReason, $"Finished: {StopReason}", Ct);
 
 		// 8: 從子的日誌取最後一條助手回覆。工具只回文字，不把子的整個事件流塞給父。
 		str? Final = null;
@@ -183,7 +190,14 @@ public partial class SubagentTool {
 		}
 	}
 
-	[Doc("在建立子會話前預留名額；成功回 null，失敗回可讀錯誤。")]
+	[Doc($$"""
+	在建立子會話前預留名額；成功回 null，失敗回可讀錯誤。
+
+	*運行態檢查（審查效-5）*: running 子經 {{nameof(IAgentSvc.IsTurnRunning)}} 問引擎的
+	記憶體登記——不再對每個子會話全量讀日誌反推狀態。掃描成本從
+	「全部會話×各自日誌」降為「本會話的直接子各一次 O(1) 查詢」。
+	""")
+	]
 	private partial async Task<str?> TryReserveSlot(str SessId, str ChildId, i32 Limit, CT Ct) {
 		await _QuotaGate.WaitAsync(Ct);
 		try {
@@ -200,16 +214,10 @@ public partial class SubagentTool {
 				if (Child.ParentId != SessId || Reserved.ContainsKey(Child.Id)) {
 					continue;
 				}
-				try {
-					var Status = await ListAgentsTool.DeriveStatus(Store!, Child.Id, Ct);
-					if (string.Equals(Status, "running", StringComparison.OrdinalIgnoreCase)) {
-						Running.Add(Child);
-					}
-				} catch (OperationCanceledException) {
-					throw;
-				} catch (Exception ex) {
-					// 單一子會話的日誌讀不到不該讓上限判斷整批失效。
-					AppLog.Warn($"Failed to derive status for child session `{Child.Id}`: {ex.Message}");
+				// 引擎的記憶體登記直答在跑與否; FakeAgentSvc 等舊實現默認 false,
+				// 那種場合配額只靠預留名額把關（與舊行爲一致的保守面）。
+				if (Agent!.IsTurnRunning(Child.Id)) {
+					Running.Add(Child);
 				}
 			}
 
@@ -253,6 +261,24 @@ public partial class SubagentTool {
 		Reserved.TryRemove(ChildId, out _);
 		if (Reserved.IsEmpty) {
 			_Reserved.TryRemove(SessId, out _);
+		}
+	}
+
+	[Doc($$"""
+	盡力寫一條子智能體事件到父會話（審查需-2）。
+	*失敗只記警告*: 通知是錦上添花, 不該反過來讓派子本身失敗;
+	門面缺席（舊測試樁）時同樣跳過。
+	""")]
+	static async Task TryWriteSubagentEv(IToolCtx Ctx, str ChildId, str State, str Summary, CT Ct) {
+		var Writer = Ctx.EvWriter;
+		if (Writer is null) {
+			return;
+		}
+		try {
+			await Writer.WriteEv(SessEvMk.SubagentEv(ChildId, State, Summary), Ct);
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException) {
+			AppLog.Warn($"Failed to record subagent event for `{ChildId}`: {ex.Message}");
 		}
 	}
 

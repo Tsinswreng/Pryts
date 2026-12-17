@@ -26,7 +26,11 @@ public partial class TodoWriteTool : ITool {
 		public bool Done {get;set;}
 	}
 
-	[Doc("會話存儲；容器未註冊時為 null，工具會回「未就緒」而不是崩潰。")]
+	[Doc($$"""
+	會話存儲; 僅作 {{nameof(Pryts.Core.Tools.IToolCtx.EvWriter)}} 缺席時的降級通道（舊測試樁）。
+	新裝配下工具經引擎的事件門面寫入——「追加即廣播」由引擎保證（審查功-2）。
+	""")
+	]
 	public ISessionStore? Store {get;set;}
 
 	[Doc("構造子；存儲由容器注入，可為 null。")]

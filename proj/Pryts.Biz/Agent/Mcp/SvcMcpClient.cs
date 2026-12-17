@@ -9,7 +9,7 @@ using Tsinswreng.CsCore;
 一個 MCP 伺服器的客戶端: 做握手、列工具、呼工具。
 
 *為何要 id 配對*: 同一條連線上可能同時有多個請求在飛; 回應只帶 id,
-故用 {{nameof(_Pending)}} 把 id 對回等待者。讀取迴圈只有一條,
+故用 {{nameof(Pending)}} 把 id 對回等待者。讀取迴圈只有一條,
 寫入由呼叫方各自排隊, 兩者互不阻塞。
 
 *通知與伺服器請求*: 伺服器主動發的通知(沒有 id)一律記錄到
@@ -42,13 +42,13 @@ public partial class SvcMcpClient : IAsyncDisposable{
 	public str StderrTail => Transport.StderrTail;
 
 	[Doc("待回應的請求; 鍵是 JSON-RPC id, 值是等待中的結果。")]
-	private readonly ConcurrentDictionary<i64, TaskCompletionSource<JsonDocument>> _Pending = new();
+	private readonly ConcurrentDictionary<i64, TaskCompletionSource<JsonDocument>> Pending = new();
 
 	[Doc("下一個請求 id; 單調遞增即可, 不要求從 1 開始。")]
-	private i64 _NextId;
+	private i64 NextId;
 
 	[Doc("讀取迴圈; 啟動後一直跑到子進程關閉輸出。")]
-	private Task? _ReadLoop;
+	private Task? ReadLoop;
 
 	[Doc("""
 	讀取迴圈失敗的原因; null 表示沒有失敗。

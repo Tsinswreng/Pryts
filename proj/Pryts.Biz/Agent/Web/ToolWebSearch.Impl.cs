@@ -21,7 +21,7 @@ public partial class ToolWebSearch{
 		if(!A.TryGetStr("query", out var Query, out var E1)){
 			return ToolOuts.Err(E1!);
 		}
-		var DefaultLimit = Search.Fetch.Opt.SearchLimit;
+		// 默認條數是工具層參數(宣告裏寫明 defaults to 10); 後端仍會夾到自己的硬上限。
 		if(!A.TryGetI64("limit", DefaultLimit, out var LimitRaw, out var E2)){
 			return ToolOuts.Err(E2!);
 		}

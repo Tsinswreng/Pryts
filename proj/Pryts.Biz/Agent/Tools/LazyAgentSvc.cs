@@ -14,6 +14,11 @@ using Tsinswreng.CsCore;
 那時容器早已建好, 不會再撞循環。
 
 *為何不是 `Func<IAgentSvc?>`*: 代理不改工具的建構子簽名, 既有的工具與測試都不必動。
+
+*同步紀律（審查擴-2）*: 本代理**全量轉發**接口的每一個成員——接口每長一個成員,
+這裏必須同步補一條轉發, 不許依賴接口的默認實現（默認拋會讓經代理的呼叫
+得到「不支援」的假訊息, 而真引擎明明支援）。
+新增成員後若忘記補轉發, 請把它當缺陷修。
 """)]
 public partial class LazyAgentSvc : IAgentSvc{
 	[Doc("容器; 只在真正呼叫時才被解析。")]
@@ -42,8 +47,26 @@ public partial class LazyAgentSvc : IAgentSvc{
 	[Doc("轉呼叫真正的引擎。")]
 	public partial Task<SessMeta> CreateSess(str? Cwd, str? Model, CT Ct);
 
+	[Doc("轉呼叫真正的引擎（種子版建立入口, 審查擴-3）。")]
+	public partial Task<SessMeta> CreateSessV2(SessMeta Seed, CT Ct);
+
 	[Doc("轉呼叫真正的引擎。")]
 	public partial Task<str> Prompt(PromptReq Req, IAgentEvSink? Sink, CT Ct);
+
+	[Doc("轉呼叫真正的引擎（排隊投遞, 審查需-2）。")]
+	public partial Task<str> Send(PromptReq Req, EMsgSlot Slot, IAgentEvSink? Sink, CT Ct);
+
+	[Doc("轉呼叫真正的引擎（工作目錄切換, 審查需-2）。")]
+	public partial Task SetCwd(str SessId, str NewCwd, CT Ct);
+
+	[Doc("轉呼叫真正的引擎（定位最後一條用戶訊息, 審查耦-3）。")]
+	public partial Task<LastUserMsgLoc?> FindLastUserMsg(str SessId, CT Ct);
+
+	[Doc("轉呼叫真正的引擎（在跑輪查詢, 審查效-5）。")]
+	public partial bool IsTurnRunning(str SessId);
+
+	[Doc("轉呼叫真正的引擎（標題把手, 審查三性-3）。")]
+	public partial Task? LastTitleWork();
 
 	[Doc("轉呼叫真正的引擎。")]
 	public partial void Cancel(str SessId);
@@ -53,4 +76,13 @@ public partial class LazyAgentSvc : IAgentSvc{
 
 	[Doc("轉呼叫真正的引擎。")]
 	public partial Task<SessMeta> Fork(str SessId, str? FromEvId, CT Ct);
+
+	[Doc("轉呼叫真正的引擎。")]
+	public partial Task Rewind(str SessId, str BeforeEvId, CT Ct);
+
+	[Doc("轉呼叫真正的引擎。")]
+	public partial Task RewindTurn(str SessId, str TurnStartId, CT Ct);
+
+	[Doc("轉呼叫真正的引擎。")]
+	public partial Task DeleteTurn(str SessId, str TurnStartEvId, CT Ct);
 }

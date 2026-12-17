@@ -5,6 +5,7 @@ using Pryts.Core;
 using Pryts.Core.Agent;
 using Pryts.Core.Session;
 using Tsinswreng.CsCore;
+using Tsinswreng.CsErr;
 
 [Doc("{{nameof(AcpServer)}} 的實現。")]
 public partial class AcpServer {
@@ -15,7 +16,7 @@ public partial class AcpServer {
 		this.Cfg = Cfg ?? new AcpServerCfg();
 		this.Sessions = new AcpSessRegistry();
 		// 2: 方法處理器持有同一份登記簿, 兩者看到的會話狀態才是同一份。
-		_Handlers = new AcpMethodHandlers(this.Svc, this.Store, this.Sessions, this.Cfg);
+		Handlers = new AcpMethodHandlers(this.Svc, this.Store, this.Sessions, this.Cfg);
 	}
 
 	public partial async Task Run(Stream In, Stream Out, CT Ct) {
@@ -47,7 +48,11 @@ public partial class AcpServer {
 			}
 
 			// 3: 超長行: 內容已被丟棄, 只能回一個解析錯誤, 連線繼續。
+			//    本地也記一筆: 只回客戶端時, 排查「客戶端行爲異常」的人在本端日誌裏甚麼都看不到。
 			if (Line.TooLong) {
+				AppLog.Warn(
+					$"{nameof(AcpServer)}: discarded an inbound line over the {Cfg.MaxLineBytes} byte limit."
+				);
 				await SendErr(
 					Out, default, AcpErrCode.ParseError
 					, $"A line exceeded the {Cfg.MaxLineBytes} byte limit and was discarded."
@@ -85,14 +90,14 @@ public partial class AcpServer {
 	partial void Dispatch(AcpInMsg Msg, IAcpOut Out, CT Ct) {
 		// 1: 丢到執行緒池: prompt 可能要跑很久, 讀取迴圈不能被它卡住。
 		var Job = HandleRequest(Msg, Out, Ct);
-		lock (_InflightLock) {
-			_Inflight.Add(Job);
+		lock (InflightLock) {
+			Inflight.Add(Job);
 		}
 		// 2: 完成後把自己移出在飛清單; 用 ContinueWith 是為了不讓例外影響移除。
 		_ = Job.ContinueWith(
 			Done => {
-				lock (_InflightLock) {
-					_Inflight.Remove(Done);
+				lock (InflightLock) {
+					Inflight.Remove(Done);
 				}
 			}
 			, CancellationToken.None
@@ -106,7 +111,7 @@ public partial class AcpServer {
 		var Call = new AcpCall { Id = Msg.Id, Params = Msg.Params, Out = Out };
 
 		// 1: 找處理器; 找不到時區分「已知不支援」與「不認識」, 兩種都回 -32601 但原因不同。
-		var Fn = _Handlers.Find(Method);
+		var Fn = Handlers.Find(Method);
 		if (Fn is null) {
 			var Reason = AcpUnsupportedMethods.FindReason(Method) ?? AcpTexts.UnknownMethod;
 			await Out.SendLine(
@@ -124,11 +129,29 @@ public partial class AcpServer {
 			// 2.1: 連線正在關閉: 不再回(客戶端已經走了), 也不記成錯誤。
 			return;
 		} catch (ArgumentException Ex) {
-			// 2.2: 引擎把「呼叫方給錯參數」(空會話 id、空提示、會話不存在、事件 id 找不到)
-			//      一律表達成 ArgumentException; 對協議而言這是參數不合法, 故回 -32602。
-			//      會話不存在更精確的碼是 -32002, 但引擎沒有專用型別, 見 SvcAgent 的 Msg* 說明。
-			AppLog.Warn($"{nameof(AcpServer)}: {Method} rejected: {Ex.Message}");
+			// 2.2: 引擎的參數類錯誤(AgentArgErr: 空會話 id、空提示、會話不存在、事件 id 找不到)
+			//      一律是 ArgumentException 的子類, 對協議而言是參數不合法, 回 -32602。
+			//      帶鍵者(AgentArgErr)順手把鍵放進日誌: 客戶端回報問題時能對上引擎側的分類。
+			//      未包鍵的純 ArgumentException(舊路徑、第三方實現)也走這裏, 行爲不變。
+			AppLog.Warn($"{nameof(AcpServer)}: {Method} rejected ({Ex.GetType().Name}): {Ex.Message}");
 			Rtn = AcpMethodRtn.Err(AcpErrCode.InvalidParams, Ex.Message);
+		} catch (InvalidOperationException Ex) {
+			// 2.2.1: 引擎的狀態類錯誤(AgentStateErr)按鍵精細映射:
+			//      - TurnBusy／TurnStillRunning(會話正在跑一輪、等收尾逾時)→ -32002:
+			//        「暫時不可用, 稍後再試」, 不是參數錯也不是內部錯;
+			//        典型場景是兩條連線同時 prompt 同一會話, 第二條被引擎拒絕重入。
+			//      - 其他狀態鍵(如 NoModel)語義各異, 先按「請求被拒」回 -32602 交由客戶端讀訊息;
+			//        日誌帶鍵, 出現新鍵時再逐個升級映射。
+			//      未包鍵的純 InvalidOperationException 維持 -32002(升級前的舊行爲)。
+			var Key = (Ex as ITypedErr)?.Key ?? "";
+			// 鍵比對用 KeysErr 的鍵對象取全路徑, 不手寫字串: 鍵名重命名時編譯期就斷在這裏。
+			var Busy = Key is not null && (
+				Key == KeysErr.Agent.TurnBusy__.ToString()
+				|| Key == KeysErr.Agent.TurnStillRunning__.ToString()
+			);
+			var Code = Busy ? AcpErrCode.ResourceNotFound : AcpErrCode.InvalidParams;
+			AppLog.Warn($"{nameof(AcpServer)}: {Method} rejected as {(Busy ? "busy" : "state-conflict")} ({Key}): {Ex.Message}");
+			Rtn = AcpMethodRtn.Err(Code, Ex.Message);
 		} catch (Exception Ex) {
 			// 2.3: 程式缺陷: 記錄到 stderr, 給客戶端一個 -32603 而不是讓連線斷掉。
 			AppLog.Error(Ex, $"{nameof(AcpServer)}: {Method} failed.");
@@ -176,8 +199,8 @@ public partial class AcpServer {
 
 		// 3: 等在飛的請求收尾; 有上限, 引擎不理會取消時也不能把行程卡死。
 		Task[] Pending;
-		lock (_InflightLock) {
-			Pending = [.. _Inflight];
+		lock (InflightLock) {
+			Pending = [.. Inflight];
 		}
 		if (Pending.Length == 0) {
 			Out.Close();

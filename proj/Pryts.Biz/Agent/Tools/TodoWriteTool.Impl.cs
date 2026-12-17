@@ -69,8 +69,11 @@ public partial class TodoWriteTool {
 			Index++;
 		}
 
-		// 2: 存儲是必要依賴；沒有就明確回錯。
-		if (Store is null) {
+		// 2: 事件寫入通道。優先走引擎門面（審查功-2）: 追加即廣播——Follow 訂閱者
+		//    與本輪接收端都收得到, 待辦面板輪內即時更新。
+		//    門面缺席（舊測試樁）時降級到注入的存儲: 只落盤不廣播, 行爲與舊版一致。
+		var EvWriter = Ctx.EvWriter;
+		if (EvWriter is null && Store is null) {
 			return ToolOuts.Err("Session store is not available; cannot record the todo list.");
 		}
 
@@ -85,7 +88,12 @@ public partial class TodoWriteTool {
 			var Ev = SessEvMk.Mk(ESessEvType.Todo);
 			Ev.TodoJson = Json;
 			Ev.Text = Summary;
-			await Store.Append(Ctx.SessId, Ev, Ct);
+			if (EvWriter is not null) {
+				await EvWriter.WriteEv(Ev, Ct);
+			}
+			else {
+				await Store!.Append(Ctx.SessId, Ev, Ct);
+			}
 
 			return ToolOuts.Ok(Summary);
 		} catch (Exception ex) when (

@@ -9,31 +9,26 @@ public sealed partial class ToolSpillStream {
 	const i64 FlushEveryChars = 64 * 1024;
 
 	public static partial ToolSpillStream? Open(SvcSpill Spill, str SessId, out str? Err) {
+		// 1: 路徑拼裝與 SessId 校驗走 SvcSpillExtn——與 SpillAsync 同一個出處,
+		//    兩條寫入路徑不會各自漂移。
 		Err = null;
-		if (str.IsNullOrWhiteSpace(SessId)
-			|| SessId is "." or ".."
-			|| SessId.IndexOfAny(['/', '\\', ':']) >= 0) {
-			Err = "Session id is not valid for a spill path.";
-			return null;
-		}
-		var Root = Spill.SessionsRoot;
-		if (str.IsNullOrWhiteSpace(Root)) {
-			Err = "Application base directory is not available; cannot write the spill file.";
+		if(!SvcSpillExtn.TryMkSpillPath(Spill, SessId, out var FilePath, out var PathErr)) {
+			Err = PathErr;
 			return null;
 		}
 		try {
-			var Dir = System.IO.Path.Combine(Root, SessId, "spill");
-			Directory.CreateDirectory(Dir);
-			var FilePath = System.IO.Path.GetFullPath(
-				System.IO.Path.Combine(Dir, $"{Pryts.Core.Session.SessEvMk.NewId()}.txt")
-			);
 			var Fs = new FileStream(
 				FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.Read
 				,8192, FileOptions.Asynchronous
 			);
 			var R = new ToolSpillStream {
 				Path = FilePath,
-				Writer = new StreamWriter(Fs, new UTF8Encoding(false)) { AutoFlush = false },
+				// 行尾一律 LF: StreamWriter 的默認 NewLine 跟隨操作系統(Windows 上是 CRLF),
+				// 逐行串流複製下來的內容會與原檔的 LF 不一致, read 讀回時位元組比對就失真。
+				Writer = new StreamWriter(Fs, new UTF8Encoding(false)) {
+					AutoFlush = false,
+					NewLine = "\n",
+				},
 			};
 			return R;
 		} catch (Exception Ex) when (

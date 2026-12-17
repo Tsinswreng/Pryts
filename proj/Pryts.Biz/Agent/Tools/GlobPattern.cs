@@ -17,10 +17,10 @@ glob 模式的編譯與比對。
 """)]
 public sealed partial class GlobPattern {
 	[Doc("編譯後的正則；未成功建立時為 null。")]
-	Regex? _Regex;
+	Regex? Rx;
 
 	[Doc("為真時只拿檔名去比對，忽略目錄部分。")]
-	bool _MatchBasename;
+	bool MatchBasename;
 
 	[Doc($$"""
 	編譯 glob 模式。

@@ -29,11 +29,18 @@ using Tsinswreng.CsCore;
 `ISessionStore` 的會話級事實；目前沒做，因為那會改存儲契約與所有入口的建立流程。
 錯誤訊息與 README 都按「單行程」語義寫，不要對外宣稱全域。
 
-*代價（必須記住）*：本工具為了把 `ParentId` 寫進子會話的中繼資料，
-直連 `ISessionStore.Create`，等於繞過 `IAgentSvc.CreateSess` 的建立流程。
-目前契約沒有帶 `ParentId` 的建立入口，故只能這樣做；
-將來引擎若在 `CreateSess` 裡補上「註冊會話、掛 Hub、初始化權限」之類的動作，
-本工具必須改成走引擎（或它的新 overload），否則子會話會缺那些掛載。
+*配額的運行態檢查（審查效-5）*：running 子不再從磁碟全量反推——
+經 {{nameof(IAgentSvc.IsTurnRunning)}} 問引擎的記憶體登記，配額掃描從
+「全部會話×各自全量日誌」降為「本會話的直接子各一次 O(1) 查詢」。
+
+*子智能體事件（審查需-2）*：建立時與完成時各寫一條
+{{nameof(Pryts.Core.Session.ESessEvType.Subagent)}} 事件到父會話——
+經 {{nameof(Pryts.Core.Tools.IToolCtx.EvWriter)}} 門面（追加即廣播），
+界面的子智能體顯示分支由此有數據可看。
+
+*建立走引擎入口（審查工-6／擴-3）*：子會話經
+{{nameof(IAgentSvc.CreateSessV2)}} 建立帶 {{nameof(Pryts.Core.Session.SessMeta.ParentId)}}
+的會話, 不再直連存儲——引擎建立流程裏的任何登記對子會話同樣生效。
 """)]
 public partial class SubagentTool : ITool {
 	[Doc("允許的最大深度；當前會話已有 3 層祖先時不能再派子。")]

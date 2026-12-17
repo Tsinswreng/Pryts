@@ -76,8 +76,8 @@ public sealed partial class GlobPattern {
 
 		try {
 			return new GlobPattern {
-				_Regex = new Regex(Sb.ToString(), Opt),
-				_MatchBasename = MatchBasename,
+				Rx = new Regex(Sb.ToString(), Opt),
+				MatchBasename = MatchBasename,
 			};
 		} catch (ArgumentException ex) {
 			Err = $"Invalid glob pattern `{Pattern}`: {ex.Message}";
@@ -86,14 +86,14 @@ public sealed partial class GlobPattern {
 	}
 
 	public partial bool IsMatch(str Rel) {
-		if (_Regex is null) {
+		if (Rx is null) {
 			return false;
 		}
-		if (!_MatchBasename) {
-			return _Regex.IsMatch(Rel);
+		if (!MatchBasename) {
+			return Rx.IsMatch(Rel);
 		}
 		var Slash = Rel.LastIndexOf('/');
 		var Name = Slash >= 0 ? Rel[(Slash + 1)..] : Rel;
-		return _Regex.IsMatch(Name);
+		return Rx.IsMatch(Name);
 	}
 }

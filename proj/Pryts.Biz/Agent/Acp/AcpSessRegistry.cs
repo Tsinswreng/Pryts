@@ -13,10 +13,10 @@ using Tsinswreng.CsCore;
 """)]
 public partial class AcpSessRegistry {
 	[Doc("會話 id → 會話狀態。")]
-	readonly Dictionary<str, AcpSession> _Map = new(StringComparer.Ordinal);
+	readonly Dictionary<str, AcpSession> Map = new(StringComparer.Ordinal);
 
-	[Doc("保護 `_Map` 與各會話回合狀態的鎖。")]
-	readonly Lock _Lock = new();
+	[Doc("保護 `Map` 與各會話回合狀態的鎖。")]
+	readonly Lock Lock = new();
 
 	[Doc("""
 	登記(或覆蓋)一個會話。

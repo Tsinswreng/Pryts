@@ -16,6 +16,9 @@ using Tsinswreng.CsCore;
 *權限*: 本工具只讀網路, 不寫本地也不起進程, 故只讀模式一律放行。
 """)]
 public partial class ToolWebSearch : ITool{
+	[Doc("`limit` 未指定時的默認條數; 與 OptWeb.SearchLimit 的默認值保持一致。")]
+	public const i32 DefaultLimit = 10;
+
 	[Doc("共用的搜尋器; 由容器注入單例。")]
 	public SvcWebSearch Search {get;set;}
 

@@ -26,13 +26,13 @@ public partial class AcpServer {
 	public AcpSessRegistry Sessions { get; set; }
 
 	[Doc("方法處理器; 建構時與路由表一併建立。")]
-	readonly AcpMethodHandlers _Handlers;
+	readonly AcpMethodHandlers Handlers;
 
 	[Doc("在飛的請求任務; 停機時要等它們把回應寫完。")]
-	readonly List<Task> _Inflight = [];
+	readonly List<Task> Inflight = [];
 
-	[Doc("保護 `_Inflight` 的鎖; 任務完成時會在別的執行緒上移除自己。")]
-	readonly Lock _InflightLock = new();
+	[Doc("保護 `Inflight` 的鎖; 任務完成時會在別的執行緒上移除自己。")]
+	readonly Lock InflightLock = new();
 
 	[Doc("""
 	建一個連線。

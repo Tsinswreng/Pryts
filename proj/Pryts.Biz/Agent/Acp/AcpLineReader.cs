@@ -25,6 +25,14 @@ public class AcpLine {
 故多位元組字元被切成兩半也不會亂碼。
 *上限*: 超過 {{nameof(MaxLineBytes)}} 的行不再累積, 直接丟到換行為止,
 回一個 {{nameof(AcpLine.TooLong)}} 的結果讓上層報錯; 連線不會因此斷掉。
+
+*為何不用現成庫(BCL 的 StreamReader 或協議庫)*:
+1. `StreamReader.ReadLineAsync` 不吃 CT——stdin 的阻塞讀取無法被「行程要停」叫醒,
+   這對無界面進程的乾淨退出是硬要求;
+2. 超長行防護必須在「位元組層」做——等到 ReadLine 拼出整行再判長度,
+   一張大圖的 Base64 已經進了記憶體; 本類在累積途中就能丟棄;
+3. ACP 的 stdio 形態就一行一條 JSON, 沒有多行摺疊、欄位語義這些值得引入
+   協議庫的複雜度; 位元組緩衝的狀態機不到百行且有測試釘住。
 """)]
 public partial class AcpLineReader {
 	[Doc("單次向底層流要的位元組數; 夠小以免白佔記憶體, 夠大以免一行要讀很多次。")]
@@ -40,16 +48,16 @@ public partial class AcpLineReader {
 	public i32 MaxLineBytes { get; set; }
 
 	[Doc("跨多次 read 累積的本行位元組。")]
-	u8[] _Buf;
+	u8[] Buf;
 
 	[Doc("緩衝中有效資料的起點; 讀走一行後前移, 避免每次都搬整個緩衝。")]
-	i32 _Start;
+	i32 Start;
 
 	[Doc("緩衝中有效資料的終點(不含)。")]
-	i32 _End;
+	i32 End;
 
 	[Doc("本行已超過上限, 正在丟棄直到下一個換行。")]
-	bool _Discarding;
+	bool Discarding;
 
 	[Doc("""
 	建一個讀取器。

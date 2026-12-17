@@ -25,7 +25,7 @@ public partial class AcpMethodHandlers {
 	public AcpServerCfg Cfg { get; set; }
 
 	[Doc("方法名 → 處理器; 建構時填好, 之後只讀。")]
-	readonly Dictionary<str, FnAcpMethod> _Table;
+	readonly Dictionary<str, FnAcpMethod> Table;
 
 	[Doc("""
 	建一組處理器。

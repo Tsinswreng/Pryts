@@ -52,7 +52,7 @@ public partial class AcpOut : IAcpOut {
 	public Stream Out { get; set; }
 
 	[Doc("寫入序列化鎖; 一次只允許一條訊息。")]
-	readonly SemaphoreSlim _Lock = new(1, 1);
+	readonly SemaphoreSlim Lock = new(1, 1);
 
 	[Doc("換行位元組; 每條訊息結尾都要, 用來切分訊息。")]
 	static readonly u8[] NewLine = [(u8)'\n'];

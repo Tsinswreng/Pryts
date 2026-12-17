@@ -37,13 +37,13 @@ public partial class SvcJobs : IDisposable {
 	public SvcSpill? Spill {get;set;}
 
 	[Doc("任務列表的鎖；只保護字典本身，不保護單個任務的輸出。")]
-	readonly obj _Gate = new();
+	readonly obj Gate = new();
 
 	[Doc("全部任務，鍵為任務 id。")]
-	readonly Dictionary<str, JobState> _Jobs = new(StringComparer.Ordinal);
+	readonly Dictionary<str, JobState> Jobs = new(StringComparer.Ordinal);
 
 	[Doc("任務 id 的自增序號；只增不減，id 在進程內唯一。")]
-	i32 _NextSeq;
+	i32 NextSeq;
 
 	[Doc("任務的對外快照。")]
 	public class JobInfo {
