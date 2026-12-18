@@ -1,6 +1,8 @@
 namespace Pryts.Ui.Views.Chat;
 
 using Pryts.Client.Infra.Cfg;
+using Pryts.Core.Agent;
+using System.IO;
 using Tsinswreng.CsCore;
 
 // 實現文件：只放 SlashRunner 的函數實現，聲明見 SlashRunner.cs。
@@ -15,6 +17,8 @@ public partial class SlashRunner {
 				return await RunModel(Cmd.Arg, Ct);
 			case ESlashCmdKind.Perm:
 				return await RunPerm(Cmd.Arg, Ct);
+			case ESlashCmdKind.Cwd:
+				return await RunCwd(Cmd.Arg, Ct);
 			default:
 				// 未知命令不猜、不送模型；把可用命令整段回給使用者。
 				return SlashRtn.Ok(Todo.I18n($"未知命令：{Cmd.Raw.Trim()}")
@@ -119,5 +123,55 @@ public partial class SlashRunner {
 		return Value == "readonly"
 			? Todo.I18n("只讀")
 			: Todo.I18n("完全");
+	}
+
+	[Doc($$"""
+	/cwd 命令：沒有參數時顯示目前工作目錄；
+	有參數時走引擎 {{nameof(IAgentSvc.SetCwd)}}（中繼資料立即更新＋CfgChange 事件入日誌），
+	之後同步掛工作目錄配置層（需-3：工作目錄的 .pryts.jsonc 覆蓋層跟着搬家）。
+	路徑支援相對路徑（相對於進程當前目錄）與波浪號開頭（展開使用者目錄）。
+	""")]
+	async Task<SlashRtn> RunCwd(str Arg, CT Ct) {
+		if (Agent is null || Store is null) {
+			return SlashRtn.Err(Todo.I18n("未就緒：會話服務尚未註冊。"));
+		}
+		if (str.IsNullOrWhiteSpace(SessId)) {
+			return SlashRtn.Err(Todo.I18n("尚未選擇會話。"));
+		}
+		var Meta = await Store.Get(SessId, Ct);
+		if (Meta is null) {
+			return SlashRtn.Err(Todo.I18n("找不到當前會話。"));
+		}
+
+		// 1: 沒有參數＝查詢。
+		if (str.IsNullOrWhiteSpace(Arg)) {
+			return SlashRtn.Ok(Todo.I18n($"目前工作目錄：{Meta.Cwd}"));
+		}
+
+		// 2: 規整路徑：展開 ~、相對路徑轉絕對。工作目錄必須是絕對路徑，
+		//    否則工具的圍欄與側欄分組鍵都會不穩定。
+		var Raw = Arg.Trim();
+		str Full;
+		try {
+			if (Raw == "~" || Raw.StartsWith("~/") || Raw.StartsWith("~\\")) {
+				var Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+				Full = Path.GetFullPath(Path.Combine(Home, Raw[1..].TrimStart('/', '\\')));
+			} else {
+				Full = Path.GetFullPath(Raw);
+			}
+		} catch (Exception) {
+			return SlashRtn.Err(Todo.I18n($"路徑無效：{Raw}"));
+		}
+
+		// 3: 引擎切換（寫 CfgChange 事件並廣播）；不存在時引擎會拋，轉成提示。
+		try {
+			await Agent.SetCwd(SessId, Full, Ct);
+		} catch (Exception Ex) {
+			return SlashRtn.Err(Todo.I18n("切換工作目錄失敗：") + Ex.Message);
+		}
+
+		// 4: 配置覆蓋層跟着搬家：之後本會話的讀配置都先看新目錄下的 .pryts.jsonc。
+		AppCfg.Inst.SetWorkspaceDir(Full);
+		return SlashRtn.Ok(Todo.I18n($"已切換工作目錄：{Full}"));
 	}
 }

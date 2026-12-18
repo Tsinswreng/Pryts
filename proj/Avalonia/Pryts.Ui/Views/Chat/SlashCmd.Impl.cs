@@ -34,6 +34,7 @@ public partial class SlashCmd {
 			"compact" => ESlashCmdKind.Compact,
 			"model" => ESlashCmdKind.Model,
 			"perm" => ESlashCmdKind.Perm,
+			"cwd" => ESlashCmdKind.Cwd,
 			_ => ESlashCmdKind.Unknown,
 		};
 		return R;
@@ -46,6 +47,7 @@ public partial class SlashCmd {
 /compact              立即壓縮上下文
 /model [名稱]         顯示目前模型，或切換本會話的模型
 /perm [full|readonly] 顯示目前權限，或切換權限模式
+/cwd [路徑]           顯示目前工作目錄，或切換本會話的工作目錄
 """;
 	}
 }

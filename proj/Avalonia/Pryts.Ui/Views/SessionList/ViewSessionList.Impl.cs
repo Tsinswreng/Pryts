@@ -112,6 +112,9 @@ public partial class ViewSessionList {
 		_SearchBox.TextChanged += (_, _) => Vm.SearchText = _SearchBox.Text ?? "";
 
 		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = AppTheme.SidebarIconSpacing };
+		// 新建工作區排在最前（抄 dsh 側欄動作列的次序習慣：加號優先）。
+		// 這是工作區唯一的「出生入口」：點它 → 資料夾選擇器 → 第一個會話建在選定目錄。
+		var NewWsBtn = MkIconBtn("＋", Todo.I18n("新建工作區"), () => Vm.NewWorkspaceRequested?.Invoke());
 		var SearchBtn = MkIconBtn("⌕", Todo.I18n("搜尋會話"), () => {
 			_SearchBox.IsVisible = !_SearchBox.IsVisible;
 			if (_SearchBox.IsVisible) {
@@ -134,6 +137,7 @@ public partial class ViewSessionList {
 		SortFlyout.Items.Add(SortName);
 		SortBtn.OnClick(_ => SortFlyout.ShowAt(SortBtn));
 		Icons.Children(
+			NewWsBtn,
 			SearchBtn,
 			SortBtn,
 			MkIconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSessionRequested?.Invoke(Vm.Selected?.Cwd ?? ""))

@@ -3,7 +3,6 @@ namespace Pryts.Ui.Views.Main;
 using Microsoft.Extensions.DependencyInjection;
 using Pryts.Client.Infra.Cfg;
 using Pryts.Core.Agent;
-using Pryts.Core.Infra;
 using Pryts.Core.Session;
 using Pryts.Ui.Infra;
 
@@ -240,14 +239,26 @@ public partial class VmMain {
 		}
 
 		try {
-			// 1: 用配置的工作目錄與當前選中的模型建立會話；時間與 id 由存儲層補。
+			// 1: 決定工作目錄。指定了就用指定的；沒指定時看配置有沒有默認目錄。
+			//    配置也沒有 → 彈資料夾選擇器讓使用者挑（新建工作區），
+			//    不再退回 exe 目錄——把 bin\Debug 當工作區是部署錯，不是合理默認。
 			var TargetCwd = str.IsNullOrWhiteSpace(Cwd) ? ResolveCwd() : Cwd;
+			if (str.IsNullOrWhiteSpace(TargetCwd)) {
+				var Picked = await PickFolder();
+				if (Picked is null) {
+					// 使用者取消或環境不支援選擇器：不算錯誤，甚麼都不建。
+					return NIL;
+				}
+				TargetCwd = Picked;
+			}
+
+			// 2: 建會話；時間與 id 由存儲層補。
 			var Meta = await Agent.CreateSess(TargetCwd, SelectedModel, Ct);
 
-			// 2: 重讀清單。存儲可能補齊標題或時間戳，直接用回傳值拼清單會與磁碟上的不一致。
+			// 3: 重讀清單。存儲可能補齊標題或時間戳，直接用回傳值拼清單會與磁碟上的不一致。
 			await Load(Ct);
 
-			// 3: 選中新建的會話。`Load` 可能已經選了第一個，這裡再覆蓋一次。
+			// 4: 選中新建的會話。`Load` 可能已經選了第一個，這裡再覆蓋一次。
 			var Found = Sessions.FirstOrDefault(One => One.Id == Meta.Id);
 			if (Found is not null) {
 				ActivateSession(Found);
@@ -258,6 +269,42 @@ public partial class VmMain {
 			HandleErr(Ex);
 			return NIL;
 		}
+	}
+
+	public partial void NewWorkspace() {
+		Fire(NewWorkspaceAsync(default));
+	}
+
+	private partial async Task<nil> NewWorkspaceAsync(CT Ct) {
+		if (Agent is null) {
+			StatusText = Todo.I18n("未就緒：會話服務尚未註冊");
+			return NIL;
+		}
+		// 新建工作區＝選一個目錄＋把第一個會話建在裡面。
+		// 選擇器回 null（取消／不支援）時靜默收場。
+		var Picked = await PickFolder();
+		if (Picked is null) {
+			return NIL;
+		}
+		return await NewSessionAtAsync(Picked, Ct);
+	}
+
+	[Doc($$"""
+	取資料夾選擇器的結果並做最低限度驗證。
+	{{nameof(PickFolderAsync)}} 為 null（測試）時回 null——
+	呼叫方把它當「環境不支援」處理。
+	""")]
+	async Task<str?> PickFolder() {
+		var Picker = PickFolderAsync;
+		if (Picker is null) {
+			return null;
+		}
+		var Path = await Picker();
+		if (str.IsNullOrWhiteSpace(Path)) {
+			return null;
+		}
+		// 選出來的是目錄路徑；規整絕對路徑，讓側欄分組鍵穩定。
+		return System.IO.Path.GetFullPath(Path.Trim());
 	}
 
 	private partial void LoadCfg() {
@@ -319,14 +366,13 @@ public partial class VmMain {
 	}
 
 	private partial str ResolveCwd() {
+		// 配置的默認工作目錄；沒有就回空串，由呼叫方彈資料夾選擇器。
+		// 舊版曾退回應用儲存區（exe 目錄）——那會把 bin\Debug 變成工作區，
+		// 每個新建會話的工具都在建置輸出裡跑，屬部署事故而非合理默認，已廢除。
 		if (!str.IsNullOrWhiteSpace(Cwd)) {
 			return Cwd;
 		}
-		try {
-			return Di.GetRSvc<I_GetBaseDir>().GetBaseDir();
-		} catch (Exception) {
-			return Environment.CurrentDirectory;
-		}
+		return "";
 	}
 
 	private static partial str TitleOf(SessMeta Meta) {

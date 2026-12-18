@@ -14,6 +14,8 @@ public enum ESlashCmdKind {
 	Model,
 	[Doc("`/perm [full|readonly]`：顯示或切換權限模式。")]
 	Perm,
+	[Doc("`/cwd [路徑]`：顯示目前工作目錄，或切換本會話的工作目錄（記入日誌）。")]
+	Cwd,
 	[Doc("以斜線開頭但認不得的命令；不送模型。")]
 	Unknown,
 }

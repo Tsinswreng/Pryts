@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Declarative;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Pryts.Client.Infra.Cfg;
 using Pryts.Ui.Infra;
@@ -43,6 +44,9 @@ public partial class ViewMain {
 
 	protected override partial obj Build(VmMain Vm) {
 		Vm.SessionsChanged = SyncSessions;
+		// 資料夾選擇器由視圖注入：Vm 只認委託，測試給假實現即可。
+		// 按鈕回調本就在 UI 線程，選擇器可直接開（與 PickImages 同款模式）。
+		Vm.PickFolderAsync = PickFolderWithDialogAsync;
 		// 效-7：切會話時統計歸零並立即刷一次（累加器屬於單一會話，殘留會算錯）。
 		Vm.SessionActivated = SessId => {
 			Vm.ResetStats();
@@ -219,6 +223,7 @@ public partial class ViewMain {
 		_ViewSessions.Vm.Store = Vm.Store;
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
 		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
+		_ViewSessions.Vm.NewWorkspaceRequested = Vm.NewWorkspace;
 		_ViewSessions.Vm.RevealRequested = RevealFolder;
 		_ViewSessions.Vm.ForkRequested = Meta => Vm.ForkSession(Meta);
 		_ViewSessions.Vm.CanFork = () => Vm.Agent is not null;
@@ -360,6 +365,7 @@ public partial class ViewMain {
 		_ViewSessions.Vm.Store = Vm.Store;
 		_ViewSessions.Vm.SessionDeleted = Vm.OnSessionDeleted;
 		_ViewSessions.Vm.NewSessionRequested = Cwd => Vm.NewSessionAt(Cwd);
+		_ViewSessions.Vm.NewWorkspaceRequested = Vm.NewWorkspace;
 		_ViewSessions.Vm.RevealRequested = RevealFolder;
 		_ViewSessions.Vm.ForkRequested = Meta => Vm.ForkSession(Meta);
 		_ViewSessions.Vm.CanFork = () => Vm.Agent is not null;
@@ -1056,5 +1062,24 @@ public partial class ViewMain {
 		if (BtnMax?.Content is TextBlock T) {
 			T.Text = MkTopLevelWindow()?.WindowState == WindowState.Maximized ? "❐" : "□";
 		}
+	}
+
+	public partial async Task<str?> PickFolderWithDialogAsync() {
+		// 與 ViewChat.PickImagesAsync 同款模式：TopLevel 取不到（無視圖環境）就靜默回 null。
+		var Top = TopLevel.GetTopLevel(this);
+		if (Top is null) {
+			return null;
+		}
+		var Folders = await Top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
+			// 標題講清楚後果：選定的目錄會成為新工作區（會話的 Cwd）。
+			Title = Todo.I18n("選擇工作區資料夾（新建會話將在此目錄工作）"),
+			AllowMultiple = false,
+		});
+		// 單選；取消時回空清單。
+		if (Folders.Count == 0) {
+			return null;
+		}
+		// 非本地路徑（如遠端儲存）無法作為工作目錄，當作沒選。
+		return Folders[0].TryGetLocalPath();
 	}
 }

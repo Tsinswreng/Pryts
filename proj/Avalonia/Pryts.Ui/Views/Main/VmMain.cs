@@ -254,11 +254,30 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("重新載入會話清單（供按鈕事件調用的同步入口）。")]
 	public partial void Reload();
 
-	[Doc("新建一個會話並選中它。")]
+	[Doc("新建一個會話並選中它；沒有默認工作目錄時先彈資料夾選擇器。")]
 	public partial void NewSession();
 
 	[Doc("在指定工作區新建會話；不改變全局 Cwd。")]
 	public partial void NewSessionAt(str Cwd);
+
+	[Doc($$"""
+	新建工作區：彈資料夾選擇器，選定目錄即成為新工作區，
+	並把第一個會話建在裡面。這是「工作區」唯一的實體——
+	某個目錄下有會話，它就是工作區（側欄按 Cwd 分組）。
+	選擇器由視圖注入（{{nameof(PickFolderAsync)}}）；
+	null（測試或無視圖環境）時回退到用 ResolveCwd() 直接建。
+	""")]
+	public partial void NewWorkspace();
+
+	[Doc("新建工作區的異步本體；PickFail 時只記狀態列。")]
+	private partial Task<nil> NewWorkspaceAsync(CT Ct);
+
+	[Doc($$"""
+	資料夾選擇器的可替換入口；由視圖在 Build 時注入系統實現。
+	回 null 表示使用者取消或環境不支援——兩者都不算錯誤。
+	測試注入假實現即可斷言「沒有默認目錄時會先問」。
+	""")]
+	public Func<Task<str?>>? PickFolderAsync {get;set;}
 
 	[Doc("分叉指定會話並選中新會話。")]
 	public partial void ForkSession(SessMeta Meta);
@@ -266,7 +285,7 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("分叉會話的異步本體。")]
 	private partial Task<nil> ForkSessionAsync(SessMeta Meta, CT Ct);
 
-	[Doc("新建會話的異步本體；Cwd 為 null 時用配置或應用儲存區。")]
+		[Doc("新建會話的異步本體；Cwd 為 null 時：有默認工作目錄就用它，沒有就先選資料夾。")]
 	private partial Task<nil> NewSessionAtAsync(str? Cwd, CT Ct);
 
 	[Doc("切換權限模式並寫回配置。")]
@@ -299,7 +318,7 @@ public partial class VmMain : AppVmBase, IMk<VmMain> {
 	[Doc("把一個配置值寫回可寫源；沒有可寫源時靜默略過。")]
 	private static partial void WriteCfg<T>(Tsinswreng.CsKeyNode.IKeyNode<T> Key, T Value);
 
-	[Doc("解析新建會話用的工作目錄：配置優先，否則用應用儲存區，最後退回進程目錄。")]
+	[Doc("解析新建會話用的工作目錄：配置優先；沒有配置時回空串——呼叫方應先彈選擇器，堅決不以 exe 目錄當工作區。")]
 	private partial str ResolveCwd();
 
 	[Doc("會話的顯示名；沒有標題時用 id。")]

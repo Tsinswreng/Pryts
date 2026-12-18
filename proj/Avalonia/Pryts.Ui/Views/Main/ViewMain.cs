@@ -135,6 +135,16 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("開啟子智能體配額對話框。")]
 	public partial void OpenQuotaDialog();
 
+	[Doc($$"""
+	開系統資料夾選擇器，回選中目錄的路徑。
+
+	*回 null 的三種情況*: 使用者取消、環境不支援（無 TopLevel）、
+	選中項取不出本地路徑——三種都不是錯誤，呼叫方靜默收場。
+	本方法就是 {{nameof(VmMain)}}.{{nameof(VmMain.PickFolderAsync)}} 的系統實現，
+	注入給 Vm 用；抽出來是為了讓「開選擇器」這步可被單獨審視。
+	""")]
+	public partial Task<str?> PickFolderWithDialogAsync();
+
 	[Doc("建立控件樹。")]
 	protected override partial obj Build(VmMain Vm);
 

@@ -48,6 +48,13 @@ public partial class VmSessionList : AppVmBase, IMk<VmSessionList> {
 	[Doc("在某個工作區新建會話；參數是該組的 Cwd，不是全局 Cwd。")]
 	public Action<str>? NewSessionRequested {get;set;}
 
+	[Doc($$"""
+	新建工作區的回呼；由主窗體接到 `VmMain.NewWorkspace`。
+	工作區沒有實體——「新建工作區」就是選一個目錄並把第一個會話建進去，
+	之後側欄就會按這個 Cwd 分出新的組。
+	""")]
+	public Action? NewWorkspaceRequested {get;set;}
+
 	[Doc("在檔案總管顯示工作區目錄。")]
 	public Action<str>? RevealRequested {get;set;}
 
