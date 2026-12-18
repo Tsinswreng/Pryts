@@ -129,20 +129,12 @@ public partial class ViewMain {
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
-		// 1: 左側：新建會話、模型下拉。按鈕之間不加 Margin，點擊判定無縫。
+		// 1: 左側：模型下拉。新建會話的唯一入口在工作區的右鍵選單（用戶拍板），
+		//    頂欄不再放「新建會話」按鈕，避免多入口各自爲政。
 		var Left = new StackPanel {
 			Orientation = Orientation.Horizontal,
 			VerticalAlignment = VAlign.Stretch,
 		};
-		var BtnNew = new Button()
-			.With(B => {
-				_BtnNewSession = B;
-				B.Classes.Add(Cls.BarBtn);
-				B.OnClick(_ => Vm.NewSession());
-				B.Height = AppTheme.BarHeight;
-				B.MinHeight = AppTheme.BarHeight;
-			})
-			.Content(Todo.I18n("新建會話"));
 		var ModelLabel = new TextBlock {
 			Text = Todo.I18n("模型"),
 			FontSize = AppTheme.FontSmall,
@@ -158,7 +150,7 @@ public partial class ViewMain {
 			Background = AppTheme.InputBg,
 			Foreground = AppTheme.TextPrimary,
 		};
-		_CmbModel = _CmbModel;
+		_CmbModel = CmbModel;
 		_CmbModel.ItemsSource(Vm, x => x.Models);
 		_CmbModel.SelectedItem(Vm, x => x.SelectedModelEntry, BindingMode.TwoWay);
 		_CmbModel.ItemTemplate(new FuncDataTemplate<ModelEntry>((Entry, _) => {
@@ -172,7 +164,7 @@ public partial class ViewMain {
 				VerticalAlignment = VAlign.Center,
 			};
 		}));
-		Left.Children(BtnNew, ModelLabel, _CmbModel);
+		Left.Children(ModelLabel, _CmbModel);
 
 		// 2: 右側：權限切換、設定。兩顆按鈕相鄰，中間不留空隙。
 		var Right = new StackPanel {
@@ -341,24 +333,11 @@ public partial class ViewMain {
 		var Side = new Grid {
 			Background = AppTheme.SidebarBg,
 		};
-		Side.RowDefinitions = new RowDefinitions("Auto,*,Auto");
+		// 側欄頂部不再放「新建會話」膠囊：唯一入口是工作區右鍵選單（用戶拍板）。
+		// 沒有任何工作區時，「工作區」標題列自帶「新建工作區」入口兜底。
+		Side.RowDefinitions = new RowDefinitions("*,Auto");
 
-		// 2: 新建會話：撐滿寬的次要底色按鈕。
-		var BtnNew = new Button {
-			Content = Todo.I18n("＋  新建會話"),
-			Background = AppTheme.CapsuleBg,
-			Foreground = AppTheme.TextPrimary,
-			CornerRadius = new CornerRadius(0),
-			BorderThickness = new Thickness(0),
-			Height = AppTheme.SidebarNewHeight,
-			HorizontalAlignment = HAlign.Stretch,
-			HorizontalContentAlignment = HAlign.Left,
-			Padding = AppTheme.SidebarNewPadding,
-			Margin = AppTheme.SidebarNewMargin,
-		};
-		BtnNew.OnClick(_ => Vm.NewSession());
-
-		// 3: 會話清單本體（工作區分組由 ViewSessionList 負責）。
+		// 2: 會話清單本體（工作區分組由 ViewSessionList 負責）。
 		_ViewSessions = new ViewSessionList();
 		_ViewSessions.Vm.OnOpen = Meta => Vm.ActivateSession(Meta);
 		_ViewSessions.Vm.ReloadRequested = () => Vm.Reload();
@@ -419,10 +398,9 @@ public partial class ViewMain {
 		};
 		MoreArea.Children(MoreMenu, MoreBtn);
 
-		Grid.SetRow(BtnNew, 0);
-		Grid.SetRow(_ViewSessions, 1);
-		Grid.SetRow(MoreArea, 2);
-		Side.Children(BtnNew, _ViewSessions, MoreArea);
+		Grid.SetRow(_ViewSessions, 0);
+		Grid.SetRow(MoreArea, 1);
+		Side.Children(_ViewSessions, MoreArea);
 		return Side;
 	}
 
@@ -439,21 +417,9 @@ public partial class ViewMain {
 		}
 	}
 
-	[Doc("全域快捷鍵：Ctrl+Alt+N 新建、Ctrl+Shift+F 分叉；失敗時寫狀態列。")]
+	[Doc("全域快捷鍵：Ctrl+Shift+F 分叉；失敗時寫狀態列。新建會話不留快捷鍵——唯一入口是工作區右鍵選單（用戶拍板）。")]
 	private void OnGlobalKeyDown(object? Sender, KeyEventArgs E) {
 		var Mods = E.KeyModifiers;
-		if (E.Key == Key.N
-			&& (Mods & KeyModifiers.Control) != 0
-			&& (Mods & KeyModifiers.Alt) != 0) {
-			E.Handled = true;
-			var Sel = Vm.SelectedSession;
-			if (Sel is null) {
-				Vm.StatusText = Todo.I18n("快捷鍵失效：沒有選中會話");
-				return;
-			}
-			Vm.NewSessionAt(Sel.Cwd);
-			return;
-		}
 		if (E.Key == Key.F
 			&& (Mods & KeyModifiers.Control) != 0
 			&& (Mods & KeyModifiers.Shift) != 0) {

@@ -69,8 +69,7 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("右側對話區子視圖；切換會話時呼叫它的 `Vm.OpenSession`。")]
 	public ViewChat? _ViewChat;
 
-	[Doc("「新建會話」按鈕。")]
-	public Button? _BtnNewSession;
+	// 「新建會話」按鈕已移除：唯一入口是工作區的右鍵選單（用戶拍板），故不再持有該控件。
 
 	[Doc("模型下拉。")]
 	public ComboBox? _CmbModel;

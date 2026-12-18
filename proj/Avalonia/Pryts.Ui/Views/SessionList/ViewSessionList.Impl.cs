@@ -112,9 +112,8 @@ public partial class ViewSessionList {
 		_SearchBox.TextChanged += (_, _) => Vm.SearchText = _SearchBox.Text ?? "";
 
 		var Icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = AppTheme.SidebarIconSpacing };
-		// 新建工作區排在最前（抄 dsh 側欄動作列的次序習慣：加號優先）。
-		// 這是工作區唯一的「出生入口」：點它 → 資料夾選擇器 → 第一個會話建在選定目錄。
-		var NewWsBtn = MkIconBtn("＋", Todo.I18n("新建工作區"), () => Vm.NewWorkspaceRequested?.Invoke());
+		// 「新建工作區」不再放這裏：與新建會話同一個右鍵選單（工作區頭部），
+		// 入口唯一化（用戶拍板）。清單頂部只留搜尋與排序。
 		var SearchBtn = MkIconBtn("⌕", Todo.I18n("搜尋會話"), () => {
 			_SearchBox.IsVisible = !_SearchBox.IsVisible;
 			if (_SearchBox.IsVisible) {
@@ -137,14 +136,19 @@ public partial class ViewSessionList {
 		SortFlyout.Items.Add(SortName);
 		SortBtn.OnClick(_ => SortFlyout.ShowAt(SortBtn));
 		Icons.Children(
-			NewWsBtn,
 			SearchBtn,
-			SortBtn,
-			MkIconBtn("＋", Todo.I18n("新建會話"), () => Vm.NewSessionRequested?.Invoke(Vm.Selected?.Cwd ?? ""))
+			SortBtn
 		);
 		Grid.SetColumn(AreaTitle, 0);
 		Grid.SetColumn(Icons, 1);
 		AreaHead.Children(AreaTitle, Icons);
+		// 「工作區」標題列的右鍵選單：沒有任何工作區時（首次啟動、清空後）
+		// 沒有組頭可右鍵，這裏是「新建工作區」的兜底入口。
+		var EmptyMenu = new ContextMenu();
+		var ItemNewWsEmpty = new MenuItem { Header = Todo.I18n("新建工作區…") };
+		ItemNewWsEmpty.Click += (_, _) => Vm.NewWorkspaceRequested?.Invoke();
+		EmptyMenu.Items.Add(ItemNewWsEmpty);
+		AreaHead.ContextMenu = EmptyMenu;
 
 		_RenameBox = new TextBox {
 			Text = Vm.RenameText,
@@ -411,6 +415,7 @@ public partial class ViewSessionList {
 				Margin = new Thickness(0),
 			};
 			Grid.SetColumnSpan(Head, 3);
+			// 整列可點展開/收起；新建會話的唯一入口在下面的右鍵選單（用戶拍板）。
 			Head.OnClick(_ => {
 				if (!_ExpandedCwds.Remove(Cwd)) {
 					_ExpandedCwds.Add(Cwd);
@@ -418,20 +423,13 @@ public partial class ViewSessionList {
 				RebuildGroups();
 			});
 
-			var Plus = MkIconBtn("＋", Todo.I18n("在此工作區新建會話"), () => {
-				Vm.NewSessionRequested?.Invoke(Cwd is "—" ? "" : Cwd);
-			});
-			var MenuBtn = MkIconBtn("⋯", Todo.I18n("工作區選單"), () => { });
-			Plus.IsVisible = false;
-			MenuBtn.IsVisible = false;
-			Plus.Margin = AppTheme.SidebarGroupActionMargin;
-			MenuBtn.Margin = AppTheme.SidebarGroupActionMargin;
-			Grid.SetColumn(Plus, 1);
-			Grid.SetColumn(MenuBtn, 2);
-
-			var Flyout = new MenuFlyout();
+			// 右鍵選單：新建會話（唯一入口）＋新建工作區＋資料夾顯示＋刪除空工作區。
+			// hover 快捷按鈕（＋/⋯）已隨入口唯一化移除，只留右鍵一條路。
+			var WsMenu = new ContextMenu();
 			var ItemNew = new MenuItem { Header = Todo.I18n("新建會話") };
 			ItemNew.Click += (_, _) => Vm.NewSessionRequested?.Invoke(Cwd is "—" ? "" : Cwd);
+			var ItemNewWs = new MenuItem { Header = Todo.I18n("新建工作區…") };
+			ItemNewWs.Click += (_, _) => Vm.NewWorkspaceRequested?.Invoke();
 			var ItemReveal = new MenuItem { Header = Todo.I18n("在資料夾顯示") };
 			ItemReveal.Click += (_, _) => Vm.RevealRequested?.Invoke(Cwd is "—" ? "" : Cwd);
 			var ItemDelete = new MenuItem {
@@ -444,25 +442,13 @@ public partial class ViewSessionList {
 					RebuildGroups();
 				}
 			};
-			Flyout.Items.Add(ItemNew);
-			Flyout.Items.Add(ItemReveal);
-			Flyout.Items.Add(ItemDelete);
-			MenuBtn.OnClick(_ => Flyout.ShowAt(MenuBtn));
+			WsMenu.Items.Add(ItemNew);
+			WsMenu.Items.Add(ItemNewWs);
+			WsMenu.Items.Add(ItemReveal);
+			WsMenu.Items.Add(ItemDelete);
+			Head.ContextMenu = WsMenu;
 
-			void ShowGroupActions() {
-				HeadRow.Background = AppTheme.GroupHoverBg;
-				Plus.IsVisible = true;
-				MenuBtn.IsVisible = true;
-			}
-			HeadRow.PointerEntered += (_, _) => ShowGroupActions();
-			Head.PointerEntered += (_, _) => ShowGroupActions();
-			HeadRow.PointerExited += (_, _) => {
-				HeadRow.Background = Brushes.Transparent;
-				Plus.IsVisible = false;
-				MenuBtn.IsVisible = false;
-			};
-			HeadRow.Children(Head, Plus);
-			HeadRow.Children(MenuBtn);
+			HeadRow.Children(Head);
 			_GroupsHost.Children(HeadRow);
 
 			// 展開後把「收起」按鈕留在前 8 列之後、其餘會話之前；滑鼠不用移，原位再點即可收起。
