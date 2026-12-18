@@ -140,7 +140,10 @@ public partial class ViewSettings {
 		var Buttons = new StackGrid(IsRow: false) { Margin = new Thickness(0) }.Cols("*,*");
 		Buttons.Children(
 			new Button()
-				.With(B => B.OnClick(_ => Vm.Save()))
+				.With(B => {
+					B.OnClick(_ => Vm.Save());
+					B.Classes.Add(AppTheme.Cls.Primary);
+				})
 				.Content(Todo.I18n("保存")),
 			new Button()
 				.With(B => B.OnClick(_ => CloseWindow()))
@@ -219,10 +222,12 @@ public partial class ViewSettings {
 
 		var Remove = new Button {
 			Content = Todo.I18n("刪除"),
+			Foreground = AppTheme.DangerText,
 			MinHeight = AppTheme.ControlHeight,
 			Padding = new Thickness(10, 0),
 		};
 		Remove.OnClick(_ => Vm.RemoveProvider(Provider));
+		ToolTip.SetTip(Remove, Todo.I18n("刪除此供應商"));
 
 		var Row = new StackGrid(IsRow: false) { ColumnSpacing = 0 }.Cols("*,Auto");
 		Row.Children(Name, Remove);
@@ -259,18 +264,20 @@ public partial class ViewSettings {
 		Name.Text(Model, x => x.Name, BindingMode.TwoWay);
 		var Cw = new TextBox { Watermark = Todo.I18n("窗口"), MinWidth = 64 };
 		Cw.Text(Model, x => x.ContextWindowText, BindingMode.TwoWay);
-		var Tools = new CheckBox { Content = Todo.I18n("工具") };
+		var Tools = new CheckBox { Content = Todo.I18n("工具"), Foreground = AppTheme.TextPrimary };
 		Tools.IsChecked(Model, x => x.SupportsTools, BindingMode.TwoWay);
-		var Images = new CheckBox { Content = Todo.I18n("圖片") };
+		var Images = new CheckBox { Content = Todo.I18n("圖片"), Foreground = AppTheme.TextPrimary };
 		Images.IsChecked(Model, x => x.SupportsImages, BindingMode.TwoWay);
-		var Thinking = new CheckBox { Content = Todo.I18n("思考") };
+		var Thinking = new CheckBox { Content = Todo.I18n("思考"), Foreground = AppTheme.TextPrimary };
 		Thinking.IsChecked(Model, x => x.SupportsThinking, BindingMode.TwoWay);
 		var Remove = new Button {
 			Content = Todo.I18n("✕"),
+			Foreground = AppTheme.DangerText,
 			MinHeight = AppTheme.ControlHeight,
 			Padding = new Thickness(8, 0),
 		};
 		Remove.OnClick(_ => vm.RemoveModel(Model));
+		ToolTip.SetTip(Remove, Todo.I18n("刪除模型"));
 
 		var Row = new StackGrid(IsRow: false) { ColumnSpacing = 0 }.Cols("*,*,Auto,Auto,Auto,Auto,Auto");
 		Row.Children(Id, Name, Cw, Tools, Images, Thinking, Remove);

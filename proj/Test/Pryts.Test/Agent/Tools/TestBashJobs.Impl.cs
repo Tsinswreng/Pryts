@@ -28,7 +28,7 @@ public partial class TestTools {
 		try {
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "echo out; echo err >&2; exit 3"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo out; echo err >&2; exit 3"))
 				,Tmp.Path
 			);
 
@@ -49,7 +49,7 @@ public partial class TestTools {
 		try {
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "echo should-not-run"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo should-not-run"))
 				,Tmp.Path
 				,EPermMode.ReadOnly
 			);
@@ -71,7 +71,7 @@ public partial class TestTools {
 			var Watch = Stopwatch.StartNew();
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "sleep 5"), ("timeout_ms", 300))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "sleep 5"), ("timeout_ms", 300))
 				,Tmp.Path
 			);
 			Watch.Stop();
@@ -93,7 +93,7 @@ public partial class TestTools {
 			// 1: 起一個會自己結束的背景任務，等它跑完再讀。
 			var Started = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "echo start; sleep 0.4; echo done"), ("run_in_background", true))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo start; sleep 0.4; echo done"), ("run_in_background", true))
 				,Tmp.Path
 				,SessId: "sess-bg"
 			);
@@ -142,7 +142,7 @@ public partial class TestTools {
 			// 5: 再起一個長任務，這次真的終止它。
 			var Long = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "sleep 10"), ("run_in_background", true))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "sleep 10"), ("run_in_background", true))
 				,Tmp.Path
 				,SessId: "sess-bg"
 			);
@@ -176,7 +176,7 @@ public partial class TestTools {
 		try {
 			var Started = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "sleep 5"), ("run_in_background", true), ("timeout_ms", 200))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "sleep 5"), ("run_in_background", true), ("timeout_ms", 200))
 				,Tmp.Path
 				,SessId: "sess-timeout"
 			);
@@ -206,7 +206,7 @@ public partial class TestTools {
 		try {
 			var Started = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "sleep 10"), ("run_in_background", true))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "sleep 10"), ("run_in_background", true))
 				,Tmp.Path
 				,SessId: "sess-a"
 			);
@@ -280,7 +280,7 @@ public partial class TestTools {
 		try {
 			var Started = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "yes x | head -c 2000200"), ("run_in_background", true))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "yes x | head -c 2000200"), ("run_in_background", true))
 				,Tmp.Path
 				,SessId: "sess-spill"
 			);

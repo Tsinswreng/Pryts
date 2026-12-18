@@ -11,4 +11,10 @@ public partial class TestVmChat {
 
 	[Doc("工具卡片可折疊：參數預設收起，切換後展開；結果預設展開。")]
 	public partial Task<nil> Chat_ToolCard_TogglesArgsAndResult(obj? O);
+
+	[Doc("工具行標題與摘要：skill 顯示技能名，bash 顯示 description，舊事件沒有 description 就退回 command。")]
+	public partial Task<nil> Chat_ToolRow_TitleAndSummary(obj? O);
+
+	[Doc("思考列預覽不被手動截短；純思考不顯示底部操作列，展開箭頭由獨立控件顯示。")]
+	public partial Task<nil> Chat_Assistant_ThinkingPreviewAndActions(obj? O);
 }

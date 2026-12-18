@@ -19,37 +19,37 @@ using Tsinswreng.CsCore;
 public static partial class ChatStyles {
 
 	[Doc("用戶氣泡底色：偏藍，與助手氣泡分得開。")]
-	public static readonly IBrush BubbleUserBg = new SolidColorBrush(Color.Parse("#1C334A"));
+	public static readonly IBrush BubbleUserBg = new SolidColorBrush(Color.Parse("#1E3852"));
 
 	[Doc("助手氣泡底色：比視窗底色亮一階，靠左對齊，與頁面分得開。")]
-	public static readonly IBrush BubbleAssistantBg = new SolidColorBrush(Color.Parse("#1B2026"));
+	public static readonly IBrush BubbleAssistantBg = new SolidColorBrush(Color.Parse("#1C232C"));
 
 	[Doc("助手氣泡的細邊框；深色底上只靠明度差有時不夠。")]
-	public static readonly IBrush BubbleAssistantBorder = new SolidColorBrush(Color.Parse("#262C34"));
+	public static readonly IBrush BubbleAssistantBorder = new SolidColorBrush(Color.Parse("#33404F"));
 
 	[Doc("工具卡片底色：比面板再深一階，讓卡片邊界看得出來。")]
-	public static readonly IBrush ToolCardBg = new SolidColorBrush(Color.Parse("#15191E"));
+	public static readonly IBrush ToolCardBg = new SolidColorBrush(Color.Parse("#171D25"));
 
 	[Doc("工具卡片的邊框色。")]
 	public static readonly IBrush ToolCardBorder = AppTheme.BorderColor;
 
 	[Doc("錯誤氣泡底色。")]
-	public static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#3A1D1D"));
+	public static readonly IBrush ErrBg = new SolidColorBrush(Color.Parse("#3B1F24"));
 
 	[Doc("錯誤氣泡邊框色。")]
-	public static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#7F2A2A"));
+	public static readonly IBrush ErrBorder = new SolidColorBrush(Color.Parse("#A53B3B"));
 
-	[Doc("思考內容與次要提示的文字色。")]
-	public static readonly IBrush ThinkingFg = new SolidColorBrush(Color.Parse("#9AA7B8"));
+	[Doc("思考內容與次要提示的文字色；用次要文字色，思考正文讀起來不再像灰霧。")]
+	public static readonly IBrush ThinkingFg = AppTheme.TextSecondary;
 
 	[Doc("工具狀態「執行中」的顏色。")]
 	public static readonly IBrush StateRunning = AppTheme.Accent;
 
 	[Doc("工具狀態「成功」的顏色。")]
-	public static readonly IBrush StateOk = new SolidColorBrush(Color.Parse("#4ADE80"));
+	public static readonly IBrush StateOk = AppTheme.Success;
 
 	[Doc("工具狀態「失敗」的顏色。")]
-	public static readonly IBrush StateFailed = new SolidColorBrush(Color.Parse("#F87171"));
+	public static readonly IBrush StateFailed = AppTheme.DangerText;
 
 	[Doc("等寬字族：工具參數與結果用它，縮排才對得齊。")]
 	public static readonly FontFamily MonoFont = new("Cascadia Mono,Consolas,DejaVu Sans Mono,monospace");
@@ -60,14 +60,14 @@ public static partial class ChatStyles {
 	[Doc("一律直角：整個對話區不用圓角。")]
 	public static readonly CornerRadius ZeroRadius = new(0);
 
-	[Doc("氣泡最多佔對話區寬度的比例；留白讓左右陣營看得出來。")]
+	[Doc("用戶氣泡最多佔對話區寬度的比例；助手與工具行不套這個比例，整列撐滿。")]
 	public const f64 BubbleWidthRatio = 0.72;
 
 	[Doc("對話內容最大寬（DIP）。對齊 dsh 的單欄閱讀寬度；視窗更寬時置中，不讓一行橫貫整個螢幕。")]
 	public const f64 ContentMaxWidth = 900;
 
-	[Doc("思考列（可折疊標題）的文字色。")]
-	public static readonly IBrush ThinkingHeaderFg = new SolidColorBrush(Color.Parse("#8FA0B5"));
+	[Doc("思考列（可折疊標題）的文字色；用次要文字色，與內容列拉開一階但仍清楚可讀。")]
+	public static readonly IBrush ThinkingHeaderFg = AppTheme.TextSecondary;
 
 	[Doc("氣泡之間的垂直間距；左右各 16，氣泡不貼視窗邊。")]
 	public static readonly Thickness ItemMargin = new(16, 8, 16, 8);

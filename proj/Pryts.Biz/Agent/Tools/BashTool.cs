@@ -116,12 +116,16 @@ public partial class BashTool : ITool {
 	public ToolDef Def {get;} = new() {
 		Name = ToolNames.Bash,
 		Description = """
-			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged; at most 1,000,000 characters are returned, and when that cap is hit a trailing `[output truncated: ...]` line reports it while the full output is streamed (as it arrives) under the session spill directory with its path appended. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode. Before execution a command gate blocks dangerous commands: built-in interception (git write operations, recursive forced `rm`, recursive `del`) plus built-in regex rules (`format`, `shutdown`, `chmod 777`, `curl | sh`, raw disk writes) are ALWAYS active, and any custom rules from configuration are applied ON TOP of them — configuring custom rules never disables the built-in ones. The `allow_dangerous` flag is a human-authorization hint, not a security boundary: the model can set it itself, so the result is marked `[已繞過閘門]` and a warning is logged, but real isolation still depends on the permission mode and sandbox. Set it only when you are certain.
+			Execute a command with `bash -c` and return merged stdout/stderr followed by the exit code. Provide `description` before `command`; it is a short active-voice summary (5–10 words) shown in the UI. Working directory is the session working directory; use `cd` inside the command to change it. Each call is a fresh shell, so environment variables and the current directory do not persist between calls. `timeout_ms` defaults to 120000 and is capped at 600000; `0` disables the timeout. On timeout (or cancellation) the whole process tree is killed, not just bash. With `run_in_background=true` the call returns a job id immediately; background jobs have no default timeout, and you read/kill them with `job_output`/`job_kill`. Output is merged; at most 1,000,000 characters are returned, and when that cap is hit a trailing `[output truncated: ...]` line reports it while the full output is streamed (as it arrives) under the session spill directory with its path appended. On Windows, `bash.exe` must be on PATH (Git for Windows provides it); otherwise the call returns an explicit error explaining how to fix it. Rejected with IsError in read-only permission mode. Before execution a command gate blocks dangerous commands: built-in interception (git write operations, recursive forced `rm`, recursive `del`) plus built-in regex rules (`format`, `shutdown`, `chmod 777`, `curl | sh`, raw disk writes) are ALWAYS active, and any custom rules from configuration are applied ON TOP of them — configuring custom rules never disables the built-in ones. The `allow_dangerous` flag is a human-authorization hint, not a security boundary: the model can set it itself, so the result is marked `[已繞過閘門]` and a warning is logged, but real isolation still depends on the permission mode and sandbox. Set it only when you are certain.
 			""",
 		ParamsSchemaJson = """
 			{
 			  "type": "object",
 			  "properties": {
+			    "description": {
+			      "type": "string",
+			      "description": "Clear, concise description of what this command does in active voice, 5-10 words (shown in the UI). Examples: \"ls\" → \"List files in current directory\"; \"git status\" → \"Show working tree status\"; \"npm install\" → \"Install package dependencies\"."
+			    },
 			    "command": {
 			      "type": "string",
 			      "description": "Bash command to execute. Runs as `bash -c <command>` in the session working directory."
@@ -139,7 +143,7 @@ public partial class BashTool : ITool {
 			      "description": "Run even if the command matches a dangerous command-gate rule. Use only when you are certain; the result is marked as bypassed. Defaults to false."
 			    }
 			  },
-			  "required": ["command"]
+			  "required": ["description", "command"]
 			}
 			""",
 	};

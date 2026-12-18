@@ -33,6 +33,12 @@ public partial class BashTool {
 		if (!A.TryGetStr("command", out var Command, out var E1)) {
 			return ToolOuts.Err(E1!);
 		}
+		if (!A.TryGetStr("description", out var Description, out var EDesc)) {
+			return ToolOuts.Err(EDesc!);
+		}
+		if (str.IsNullOrWhiteSpace(Description)) {
+			return ToolOuts.Err("Argument `description` must be a non-empty string.");
+		}
 		if (!A.TryGetI64("timeout_ms", DefaultTimeoutMs, out var TimeoutMs, out var E2)) {
 			return ToolOuts.Err(E2!);
 		}

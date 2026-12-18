@@ -63,6 +63,9 @@ public abstract partial class VmChatItem : ObservableObject {
 	[Doc("是否顯示正常內容（非編輯模式）；操作列靠它隱藏。")]
 	public virtual bool ShowDisplay => true;
 
+	[Doc("是否顯示訊息底部的操作列。預設跟隨 ShowDisplay；助手只在有正文時顯示，避免純思考的過程行白佔一列。")]
+	public virtual bool ShowActions => ShowDisplay;
+
 	[Doc("行首圖標：助手／用戶／工具各自不同。")]
 	public virtual str Glyph => "•";
 
@@ -127,6 +130,7 @@ public partial class VmChatUserItem : VmChatItem {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(ShowDisplay));
+				OnPropertyChanged(nameof(ShowActions));
 			}
 		}
 	}
@@ -175,6 +179,7 @@ public partial class VmChatAssistantItem : VmChatItem {
 				OnPropertyChanged(nameof(DisplayText));
 				OnPropertyChanged(nameof(WrappedText));
 				OnPropertyChanged(nameof(HasBody));
+				OnPropertyChanged(nameof(ShowActions));
 			}
 		}
 	} = "";
@@ -185,6 +190,8 @@ public partial class VmChatAssistantItem : VmChatItem {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(HasThinking));
+				OnPropertyChanged(nameof(ShowActions));
+				OnPropertyChanged(nameof(ThinkingHeader));
 			}
 		}
 	} = "";
@@ -210,6 +217,12 @@ public partial class VmChatAssistantItem : VmChatItem {
 	[Doc("是否有正文；空正文時不顯示文字方塊，避免留一個空行的高度。")]
 	public partial bool HasBody { get; }
 
+	[Doc("助手有思考內容時，操作收進思考列最左側的按鈕；底部操作列只在沒有思考內容時顯示。")]
+	public override bool ShowActions => ShowDisplay && HasBody && !HasThinking;
+
+	[Doc("思考列的折疊箭頭；展開時朝下，收起時朝右。")]
+	public partial str ThinkingChevron { get; }
+
 	[Doc("顯示用正文；空且串流中時顯示一個省略號，讓空白氣泡看起來不是壞掉。")]
 	public partial str DisplayText { get; }
 
@@ -225,6 +238,7 @@ public partial class VmChatAssistantItem : VmChatItem {
 		set {
 			if (SetProperty(ref field, value)) {
 				OnPropertyChanged(nameof(ThinkingHeader));
+				OnPropertyChanged(nameof(ThinkingChevron));
 				OnPropertyChanged(nameof(ShowThinkingBody));
 			}
 		}
@@ -260,11 +274,33 @@ public partial class VmChatToolItem : VmChatItem {
 	[Doc("工具調用標識；工具結果靠它對回本卡片。")]
 	public str ToolCallId { get; set; } = "";
 
-	[Doc("工具名。")]
-	public str Name { get; set; } = "";
+	[Doc("工具名；原始工具名，供事件與測試識別。")]
+	public str Name {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(Title));
+				OnPropertyChanged(nameof(Summary));
+				OnPropertyChanged(nameof(Glyph));
+			}
+		}
+	} = "";
 
 	[Doc("參數的原始 JSON。")]
-	public str ArgsJson { get; set; } = "{}";
+	public str ArgsJson {
+		get;
+		set {
+			if (SetProperty(ref field, value)) {
+				OnPropertyChanged(nameof(Summary));
+			}
+		}
+	} = "{}";
+
+	[Doc("工具行的動作標題（人類可讀）；例如「運行命令」「載入技能」。")]
+	public partial str Title { get; }
+
+	[Doc("工具行摘要；bash 用 description 或 command，skill 用技能名，其餘從參數取路徑／模式等。")]
+	public partial str Summary { get; }
 
 	[Doc("參數的顯示用文字；過長時截斷，避免一次把幾百 KB 塞進控件樹。")]
 	public partial str ArgsDisplay { get; }

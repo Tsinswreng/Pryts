@@ -99,8 +99,8 @@ public partial class ViewMain : AppViewBase<VmMain> {
 	[Doc("建立自繪標題欄：左側應用名與展開側欄、中間拖曳區、右側三顆視窗按鈕。")]
 	public partial Control MkTitleBar(VmMain Vm);
 
-	[Doc("建立一顆方形視窗按鈕；關閉鈕 hover 紅底，其餘用統一 hover 底色。")]
-	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose);
+	[Doc("建立一顆方形視窗按鈕；關閉鈕 hover 紅底，其餘用統一 hover 底色。純圖標按鈕必須帶懸浮提示。")]
+	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose, str Tip);
 
 	[Doc("最大化／還原當前視窗；沒有視窗（單視圖）時是空操作。")]
 	public partial void ToggleMaximize();

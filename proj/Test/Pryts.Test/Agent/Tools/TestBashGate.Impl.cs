@@ -13,6 +13,28 @@ public partial class TestTools {
 		this.AddTestCase(nameof(Bash_Gate_CustomRules), Bash_Gate_CustomRules!);
 		this.AddTestCase(nameof(Bash_Gate_CustomRules_StillAppliesBuiltins), Bash_Gate_CustomRules_StillAppliesBuiltins!);
 		this.AddTestCase(nameof(Bash_Gate_TagAndBranchCreation), Bash_Gate_TagAndBranchCreation!);
+		this.AddTestCase(nameof(Bash_Args_MissingDescriptionRejected), Bash_Args_MissingDescriptionRejected!);
+	}
+
+	public partial async Task<nil> Bash_Args_MissingDescriptionRejected(obj? O) {
+		var T = Assert.IsTrue;
+		using var Tmp = new TempDir();
+		var Jobs = new SvcJobs();
+		try {
+			var Out = await ToolTestKit.Run(
+				new BashTool(Jobs) { Cfg = new FakeAgentCfgSrc() }
+				,ToolTestKit.J(("command", "echo should-not-run"))
+				,Tmp.Path
+			);
+			T(Out.IsError, "缺少 description 應被拒絕");
+			T(
+				Out.Content.Contains("description", StringComparison.OrdinalIgnoreCase)
+				,"錯誤訊息應指出缺少 description"
+			);
+		} finally {
+			Jobs.Dispose();
+		}
+		return NIL;
 	}
 
 	public partial async Task<nil> Bash_Gate_BlocksGitWrite(obj? O) {
@@ -23,7 +45,7 @@ public partial class TestTools {
 		try {
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "git commit -m test"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "git commit -m test"))
 				,Tmp.Path
 			);
 
@@ -47,7 +69,7 @@ public partial class TestTools {
 		try {
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = new FakeAgentCfgSrc() }
-				,ToolTestKit.J(("command", "echo allowed"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo allowed"))
 				,Tmp.Path
 			);
 
@@ -68,7 +90,7 @@ public partial class TestTools {
 		try {
 			var Out = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "echo bypassed"), ("allow_dangerous", true))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo bypassed"), ("allow_dangerous", true))
 				,Tmp.Path
 			);
 
@@ -90,7 +112,7 @@ public partial class TestTools {
 		try {
 			var Blocked = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "forbidden"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "forbidden"))
 				,Tmp.Path
 			);
 			T(Blocked.IsError, "自訂規則應生效");
@@ -98,7 +120,7 @@ public partial class TestTools {
 
 			var Allowed = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "echo other"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo other"))
 				,Tmp.Path
 			);
 			T(!Allowed.IsError || Allowed.Content.Contains("exit code"), "自訂規則不該誤攔其他命令");
@@ -121,7 +143,7 @@ public partial class TestTools {
 			// 1: 內建詞法攔截(詞法 git 寫入)在配置了自訂規則後仍生效。
 			var GitBlocked = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "git commit -m x"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "git commit -m x"))
 				,Tmp.Path
 			);
 			T(GitBlocked.IsError, "配置自訂規則後, git 寫入仍應被內建攔截");
@@ -133,7 +155,7 @@ public partial class TestTools {
 			// 2: 內建預設正則(shutdown)同樣疊加生效。
 			var ShutdownBlocked = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "shutdown /s"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "shutdown /s"))
 				,Tmp.Path
 			);
 			T(ShutdownBlocked.IsError, "配置自訂規則後, shutdown 仍應被內建正則攔截");
@@ -141,7 +163,7 @@ public partial class TestTools {
 			// 3: 自訂規則本身也生效(對照組, 證明配置確實被讀到了)。
 			var CustomBlocked = await ToolTestKit.Run(
 				new BashTool(Jobs) { Cfg = Cfg }
-				,ToolTestKit.J(("command", "forbidden"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "forbidden"))
 				,Tmp.Path
 			);
 			T(CustomBlocked.IsError, "自訂規則自身也應生效");
@@ -161,7 +183,7 @@ public partial class TestTools {
 			foreach (var Cmd in new[] { "git tag v1", "git branch feature" }) {
 				var Blocked = await ToolTestKit.Run(
 					Tool
-					,ToolTestKit.J(("command", Cmd))
+					,ToolTestKit.J(("description", "Run a test command"), ("command", Cmd))
 					,Tmp.Path
 				);
 				T(Blocked.IsError, $"`{Cmd}` 應被閘門拒絕");
@@ -174,7 +196,7 @@ public partial class TestTools {
 			foreach (var Cmd in new[] { "git tag", "git branch", "git branch -a" }) {
 				var Allowed = await ToolTestKit.Run(
 					new BashTool(Jobs) { Cfg = new FakeAgentCfgSrc() }
-					,ToolTestKit.J(("command", Cmd))
+					,ToolTestKit.J(("description", "Run a test command"), ("command", Cmd))
 					,Tmp.Path
 				);
 				T(

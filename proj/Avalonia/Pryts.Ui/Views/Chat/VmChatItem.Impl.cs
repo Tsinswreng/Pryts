@@ -1,5 +1,6 @@
 namespace Pryts.Ui.Views.Chat;
 
+using System.Text.Json;
 using Avalonia.Media;
 using Pryts.Ui.Infra;
 using Tsinswreng.CsCore;
@@ -87,22 +88,28 @@ public partial class VmChatAssistantItem {
 
 	public partial str ThinkingHeader {
 		get {
-			// DSH 的思考列: 圖標 + Think + 2px 分隔點 + 第一行預覽 + 折疊箭頭。
-			// 收起時固定 24 高, 只有一行; 展開才長高。
-			var Mark = ThinkingExpanded ? "▾" : "▸";
+			// DSH 的思考列: 圖標 + Think + 2px 分隔點 + 第一行預覽。
+			// 箭頭另由 ThinkingChevron 控制並固定在列尾；預覽不再手動截斷，
+			// 由 TextBlock 依實際可用寬度省略，避免右側白白空着。
 			var Title = Todo.I18n("✦ 思考");
 			var Line = FirstLineOfThinking();
 			if (!ThinkingExpanded && Line.Length > 0) {
-				return $"{Title}  ·  {Line}  {Mark}";
+				return $"{Title}  ·  {Line}";
 			}
-			if (IsStreaming) {
-				return $"{Title}  ·  {Todo.I18n("進行中…")}  {Mark}";
+			if (!ThinkingExpanded && IsStreaming) {
+				return $"{Title}  ·  {Todo.I18n("進行中…")}";
 			}
-			return $"{Title}  {Mark}";
+			return Title;
 		}
 	}
 
-	[Doc("思考內容的第一行；收起時放在標題旁預覽，太長就截斷。")]
+	public partial str ThinkingChevron {
+		get {
+			return ThinkingExpanded ? "▾" : "▸";
+		}
+	}
+
+	[Doc("思考內容的第一行；收起時放在標題旁預覽，由控件按可用寬度省略。")]
 	private str FirstLineOfThinking() {
 		var T = Thinking;
 		if (str.IsNullOrWhiteSpace(T)) {
@@ -110,7 +117,8 @@ public partial class VmChatAssistantItem {
 		}
 		var Nl = T.IndexOf('\n');
 		var Line = (Nl < 0 ? T : T[..Nl]).Trim();
-		return Line.Length <= 60 ? Line : Line[..60] + "…";
+		// 思考正文可能有 Markdown 粗體記號；預覽不需要這些符號，與 dsh 一致地清掉。
+		return Line.Replace("**", "", StringComparison.Ordinal);
 	}
 
 	public partial bool ShowThinkingBody {
@@ -154,6 +162,105 @@ public partial class VmChatToolItem {
 		get {
 			return Display.Truncate(ArgsJson, ChatStyles.ArgsPreviewMaxChars, out _);
 		}
+	}
+
+	public partial str Title {
+		get {
+			return Name.ToLowerInvariant() switch {
+				"bash" => Todo.I18n("運行命令"),
+				"read" => Todo.I18n("讀取檔案"),
+				"write" => Todo.I18n("寫入檔案"),
+				"edit" => Todo.I18n("編輯檔案"),
+				"glob" => Todo.I18n("尋找檔案"),
+				"grep" => Todo.I18n("搜尋內容"),
+				"skill" => Todo.I18n("載入技能"),
+				"job_list" => Todo.I18n("列出背景任務"),
+				"job_output" => Todo.I18n("讀取任務輸出"),
+				"job_kill" => Todo.I18n("終止背景任務"),
+				"todo_write" => Todo.I18n("更新待辦"),
+				"ask_user" => Todo.I18n("向使用者提問"),
+				"subagent" => Todo.I18n("派生子智能體"),
+				"list_agents" => Todo.I18n("列出子智能體"),
+				"interrupt_agent" => Todo.I18n("中斷子智能體"),
+				"web_search" => Todo.I18n("網頁搜尋"),
+				"web_fetch" => Todo.I18n("網頁擷取"),
+				_ => Name,
+			};
+		}
+	}
+
+	public partial str Summary {
+		get {
+			var N = Name.ToLowerInvariant();
+			try {
+				using var Doc = JsonDocument.Parse(ArgsJson);
+				var Root = Doc.RootElement;
+				if (Root.ValueKind != JsonValueKind.Object) {
+					return "";
+				}
+
+				str? Get(str Key) {
+					return Root.TryGetProperty(Key, out var V) && V.ValueKind == JsonValueKind.String
+						? V.GetString()
+						: null;
+				}
+
+				str Pick(params str?[] Candidates) {
+					foreach (var One in Candidates) {
+						if (!str.IsNullOrWhiteSpace(One)) {
+							return FirstLine(One!);
+						}
+					}
+					return "";
+				}
+
+				return N switch {
+					// 與 dsh 的 bash 行一致：description 是模型給的摘要，舊事件沒有它就退回命令本身。
+					"bash" => Pick(Get("description"), Get("command")),
+					"skill" => Pick(Get("name")) is { Length: > 0 } SkillName
+						? SkillName
+						: Todo.I18n("列出可用技能"),
+					"read" => Pick(Get("path"), Get("file_path"), Get("description")),
+					"write" => Pick(Get("path"), Get("file_path"), Get("description")),
+					"edit" => Pick(Get("path"), Get("file_path"), Get("description")),
+					"glob" => Pick(Get("pattern"), Get("path")),
+					"grep" => Pick(Get("pattern"), Get("query")),
+					"web_search" => Pick(Get("query")),
+					"web_fetch" => Pick(Get("url")),
+					"ask_user" => Pick(Get("question")),
+					"subagent" => Pick(Get("prompt"), Get("description")),
+					"interrupt_agent" => Pick(Get("agent_id")),
+					"job_output" => Pick(Get("job_id")),
+					"job_kill" => Pick(Get("job_id")),
+					"todo_write" => Root.TryGetProperty("todos", out var Todos)
+						&& Todos.ValueKind == JsonValueKind.Array
+							? Todo.I18n($"待辦清單 · {Todos.GetArrayLength()} 項")
+							: "",
+					_ => Pick(
+						Get("description"),
+						Get("path"),
+						Get("file_path"),
+						Get("command"),
+						Get("pattern"),
+						Get("query"),
+						Get("url"),
+						Get("name"),
+						Get("prompt"),
+						Get("question")
+					),
+				};
+			} catch (JsonException) {
+				// 串流中 args 可能還不是完整 JSON；至少顯示原文第一行，不讓行變成空白。
+				var Raw = ArgsJson.Trim();
+				return Raw == "{}" ? "" : FirstLine(Raw);
+			}
+		}
+	}
+
+	[Doc("摘要只取第一行，避免多行命令或說明把一行撐爆。")]
+	static str FirstLine(str Text) {
+		var Nl = Text.IndexOfAny(['\r', '\n']);
+		return (Nl < 0 ? Text : Text[..Nl]).Trim();
 	}
 
 	public partial str StateText {

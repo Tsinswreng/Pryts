@@ -365,7 +365,8 @@ public partial class ViewMain {
 		_ViewSessions.Vm.CanFork = () => Vm.Agent is not null;
 
 		// 4: 底部「更多」。次要入口不再佔用頂部導航列，展開時向上長。
-		var MoreMenu = new StackPanel { Spacing = 2, Margin = AppTheme.SidebarNavMargin };
+		// MoreMenu 的每一列都是按鈕；相鄰列不留點擊縫隙，高度與底色負責視覺區隔。
+		var MoreMenu = new StackPanel { Spacing = 0, Margin = AppTheme.SidebarNavMargin };
 		Control NavRow(str Glyph, str Text, Action Act) {
 			var Btn = new Button {
 				Content = new TextBlock {
@@ -703,7 +704,7 @@ public partial class ViewMain {
 			};
 			void ApplyTabColor() {
 				Label.Foreground = (Chat ? Vm.IsChatTab : Vm.IsTrailTab)
-					? AppTheme.TextPrimary
+					? AppTheme.Accent
 					: AppTheme.TextSecondary;
 			}
 			ApplyTabColor();
@@ -844,11 +845,13 @@ public partial class ViewMain {
 			Vm.DecreaseQuotaDraft();
 			Draft.Text = Vm.QuotaLimitDraft.ToString();
 		});
+		ToolTip.SetTip(Minus, Todo.I18n("減少"));
 		var Plus = new Button { Content = "＋", Width = 32, Height = 28, Padding = new Thickness(0) };
 		Plus.OnClick(_ => {
 			Vm.IncreaseQuotaDraft();
 			Draft.Text = Vm.QuotaLimitDraft.ToString();
 		});
+		ToolTip.SetTip(Plus, Todo.I18n("增加"));
 		var Stepper = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
 		Stepper.Children(
 			new TextBlock {
@@ -875,7 +878,8 @@ public partial class ViewMain {
 		Buttons.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		Buttons.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 		var Cancel = new Button { Content = Todo.I18n("取消"), Height = 32 };
-		var Ok = new Button { Content = Todo.I18n("確定"), Height = 32, Background = AppTheme.Accent };
+		var Ok = new Button { Content = Todo.I18n("確定"), Height = 32 };
+		Ok.Classes.Add(AppTheme.Cls.Primary);
 		Grid.SetColumn(Cancel, 0);
 		Grid.SetColumn(Ok, 1);
 		Buttons.Children(Cancel, Ok);
@@ -977,16 +981,16 @@ public partial class ViewMain {
 			Spacing = 0,
 			HorizontalAlignment = HAlign.Right,
 		};
-		var Max = MkWindowButton("□", ToggleMaximize, false);
+		var Max = MkWindowButton("□", ToggleMaximize, false, Todo.I18n("最大化／還原"));
 		BtnMax = Max;
 		Right.Children(
 			MkWindowButton("—", () => {
 				if (MkTopLevelWindow() is { } W) {
 					W.WindowState = WindowState.Minimized;
 				}
-			}, false),
+			}, false, Todo.I18n("最小化")),
 			Max,
-			MkWindowButton("✕", () => MkTopLevelWindow()?.Close(), true)
+			MkWindowButton("✕", () => MkTopLevelWindow()?.Close(), true, Todo.I18n("關閉"))
 		);
 		Grid.SetColumn(Right, 2);
 		Bar.Children(Right);
@@ -1000,8 +1004,8 @@ public partial class ViewMain {
 		return Bar;
 	}
 
-	[Doc("方形視窗按鈕；關閉鈕 hover 紅底，其餘用次要底色。")]
-	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose) {
+	[Doc("方形視窗按鈕；關閉鈕 hover 紅底，其餘用次要底色。純圖標按鈕必須帶懸浮提示。")]
+	public partial Button MkWindowButton(str Glyph, Action Do, bool IsClose, str Tip) {
 		var Btn = new Button {
 			Content = new TextBlock {
 				Text = Glyph,
@@ -1026,6 +1030,7 @@ public partial class ViewMain {
 			Btn.Background = Brushes.Transparent;
 		};
 		Btn.OnClick(_ => Do());
+		ToolTip.SetTip(Btn, Tip);
 		return Btn;
 	}
 

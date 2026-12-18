@@ -142,7 +142,7 @@ public partial class TestTools {
 			var Tool = new BashTool(Jobs) { Spill = Spill };
 			var Out = await ToolTestKit.Run(
 				Tool
-				,ToolTestKit.J(("command", "yes x | head -c 2000200"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "yes x | head -c 2000200"))
 				,Tmp.Path
 			);
 

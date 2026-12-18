@@ -14,6 +14,65 @@ public partial class TestVmChat {
 	public partial void RegisterChatTool() {
 		this.AddTestCase(nameof(Chat_ToolCard_TransitionsToFailed), Chat_ToolCard_TransitionsToFailed!);
 		this.AddTestCase(nameof(Chat_ToolCard_TogglesArgsAndResult), Chat_ToolCard_TogglesArgsAndResult!);
+		this.AddTestCase(nameof(Chat_ToolRow_TitleAndSummary), Chat_ToolRow_TitleAndSummary!);
+		this.AddTestCase(nameof(Chat_Assistant_ThinkingPreviewAndActions), Chat_Assistant_ThinkingPreviewAndActions!);
+	}
+
+	public partial async Task<nil> Chat_ToolRow_TitleAndSummary(obj? O) {
+		var T = Assert.IsTrue;
+
+		// 1: skill 行顯示「載入技能 · 技能名」，不再只有原始工具名。
+		var Skill = new VmChatToolItem {
+			Name = "skill",
+			ArgsJson = """{"name":"tsinswreng-ui-design"}""",
+		};
+		T(Skill.Title == Todo.I18n("載入技能"), $"skill 的標題應為載入技能，實際 '{Skill.Title}'");
+		T(Skill.Summary == "tsinswreng-ui-design", $"skill 摘要應是技能名，實際 '{Skill.Summary}'");
+
+		// 2: bash 有 description 用 description，舊事件沒有 description 才退回 command 第一行。
+		var Bash = new VmChatToolItem {
+			Name = "bash",
+			ArgsJson = """{"description":"Read app theme color declarations","command":"cat foo"}""",
+		};
+		T(Bash.Title == Todo.I18n("運行命令"), $"bash 的標題應為運行命令，實際 '{Bash.Title}'");
+		T(Bash.Summary == "Read app theme color declarations", $"bash 摘要應取 description，實際 '{Bash.Summary}'");
+		var OldBash = new VmChatToolItem {
+			Name = "bash",
+			ArgsJson = """{"command":"echo hi"}""",
+		};
+		T(OldBash.Summary == "echo hi", $"缺 description 時應退回 command，實際 '{OldBash.Summary}'");
+
+		// 3: 檔類工具取路徑，不各自再寫一套摘要規則。
+		var Read = new VmChatToolItem {
+			Name = "read",
+			ArgsJson = """{"path":"src/a.cs"}""",
+		};
+		T(Read.Title == Todo.I18n("讀取檔案"), $"read 的標題應為讀取檔案，實際 '{Read.Title}'");
+		T(Read.Summary == "src/a.cs", $"read 摘要應為路徑，實際 '{Read.Summary}'");
+		return NIL;
+	}
+
+	public partial async Task<nil> Chat_Assistant_ThinkingPreviewAndActions(obj? O) {
+		var T = Assert.IsTrue;
+		var LongLine = new string('x', 80);
+		var Item = new VmChatAssistantItem { Thinking = LongLine + "\nsecond line" };
+
+		// 1: 預覽由 TextBlock 依實際寬度省略，不在 60 字處先手動截掉。
+		T(Item.ThinkingHeader.Contains(LongLine, StringComparison.Ordinal), "思考預覽不應手動截在 60 字");
+		T(!Item.ThinkingHeader.Contains("▸", StringComparison.Ordinal), "箭頭應由獨立控件顯示");
+
+		// 2: 有思考內容時底部操作列收起（操作改放思考列最左側按鈕），無思考才留底部列。
+		T(!Item.ShowActions, "有思考時底部操作列應收起");
+		Item.Text = "正文";
+		T(!Item.ShowActions, "即使有正文，有思考時底部操作列仍收起");
+		var BodyOnly = new VmChatAssistantItem { Text = "只有正文" };
+		T(BodyOnly.ShowActions, "沒有思考的助手正文仍應顯示底部操作列");
+
+		// 3: 箭頭狀態跟隨展開。
+		T(Item.ThinkingChevron == "▸", "預設收起時箭頭應朝右");
+		Item.ThinkingExpanded = true;
+		T(Item.ThinkingChevron == "▾", "展開後箭頭應朝下");
+		return NIL;
 	}
 
 	public partial async Task<nil> Chat_ToolCard_TransitionsToFailed(obj? O) {

@@ -65,6 +65,7 @@ public partial class ViewSessionList {
 			MinHeight = AppTheme.ControlHeight,
 			Padding = new Thickness(8, 4),
 		}.OnClick(_ => Vm.ConfirmDelete());
+		BtnConfirm.Classes.Add(AppTheme.Cls.Danger);
 		var BtnCancel = new Button {
 			Content = Todo.I18n("取消"),
 			FontSize = AppTheme.FontSmall,
@@ -157,6 +158,7 @@ public partial class ViewSessionList {
 			MinHeight = AppTheme.ControlHeight,
 			CornerRadius = new CornerRadius(0),
 		}.OnClick(_ => Vm.ConfirmRename());
+		RenameSave.Classes.Add(AppTheme.Cls.Primary);
 		var RenameCancel = new Button {
 			Content = Todo.I18n("取消"),
 			FontSize = AppTheme.FontSmall,
@@ -189,12 +191,15 @@ public partial class ViewSessionList {
 		};
 		RenamePanel.IsVisible(Vm, x => x.IsRenaming);
 
-		_GroupsHost = new StackPanel { Spacing = 2 };
+		// 會話列與組頭都是可點擊按鈕；相鄰列之間不留判定上的縫隙，視覺間隔由列高與底色提供。
+		_GroupsHost = new StackPanel { Spacing = 0 };
 		var Scroll = new ScrollViewer {
 			HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
 			VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
 			Content = _GroupsHost,
 		};
+		// 點側欄的展開／收起或「更多」時不要因焦點改變而自動滾動，否則按鈕會跑掉。
+		ScrollViewer.SetBringIntoViewOnFocusChange(Scroll, false);
 
 		Vm.Sessions.CollectionChanged += (_, _) => RequestRebuild();
 		Vm.PropertyChanged += (_, E) => {
@@ -219,14 +224,15 @@ public partial class ViewSessionList {
 	}
 
 	static Button MkIconBtn(str Glyph, str Tip, Action Act) {
+		var Label = new TextBlock {
+			Text = Glyph,
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			HorizontalAlignment = HAlign.Center,
+			VerticalAlignment = VAlign.Center,
+		};
 		var Btn = new Button {
-			Content = new TextBlock {
-				Text = Glyph,
-				FontSize = AppTheme.FontSmall,
-				Foreground = AppTheme.TextMuted,
-				HorizontalAlignment = HAlign.Center,
-				VerticalAlignment = VAlign.Center,
-			},
+			Content = Label,
 			Background = Brushes.Transparent,
 			BorderThickness = new Thickness(0),
 			CornerRadius = new CornerRadius(0),
@@ -235,8 +241,14 @@ public partial class ViewSessionList {
 			Padding = AppTheme.IconButtonPadding,
 			HorizontalContentAlignment = HAlign.Center,
 		};
-		Btn.PointerEntered += (_, _) => Btn.Background = AppTheme.IconHoverBg;
-		Btn.PointerExited += (_, _) => Btn.Background = Brushes.Transparent;
+		Btn.PointerEntered += (_, _) => {
+			Btn.Background = AppTheme.IconHoverBg;
+			Label.Foreground = AppTheme.Accent;
+		};
+		Btn.PointerExited += (_, _) => {
+			Btn.Background = Brushes.Transparent;
+			Label.Foreground = AppTheme.TextMuted;
+		};
 		ToolTip.SetTip(Btn, Tip);
 		Btn.OnClick(_ => Act());
 		return Btn;
@@ -260,11 +272,12 @@ public partial class ViewSessionList {
 		}, Avalonia.Threading.DispatcherPriority.Background);
 	}
 
-	[Doc("只更新選中列的底色, 不重建清單。")]
+	[Doc("只更新選中列的底色與強調色邊條, 不重建清單。")]
 	public partial void ApplySelection() {
 		foreach (var Pair in _RowBtns) {
 			var IsSelected = Vm.Selected is { } Sel && Sel.Id == Pair.Key;
 			Pair.Value.Background = IsSelected ? AppTheme.SelectedBg : Brushes.Transparent;
+			Pair.Value.BorderBrush = IsSelected ? AppTheme.Accent : Brushes.Transparent;
 		}
 	}
 
@@ -448,6 +461,9 @@ public partial class ViewSessionList {
 			HeadRow.Children(MenuBtn);
 			_GroupsHost.Children(HeadRow);
 
+			// 展開後把「收起」按鈕留在前 8 列之後、其餘會話之前；滑鼠不用移，原位再點即可收起。
+			Button? FirstExtraBtn = null;
+			var RowNo = 0;
 			foreach (var Meta in Shown) {
 				var Selected = Vm.Selected?.Id == Meta.Id;
 				var Title = str.IsNullOrWhiteSpace(Meta.Title) ? Meta.Id : Meta.Title;
@@ -487,7 +503,8 @@ public partial class ViewSessionList {
 				};
 				var Actions = new StackPanel {
 					Orientation = Orientation.Horizontal,
-					Spacing = 2,
+					// 兩個圖標按鈕直接相接，不留點擊空洞。
+					Spacing = 0,
 					IsVisible = false,
 				};
 				var More = MkIconBtn("⋯", Todo.I18n("會話選單"), () => { });
@@ -504,7 +521,8 @@ public partial class ViewSessionList {
 				var Btn = new Button {
 					Content = Row,
 					Background = Selected ? AppTheme.SelectedBg : Brushes.Transparent,
-					BorderThickness = new Thickness(0),
+					BorderBrush = Selected ? AppTheme.Accent : Brushes.Transparent,
+					BorderThickness = new Thickness(3, 0, 0, 0),
 					CornerRadius = new CornerRadius(0),
 					HorizontalAlignment = HAlign.Stretch,
 					HorizontalContentAlignment = HAlign.Stretch,
@@ -530,6 +548,10 @@ public partial class ViewSessionList {
 				}
 				More.OnClick(_ => MoreFlyout.ShowAt(More));
 				_GroupsHost.Children(Btn);
+				if (RowNo == 8) {
+					FirstExtraBtn = Btn;
+				}
+				RowNo++;
 			}
 			if (All.Count > 8) {
 				var More = new Button {
@@ -554,6 +576,12 @@ public partial class ViewSessionList {
 					RebuildGroups();
 				});
 				_GroupsHost.Children(More);
+				// 展開狀態下，More 按鈕預設被加在全部會話之後；移到第 9 列之前，
+				// 讓展開／收起的按鈕位置固定，滑鼠不用追著它跑。
+				if (FirstExtraBtn is not null) {
+					_GroupsHost.Children.Remove(More);
+					_GroupsHost.Children.Insert(_GroupsHost.Children.IndexOf(FirstExtraBtn), More);
+				}
 			}
 		}
 

@@ -26,4 +26,7 @@ public partial class TestTools {
 
 	[Doc("git tag／git branch 的建立操作要攔，純列出要放行。")]
 	public partial Task<nil> Bash_Gate_TagAndBranchCreation(obj? O);
+
+	[Doc("缺少 description 要拒絕，避免工具行沒有 UI 摘要。")]
+	public partial Task<nil> Bash_Args_MissingDescriptionRejected(obj? O);
 }

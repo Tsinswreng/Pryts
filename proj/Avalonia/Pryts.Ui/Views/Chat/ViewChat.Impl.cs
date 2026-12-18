@@ -60,7 +60,9 @@ public partial class ViewChat {
 
 	public partial Control MkTodoPanel(Vm Vm) {
 		// 1: 標頭：左邊是「待辦 1/3」，右邊是可折疊的切換鈕。
-		var Header = new Grid().Cols("*,Auto");
+		// 用 StackGrid 自動給子項落列號。原生 Grid 的 .Cols(...) 只設列定義,
+		// 不會替子項寫 Grid.Column, 子項會全擠在第 0 列而疊字。
+		var Header = new StackGrid(IsRow: false).Cols("*,Auto");
 		var Title = new TextBlock {
 			FontSize = AppTheme.FontSubTitle,
 			Foreground = AppTheme.TextPrimary,
@@ -139,6 +141,14 @@ public partial class ViewChat {
 		List.Classes.Add(Cls.Transcript);
 		_ListTranscript = List;
 
+		// 點工具列／思考列的展開按鈕時，按鈕會取得焦點：
+		// 1. ScrollViewer 預設會把取得焦點的控件 BringIntoView；
+		// 2. ListBox 預設會把選中項自動滾到可見位置。
+		// 兩者都會讓剛點的那一列跳走，使用者得追著滑鼠才能收起。全部關掉，
+		// 位置就留在指標下面，原位再點一次即可收起。
+		List.AutoScrollToSelectedItem = false;
+		ScrollViewer.SetBringIntoViewOnFocusChange(List, false);
+
 		// 讓每一列的容器撐滿寬度：氣泡才能靠左右對齊，文字也才有正確的換行寬度。
 		List.Styles.Add(new Style(x => x.OfType<ListBoxItem>()) {
 			Setters = {
@@ -191,13 +201,12 @@ public partial class ViewChat {
 			Margin = new Thickness(16, 6, 16, 12),
 			MaxWidth = ChatStyles.ContentMaxWidth,
 			HorizontalAlignment = HAlign.Stretch,
-			MinHeight = 96,
 		};
 
 		var Box = new TextBox {
 			AcceptsReturn = true,
 			TextWrapping = TextWrapping.Wrap,
-			MinHeight = 48,
+			MinHeight = 36,
 			MaxHeight = 140,
 			Padding = new Thickness(4, 6, 4, 6),
 			Background = Brushes.Transparent,
@@ -214,7 +223,8 @@ public partial class ViewChat {
 		// 用量放 Star 欄並允許省略, 視窗變窄時先讓它縮, 而不是把後面的模型與送出擠出畫面。
 		// 模型下拉與「未配置模型」提示互斥, 包在同一個格子裡 (StackGrid 自動落號一格一控件)。
 		var Bottom = new StackGrid(IsRow: false) {
-			Margin = new Thickness(0, 6, 0, 0),
+			// 依 ui-design 不再留中間空白：按鈕列直接貼住輸入框下緣，點擊判定也無縫。
+			Margin = new Thickness(0),
 			ColumnSpacing = 0,
 		}.Cols("Auto,Auto,*,Auto,Auto,Auto");
 
@@ -231,6 +241,7 @@ public partial class ViewChat {
 		};
 		_BtnAttach = Attach;
 		Attach.OnClick(_ => PickImages());
+		ToolTip.SetTip(Attach, Todo.I18n("附加圖片"));
 
 		var Perm = new Button {
 			Background = Brushes.Transparent,
@@ -303,11 +314,9 @@ public partial class ViewChat {
 		ToolTip.SetTip(NoModel, Todo.I18n("在設定頁配置供應商與模型清單"));
 		ModelSlot.Children(ModelCombo, NoModel);
 
-		// 送出是主動作: 方塊主色按鈕, 只放箭頭, 高度與左側按鈕對齊。
+		// 送出是主動作: 主色按鈕由全域 Primary 樣式上色, hover/pressed 也由樣式統一。
 		var Send = new Button {
 			Content = "↑",
-			Background = AppTheme.Accent,
-			Foreground = AppTheme.TextPrimary,
 			CornerRadius = ChatStyles.ZeroRadius,
 			BorderThickness = new Thickness(0),
 			Width = 32,
@@ -315,9 +324,11 @@ public partial class ViewChat {
 			Padding = new Thickness(0),
 			HorizontalContentAlignment = HAlign.Center,
 		};
+		Send.Classes.Add(AppTheme.Cls.Primary);
 		_BtnSend = Send;
 		Send.OnClick(_ => Vm.Send());
 		Send.IsEnabled(Vm, x => x.CanSend);
+		ToolTip.SetTip(Send, Todo.I18n("發送訊息"));
 
 		var Stop = new Button {
 			Content = Todo.I18n("停止"),
@@ -363,27 +374,22 @@ public partial class ViewChat {
 			_ => new TextBlock { Text = "" },
 		};
 
-		// 用戶靠右、助手與工具靠左；用「85%／15%」兩欄限制氣泡寬度，
-		// 不寫死像素，窄視窗也不會溢出。
+		// 只有用戶氣泡用「72%／28%」兩欄靠右並限制寬度；助手、工具、錯誤與系統提示
+		// 都撐滿整列。助手思考列若也吃 72% 欄位，右邊 28% 會整條空着，思考預覽也會
+		// 被提早省略；dsh 的 reasoning 行是用滿整個內容寬度的。
 		var Row = new Grid();
 		if (Item is VmChatUserItem) {
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
 			Grid.SetColumn(Inner, 1);
-			// 撐滿 85% 欄位：短訊息也與長訊息同寬，左右陣營才對稱。
-			Inner.HorizontalAlignment = HAlign.Stretch;
-		}
-		else if (Item is VmChatAssistantItem) {
-			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
-			Row.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1 - ChatStyles.BubbleWidthRatio, GridUnitType.Star)));
-			Grid.SetColumn(Inner, 0);
+			// 撐滿泡泡欄位：短訊息也與長訊息同寬，左右陣營才對稱。
 			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
 		else if (Item is VmChatInfoItem) {
 			// 系統提示是整列的一行灰字，不當成對話氣泡。
 		}
 		else {
-			// 工具與錯誤行不吃 80% 欄位：整列撐滿，右緣與對話區內距對齊。
+			// 助手、工具、錯誤行都整列撐滿，右緣與對話區內距對齊。
 			Row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
 			Inner.HorizontalAlignment = HAlign.Stretch;
 		}
@@ -427,8 +433,9 @@ public partial class ViewChat {
 			VerticalAlignment = VAlign.Center,
 		};
 		Arrow.Text(Item, x => x.Glyph);
-		var Row = new Grid {
-			MinHeight = 33,
+		// 同 MkTodoPanel：這個列佈局靠 StackGrid 自動落列號，否則標題與箭頭會疊在一起。
+		var Row = new StackGrid(IsRow: false) {
+			MinHeight = 24,
 		}.Cols("*,Auto");
 		Row.Children(Label, Arrow);
 		var Btn = new Button {
@@ -438,6 +445,7 @@ public partial class ViewChat {
 			BorderBrush = ChatStyles.ToolCardBorder,
 			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = new Thickness(0),
+			MinHeight = 24,
 			HorizontalAlignment = HAlign.Stretch,
 			HorizontalContentAlignment = HAlign.Stretch,
 			Cursor = new Cursor(StandardCursorType.Hand),
@@ -485,13 +493,12 @@ public partial class ViewChat {
 
 		var Save = new Button {
 			Content = Todo.I18n("儲存"),
-			Background = AppTheme.Accent,
-			Foreground = AppTheme.TextPrimary,
 			BorderThickness = new Thickness(0),
 			CornerRadius = ChatStyles.ZeroRadius,
 			Height = 26,
 			Padding = new Thickness(10, 0),
 		};
+		Save.Classes.Add(AppTheme.Cls.Primary);
 		Save.OnClick(_ => _Vm?.CommitEdit(Item));
 		var Cancel = new Button {
 			Content = Todo.I18n("取消"),
@@ -501,7 +508,6 @@ public partial class ViewChat {
 			CornerRadius = ChatStyles.ZeroRadius,
 			Height = 26,
 			Padding = new Thickness(10, 0),
-			Margin = new Thickness(6, 0, 0, 0),
 		};
 		Cancel.OnClick(_ => _Vm?.CancelEdit(Item));
 		var EditBar = new StackPanel { Orientation = Orientation.Horizontal };
@@ -560,8 +566,18 @@ public partial class ViewChat {
 			Foreground = ChatStyles.ThinkingHeaderFg,
 			TextWrapping = TextWrapping.NoWrap,
 			TextTrimming = TextTrimming.CharacterEllipsis,
+			VerticalAlignment = VAlign.Center,
 		};
 		HeaderText.Text(Item, x => x.ThinkingHeader);
+		var Chevron = new TextBlock {
+			FontSize = AppTheme.FontSmall,
+			Foreground = ChatStyles.ThinkingHeaderFg,
+			VerticalAlignment = VAlign.Center,
+		};
+		Chevron.Text(Item, x => x.ThinkingChevron);
+		// 摘要佔滿左欄，箭頭固定在列尾；文字不再手動截斷，空間用多少看實際寬度。
+		var HeaderRow = new StackGrid(IsRow: false) { ColumnSpacing = 6 }.Cols("*,Auto");
+		HeaderRow.Children(HeaderText, Chevron);
 
 		var Header = new Button {
 			Background = Brushes.Transparent,
@@ -571,41 +587,107 @@ public partial class ViewChat {
 			MaxHeight = 24,
 			// 撐滿氣泡寬：標題只是一行字，但整列都可點，視覺上也不會縮成一個小方塊。
 			HorizontalAlignment = HAlign.Stretch,
-			HorizontalContentAlignment = HAlign.Left,
+			HorizontalContentAlignment = HAlign.Stretch,
 			Cursor = new Cursor(StandardCursorType.Hand),
-			Content = HeaderText,
+			Content = HeaderRow,
 		};
 		Header.OnClick(_ => Item.ToggleThinking());
-		Header.IsVisible(Item, x => x.HasThinking);
 
-		// 2: 正文：小一號、次要色、斜體；只有展開時才在樹上佔位。
+		// 1.5: 最左側是操作按鈕；複製、刪除、重新生成與用量時間都收進飛出選單，
+		//      不再每條思考下面另佔一整列。兩個按鈕直接相接，中間不放 ColumnSpacing，
+		//      否則那條縫就是點了沒反應的判斷死區。
+		var HeaderLine = new StackGrid(IsRow: false) { ColumnSpacing = 0 }.Cols("Auto,*");
+		HeaderLine.Children(MkAssistantActionButton(Item), Header);
+		HeaderLine.IsVisible(Item, x => x.HasThinking);
+
+		// 2: 正文：與正文同字號、次要文字色、不用斜體；只有展開時才在樹上佔位。
 		var Body = new TextBlock {
 			TextWrapping = TextWrapping.Wrap,
-			FontSize = AppTheme.FontSmall,
+			FontSize = AppTheme.FontNormal,
 			Foreground = ChatStyles.ThinkingFg,
-			FontStyle = FontStyle.Italic,
 			Margin = new Thickness(0, 2, 0, 2),
 		};
 		Body.Text(Item, x => x.Thinking);
 		Body.IsVisible(Item, x => x.ShowThinkingBody);
 
 		var Stack = new StackPanel { Spacing = 2 };
-		Stack.Children(Header, Body);
+		Stack.Children(HeaderLine, Body);
 		return Stack;
+	}
+
+	private partial Control MkAssistantActionButton(VmChatAssistantItem Item) {
+		var Glyph = new TextBlock {
+			Text = "⋯",
+			FontSize = AppTheme.FontSmall,
+			Foreground = AppTheme.TextMuted,
+			HorizontalAlignment = HAlign.Center,
+			VerticalAlignment = VAlign.Center,
+		};
+
+		// 原本顯示在每條助手訊息底部的操作列，這裡收進這個按鈕的飛出選單。
+		var Menu = new MenuFlyout();
+		if (Item.HasThinking) {
+			var CopyThinking = new MenuItem { Header = Todo.I18n("複製思考") };
+			CopyThinking.OnClick(_ => CopyText(Item.Thinking));
+			Menu.Items.Add(CopyThinking);
+		}
+		if (Item.HasBody) {
+			var CopyReply = new MenuItem { Header = Todo.I18n("複製回覆") };
+			CopyReply.OnClick(_ => CopyText(Item.Text));
+			Menu.Items.Add(CopyReply);
+		}
+		var Del = new MenuItem { Header = Todo.I18n("刪除") };
+		Del.OnClick(_ => _Vm?.DeleteTurnOf(Item.TurnStartId));
+		Menu.Items.Add(Del);
+		var Regen = new MenuItem { Header = Todo.I18n("重新生成") };
+		Regen.OnClick(_ => _Vm?.Regenerate());
+		Menu.Items.Add(Regen);
+		if (!str.IsNullOrWhiteSpace(Item.MetaText)) {
+			Menu.Items.Add(new Separator());
+			Menu.Items.Add(new MenuItem { Header = Item.MetaText, IsEnabled = false });
+		}
+
+		var Btn = new Button {
+			Content = Glyph,
+			Flyout = Menu,
+			Background = Brushes.Transparent,
+			BorderThickness = new Thickness(0),
+			CornerRadius = ChatStyles.ZeroRadius,
+			Width = 22,
+			Height = 24,
+			MinHeight = 24,
+			Padding = new Thickness(0),
+			HorizontalAlignment = HAlign.Left,
+			HorizontalContentAlignment = HAlign.Center,
+			VerticalAlignment = VAlign.Center,
+		};
+		ToolTip.SetTip(Btn, Todo.I18n("訊息操作"));
+		Btn.PointerEntered += (_, _) => {
+			Btn.Background = AppTheme.IconHoverBg;
+			Glyph.Foreground = AppTheme.Accent;
+		};
+		Btn.PointerExited += (_, _) => {
+			Btn.Background = Brushes.Transparent;
+			Glyph.Foreground = AppTheme.TextMuted;
+		};
+		return Btn;
 	}
 
 	public partial Control MkToolCard(VmChatToolItem Item) {
 		var Stack = new StackPanel { Spacing = 4 };
 
-		// 1: 標頭內容：狀態色塊＋工具名＋狀態文字＋耗時＋箭頭指示器，排成一行。
-		// 照 dsh 的過程行: 33 高、無卡片底、只有一條 0.5px 下邊線。
-		var HeadContent = new Grid {
+		// 1: 標頭內容：狀態色塊＋動作標題＋摘要＋狀態＋耗時＋箭頭，排成一行。
+		// 照 dsh 的過程行: 24 高、無卡片底、只有一條 0.5px 下邊線；摘要撐滿剩餘寬度。
+		// 用 StackGrid 依加入順序自動落列。原生 Grid 的 .Cols(...) 只設列定義,
+		// 不替子項寫 Grid.Column, 狀態色塊、標題、摘要、狀態、耗時、箭頭會全擠在第 0 列而疊字。
+		var HeadContent = new StackGrid(IsRow: false) {
 			ColumnSpacing = 8,
-			MinHeight = 33,
-		}.Cols("Auto,*,Auto,Auto,Auto");
+			MinHeight = 24,
+		}.Cols("Auto,Auto,*,Auto,Auto,Auto");
 		HeadContent.Children(
 			MkToolDot(Item),
 			MkToolName(Item),
+			MkToolSummary(Item),
 			MkToolState(Item),
 			MkToolElapsed(Item),
 			MkToolChevron(Item)
@@ -620,6 +702,7 @@ public partial class ViewChat {
 			BorderBrush = ChatStyles.ToolCardBorder,
 			CornerRadius = ChatStyles.ZeroRadius,
 			Padding = new Thickness(0),
+			MinHeight = 24,
 			HorizontalAlignment = HAlign.Stretch,
 			HorizontalContentAlignment = HAlign.Stretch,
 			Cursor = new Cursor(StandardCursorType.Hand),
@@ -655,13 +738,27 @@ public partial class ViewChat {
 
 	private partial Control MkToolName(VmChatToolItem Item) {
 		var Name = new TextBlock {
-			Text = Item.Name,
 			FontSize = AppTheme.FontNormal,
 			Foreground = AppTheme.TextSecondary,
 			VerticalAlignment = VAlign.Center,
 			TextTrimming = TextTrimming.CharacterEllipsis,
+			TextWrapping = TextWrapping.NoWrap,
 		};
+		Name.Text(Item, x => x.Title);
 		return Name;
+	}
+
+	private partial Control MkToolSummary(VmChatToolItem Item) {
+		// 摘要佔 star 欄：長 description 或命令由 TextBlock 按實際寬度省略，不用再手動截短。
+		var Summary = new TextBlock {
+			FontSize = AppTheme.FontNormal,
+			Foreground = AppTheme.TextMuted,
+			VerticalAlignment = VAlign.Center,
+			TextTrimming = TextTrimming.CharacterEllipsis,
+			TextWrapping = TextWrapping.NoWrap,
+		};
+		Summary.Text(Item, x => x.Summary);
+		return Summary;
 	}
 
 	private partial Control MkToolState(VmChatToolItem Item) {
@@ -930,17 +1027,18 @@ public partial class ViewChat {
 
 	*為何放這裡而不是每種氣泡各寫一份*: 兩種氣泡的操作一樣, 只差重新生成;
 	抽成一個方法, 以後加「分支」之類的動作只改一處。
-	*為何按鈕常駐但低調*: hover 才出現需要額外的樣式與命中測試;
-	先用次要色小字, 視覺上不會搶正文。
+	*為何按鈕常駐*: hover 才出現需要額外的樣式與命中測試;
+	文字用次要文字色維持層級，但不再靠低透明度淡出；滑入時轉強調色。
 	""")]
 	public partial Control MkMsgFooter(str Text, bool IsAssistant, VmChatItem Item) {
 		var Bar = new StackPanel {
 			Orientation = Orientation.Horizontal,
-			Spacing = 4,
+			// 相鄰按鈕不留點擊判定上的縫隙；視覺間隔由按鈕自己的 Padding 提供。
+			Spacing = 0,
 			Margin = new Thickness(0, 6, 0, 0),
 		};
-		// 編輯模式中整條操作列收起，避免誤按。
-		Bar.IsVisible(Item, x => x.ShowDisplay);
+		// 編輯模式中整條操作列收起；助手的純思考步驟也收起，不再每步白佔一列。
+		Bar.IsVisible(Item, x => x.ShowActions);
 		Bar.Children(MkFootBtn(Todo.I18n("複製"), () => CopyText(Text)));
 		// 助手沒有「編輯」：它走截斷重發，語義不同；只有用戶訊息能編輯。
 		if (!IsAssistant) {
@@ -959,10 +1057,7 @@ public partial class ViewChat {
 		};
 		Time.Text(Item, x => x.MetaText);
 		Bar.Children(Time);
-		// 預設低調，滑入該行才明顯：不搶正文的視線。
-		Bar.Opacity = 0.35;
-		Bar.PointerEntered += (_, _) => Bar.Opacity = 1;
-		Bar.PointerExited += (_, _) => Bar.Opacity = 0.35;
+		// 操作列恆常可讀，不再用低透明度淡出；滑入時只把按鈕文字提亮，避免整條訊息看起來殘廢。
 		return Bar;
 	}
 
@@ -972,10 +1067,12 @@ public partial class ViewChat {
 			BorderThickness = new Thickness(0),
 			Padding = new Thickness(6, 2, 6, 2),
 			FontSize = AppTheme.FontSmall,
-			Foreground = AppTheme.TextMuted,
+			Foreground = AppTheme.TextSecondary,
 			Content = Label,
 		};
 		Btn.OnClick(_ => OnClick());
+		Btn.PointerEntered += (_, _) => Btn.Foreground = AppTheme.Accent;
+		Btn.PointerExited += (_, _) => Btn.Foreground = AppTheme.TextSecondary;
 		return Btn;
 	}
 

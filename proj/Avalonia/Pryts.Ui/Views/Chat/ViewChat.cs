@@ -98,14 +98,20 @@ public partial class ViewChat : AppViewBase<Vm> {
 	[Doc("可折疊的思考區塊：一行標題，展開後才顯示正文。")]
 	public partial Control MkThinking(VmChatAssistantItem Item);
 
+	[Doc("思考列最左側的操作按鈕；把複製、刪除、重新生成與用量時間收進飛出選單。")]
+	private partial Control MkAssistantActionButton(VmChatAssistantItem Item);
+
 	[Doc("工具卡片：名稱、狀態、可折疊的參數與結果。")]
 	public partial Control MkToolCard(VmChatToolItem Item);
 
 	[Doc("工具行左側的狀態色塊；運行／成功／失敗各一色。")]
 	private partial Control MkToolDot(VmChatToolItem Item);
 
-	[Doc("工具名；置左、過長省略。")]
+	[Doc("工具行的動作標題（例如「運行命令」「載入技能」）；置左、過長省略。")]
 	private partial Control MkToolName(VmChatToolItem Item);
+
+	[Doc("工具行摘要（例如 bash 的 description、skill 的名稱）；撐滿剩餘寬度、過長省略。")]
+	private partial Control MkToolSummary(VmChatToolItem Item);
 
 	[Doc("工具狀態文字；色隨狀態。")]
 	private partial Control MkToolState(VmChatToolItem Item);

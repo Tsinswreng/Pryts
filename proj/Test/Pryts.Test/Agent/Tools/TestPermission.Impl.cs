@@ -87,7 +87,7 @@ public partial class TestTools {
 
 			var Bash = await ToolTestKit.Run(
 				new BashTool(Jobs)
-				,ToolTestKit.J(("command", "echo x"))
+				,ToolTestKit.J(("description", "Run a test command"), ("command", "echo x"))
 				,Tmp.Path
 				,EPermMode.ReadOnly
 			);

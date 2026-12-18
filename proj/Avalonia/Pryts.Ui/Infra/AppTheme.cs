@@ -25,36 +25,64 @@ using Tsinswreng.CsCore;
 """)]
 public static partial class AppTheme {
 	[Doc("主視窗背景色。")]
-	public static readonly IBrush WindowBg = new SolidColorBrush(Color.Parse("#121417"));
+	public static readonly IBrush WindowBg = new SolidColorBrush(Color.Parse("#101318"));
 
 	[Doc("面板／工具列背景色。")]
-	public static readonly IBrush PanelBg = new SolidColorBrush(Color.Parse("#1B1F24"));
+	public static readonly IBrush PanelBg = new SolidColorBrush(Color.Parse("#1B222B"));
 
 	[Doc("輸入框背景色。")]
-	public static readonly IBrush InputBg = new SolidColorBrush(Color.Parse("#0E1114"));
+	public static readonly IBrush InputBg = new SolidColorBrush(Color.Parse("#0B0E12"));
 
-	[Doc("分隔線與邊框色。")]
-	public static readonly IBrush BorderColor = new SolidColorBrush(Color.Parse("#2C333B"));
+	[Doc("分隔線與邊框色。比底色亮兩階，讓區塊邊界看得出來。")]
+	public static readonly IBrush BorderColor = new SolidColorBrush(Color.Parse("#3B4756"));
 
 	[Doc("主要文字色。")]
-	public static readonly IBrush TextPrimary = new SolidColorBrush(Color.Parse("#E6E9ED"));
+	public static readonly IBrush TextPrimary = new SolidColorBrush(Color.Parse("#F8FAFC"));
 
 	[Doc("次要文字色（說明、狀態列）；同時是未選中頁籤與底部「更多」的文字色。")]
-	public static readonly IBrush TextSecondary = new SolidColorBrush(Color.Parse("#C3CBD6"));
+	public static readonly IBrush TextSecondary = new SolidColorBrush(Color.Parse("#DDE5EF"));
 
-	[Doc("關閉鈕 hover 的底色；白字壓上去要看得清。")]
-	public static readonly IBrush DangerBg = new SolidColorBrush(Color.Parse("#8B1E1E"));
+	[Doc("危險動作按鈕的底色；白字壓上去要看得清。")]
+	public static readonly IBrush DangerBg = new SolidColorBrush(Color.Parse("#9B2424"));
 
-	public static readonly IBrush TextMuted = new SolidColorBrush(Color.Parse("#98A2B3"));
+	[Doc("危險動作按鈕 hover 的底色。")]
+	public static readonly IBrush DangerHoverBg = new SolidColorBrush(Color.Parse("#B83030"));
 
-	[Doc("強調色（主要按鈕、選中項）。")]
-	public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#3B82F6"));
+	[Doc("危險動作按鈕按下時的底色。")]
+	public static readonly IBrush DangerPressedBg = new SolidColorBrush(Color.Parse("#7A1818"));
+
+	[Doc("輔助文字色；提升對比後在深色底上仍清楚可讀。")]
+	public static readonly IBrush TextMuted = new SolidColorBrush(Color.Parse("#C3CDDB"));
+
+	[Doc("成功狀態的文字色。")]
+	public static readonly IBrush Success = new SolidColorBrush(Color.Parse("#4ADE80"));
+
+	[Doc("警告狀態的文字色。")]
+	public static readonly IBrush Warning = new SolidColorBrush(Color.Parse("#FBBF24"));
+
+	[Doc("危險狀態的文字色（刪除、失敗提示等）。")]
+	public static readonly IBrush DangerText = new SolidColorBrush(Color.Parse("#FF9B9B"));
+
+	[Doc("強調色：用於文字、焦點框、選中指示與連結，不用於大面積填色。")]
+	public static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#69B4FF"));
+
+	[Doc("主要按鈕的填色；與 OnAccent 搭配，對比達 4.5 以上。")]
+	public static readonly IBrush AccentBg = new SolidColorBrush(Color.Parse("#2563EB"));
+
+	[Doc("主要按鈕 hover 的填色。")]
+	public static readonly IBrush AccentHoverBg = new SolidColorBrush(Color.Parse("#1D4ED8"));
+
+	[Doc("主要按鈕按下時的填色。")]
+	public static readonly IBrush AccentPressedBg = new SolidColorBrush(Color.Parse("#1E40AF"));
+
+	[Doc("壓在 AccentBg／DangerBg 上的文字色。")]
+	public static readonly IBrush OnAccent = new SolidColorBrush(Color.Parse("#FFFFFF"));
 
 	[Doc("會話清單選中項的底色；比面板亮一階，選中要一眼看出來。")]
-	public static readonly IBrush SelectedBg = new SolidColorBrush(Color.Parse("#2B3B52"));
+	public static readonly IBrush SelectedBg = new SolidColorBrush(Color.Parse("#263B56"));
 
 	[Doc("會話清單 hover 的底色；比選中弱，但要有回饋。")]
-	public static readonly IBrush HoverBg = new SolidColorBrush(Color.Parse("#1A2028"));
+	public static readonly IBrush HoverBg = new SolidColorBrush(Color.Parse("#222C38"));
 
 	[Doc("標題字號。")]
 	public const f64 FontTitle = 20;
@@ -84,16 +112,16 @@ public static partial class AppTheme {
 	public const f64 StatusHeight = 28;
 
 	[Doc("側邊欄底色。")]
-	public static readonly IBrush SidebarBg = new SolidColorBrush(Color.Parse("#14171C"));
+	public static readonly IBrush SidebarBg = new SolidColorBrush(Color.Parse("#14181E"));
 
 	[Doc("輸入卡片底色。")]
-	public static readonly IBrush CardBg = new SolidColorBrush(Color.Parse("#171B21"));
+	public static readonly IBrush CardBg = new SolidColorBrush(Color.Parse("#181E26"));
 
 	[Doc("狀態膠囊底色。")]
-	public static readonly IBrush CapsuleBg = new SolidColorBrush(Color.Parse("#22272F"));
+	public static readonly IBrush CapsuleBg = new SolidColorBrush(Color.Parse("#2A323D"));
 
 	[Doc("選中頁籤的指示條顏色。")]
-	public static readonly IBrush TabIndicator = new SolidColorBrush(Color.Parse("#E6E9ED"));
+	public static readonly IBrush TabIndicator = Accent;
 
 	[Doc("較大字號，用於標題與圖標。")]
 	public const f64 FontLarge = 16;
@@ -123,8 +151,8 @@ public static partial class AppTheme {
 	[Doc("工作區組頭內容的間距。")]
 	public const f64 SidebarGroupSpacing = 4;
 
-	[Doc("側欄圖標列的間距。")]
-	public const f64 SidebarIconSpacing = 2;
+	[Doc("側欄圖標列相鄰按鈕不留點擊縫隙；視覺間隔由按鈕自身的內距與底色提供。")]
+	public const f64 SidebarIconSpacing = 0;
 
 	[Doc("標題列左側內容的間距。")]
 	public const f64 HeaderLeftSpacing = 8;
@@ -135,8 +163,8 @@ public static partial class AppTheme {
 	[Doc("工作區組頭動作按鈕的尺寸。")]
 	public const f64 SidebarGroupActionSize = 22;
 
-	[Doc("工作區組頭動作按鈕的外距。")]
-	public static readonly Thickness SidebarGroupActionMargin = new(0, 0, 4, 0);
+	[Doc("工作區組頭動作按鈕的外距；相鄰的加號與選單按鈕直接相接，不留點擊縫隙。")]
+	public static readonly Thickness SidebarGroupActionMargin = new(0);
 
 	[Doc("圖標按鈕的尺寸。")]
 	public const f64 IconButtonSize = 22;
@@ -145,10 +173,10 @@ public static partial class AppTheme {
 	public static readonly Thickness IconButtonPadding = new(0);
 
 	[Doc("圖標按鈕 hover 時的底色。")]
-	public static readonly IBrush IconHoverBg = new SolidColorBrush(Color.Parse("#2A3038"));
+	public static readonly IBrush IconHoverBg = new SolidColorBrush(Color.Parse("#2E3945"));
 
 	[Doc("工作區組頭 hover 時的底色。")]
-	public static readonly IBrush GroupHoverBg = new SolidColorBrush(Color.Parse("#20252C"));
+	public static readonly IBrush GroupHoverBg = new SolidColorBrush(Color.Parse("#232C37"));
 
 	[Doc("搜尋框外距。")]
 	public static readonly Thickness SidebarSearchMargin = new(12, 2, 12, 6);
@@ -178,13 +206,13 @@ public static partial class AppTheme {
 	public const f64 TitleBarHeight = 36;
 
 	[Doc("標題欄底色；比內容區深一階，讓它看起來是視窗的一層而不是內容的一部分。")]
-	public static readonly IBrush TitleBarBg = new SolidColorBrush(Color.Parse("#0E1114"));
+	public static readonly IBrush TitleBarBg = new SolidColorBrush(Color.Parse("#0C1015"));
 
 	[Doc("標題欄視窗按鈕的寬度；方形按鈕。")]
 	public const f64 WindowButtonWidth = 46;
 
 	[Doc("視窗按鈕 hover 底色（最小化／最大化）。")]
-	public static readonly IBrush WindowBtnHoverBg = new SolidColorBrush(Color.Parse("#242A32"));
+	public static readonly IBrush WindowBtnHoverBg = new SolidColorBrush(Color.Parse("#27303B"));
 
 	[Doc("關閉鈕 hover 底色；紅底是桌面應用的通行語義。")]
 	public static readonly IBrush WindowBtnCloseHoverBg = new SolidColorBrush(Color.Parse("#C42B1C"));
@@ -306,11 +334,60 @@ public static partial class AppTheme {
 	[Doc("建立「所有按鈕」的全域樣式。")]
 	private static partial Style BuildButtonStyle();
 
-	[Doc("建立「所有輸入類控件」的全域樣式（去圓角、深色底）。")]
+	[Doc("建立按鈕 hover 的全域樣式；預設按鈕滑過要有明顯回饋。")]
+	private static partial Style BuildButtonHoverStyle();
+
+	[Doc("建立按鈕按下的全域樣式。")]
+	private static partial Style BuildButtonPressedStyle();
+
+	[Doc("建立主要動作按鈕（Accent 底色、白字）的樣式。")]
+	private static partial Style BuildPrimaryButtonStyle();
+
+	[Doc("建立主要動作按鈕 hover 的樣式。")]
+	private static partial Style BuildPrimaryButtonHoverStyle();
+
+	[Doc("建立主要動作按鈕按下的樣式。")]
+	private static partial Style BuildPrimaryButtonPressedStyle();
+
+	[Doc("建立危險動作按鈕（刪除、確認破壞性操作）的樣式。")]
+	private static partial Style BuildDangerButtonStyle();
+
+	[Doc("建立危險動作按鈕 hover 的樣式。")]
+	private static partial Style BuildDangerButtonHoverStyle();
+
+	[Doc("建立危險動作按鈕按下的樣式。")]
+	private static partial Style BuildDangerButtonPressedStyle();
+
+	[Doc("建立停用按鈕的樣式；保留可讀文字，不用低透明度把字淡掉。")]
+	private static partial Style BuildButtonDisabledStyle();
+
+	[Doc("建立勾選框標籤的全域樣式。")]
+	private static partial Style BuildCheckBoxStyle();
+
+	[Doc("建立「所有輸入類控件」的全域樣式（去圓角、深色底、高對比提示文字）。")]
 	private static partial Style BuildInputStyle();
 
-	[Doc("建立「下拉框」的全域樣式（去圓角、深色底）。")]
+	[Doc("建立輸入框取得焦點時的樣式；邊框改用強調色。")]
+	private static partial Style BuildInputFocusStyle();
+
+	[Doc("建立「下拉框」的全域樣式（去圓角、深色底、高對比提示文字）。")]
 	private static partial Style BuildComboStyle();
+
+	[Doc("建立下拉框取得焦點時的樣式；邊框改用強調色。")]
+	private static partial Style BuildComboFocusStyle();
+
+	[Doc("""
+	全域樣式使用的類名常量。
+	*為何用類名*: 主要與危險按鈕的填色、hover、pressed 都要由樣式統一管，
+	若各視圖直接寫 Background，優先級會壓過樣式而破壞 hover 回饋。
+	""")]
+	public static partial class Cls {
+		[Doc("主要動作按鈕的類名。")]
+		public const str Primary = nameof(Primary);
+
+		[Doc("危險動作按鈕的類名。")]
+		public const str Danger = nameof(Danger);
+	}
 
 	[Doc("建立「清單項」的全域樣式（去圓角、撐滿寬度）。")]
 	private static partial Style BuildListItemStyle();
